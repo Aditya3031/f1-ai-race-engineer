@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Node
+node_modules/
+.next/
+out/
+npm-debug.log*
+
+# Data & models (large, regenerable)
+data/cache/
+data/raw/
+models/*.pkl
+models/*.joblib
+# ml/artifacts/*.joblib are committed deliberately (~1.5MB total): deployed
+# servers need working models without a training step.
+
+# Env & IDE
+.env
+.env.local
+.vscode/
+.idea/
+.DS_Store
+*.tsbuildinfo
+
+# Local prediction store + training dataset cache
+data/*.db
+data/*.npz

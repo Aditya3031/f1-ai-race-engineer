@@ -1,0 +1,36 @@
+# Full stack locally: `docker compose up --build`
+#   API       http://localhost:8000/docs
+#   Dashboard http://localhost:3000
+services:
+  api:
+    build: .
+    ports:
+      - "8000:7860"
+    environment:
+      F1_CACHE_DIR: /data/cache
+      F1_DB_PATH: /data/forecasts.db
+      F1_CORS_ORIGINS: '["http://localhost:3000"]'
+    volumes:
+      - f1-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:7860/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm ci && npm run dev -- -H 0.0.0.0"
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - api
+
+volumes:
+  f1-data:

@@ -1,0 +1,110 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-carbon text-neutral-200 antialiased;
+}
+
+/* Engineering-paper grid, barely visible — gives the void some structure. */
+.grid-bg {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+/* Corner brackets: the panel signature. Drawn with one gradient per corner. */
+.brackets {
+  position: relative;
+}
+.brackets::before,
+.brackets::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+}
+.brackets::before {
+  top: -1px;
+  left: -1px;
+  border-right: none;
+  border-bottom: none;
+}
+.brackets::after {
+  bottom: -1px;
+  right: -1px;
+  border-left: none;
+  border-top: none;
+}
+
+/* Timing-screen scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #23232f;
+}
+
+/* Form controls: square, mono, quiet until focused. */
+.ctrl {
+  @apply bg-panel border border-edge text-neutral-200 font-mono text-sm px-3 py-1.5;
+  border-radius: 0;
+  outline: none;
+}
+.ctrl:focus-visible {
+  border-color: #e10600;
+}
+
+/* Primary action: signal red block with a light sweep on hover. */
+.btn-signal {
+  @apply relative overflow-hidden bg-signal text-white font-display font-bold uppercase tracking-[0.2em] text-sm px-6 py-2.5;
+  border-radius: 0;
+}
+.btn-signal::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.35) 50%, transparent 60%);
+  transform: translateX(-100%);
+}
+.btn-signal:hover::after {
+  animation: sweep 0.6s ease forwards;
+}
+
+/* Self-drawing SVG strokes (length set via style="--len: N"). */
+.draw-path {
+  stroke-dasharray: var(--len);
+  stroke-dashoffset: var(--len);
+  animation: draw 2.6s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

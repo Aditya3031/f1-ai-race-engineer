@@ -1,0 +1,39 @@
+name: Weekly model retrain
+
+# Mondays 06:00 UTC — after a race weekend, fold the new round into the
+# results model and commit the refreshed artifact. Render redeploys on push,
+# so the live forecast picks up the new weights automatically.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      # Ergast/Jolpica only — no heavy FastF1 downloads needed for this model.
+      - run: python ml/train_results_model.py
+      # Refresh the forecast snapshot the frontend falls back to when the API sleeps.
+      - run: python scripts/export_snapshot.py --year $(date +%Y)
+        env:
+          F1_ENABLE_FP_PACE: "false"
+          F1_ENABLE_TELEMETRY: "false"
+      - name: Commit refreshed model and forecasts
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add ml/artifacts/results_model.joblib ml/artifacts/results_metrics.json frontend/public/snapshot
+          git diff --cached --quiet && echo "No changes" && exit 0
+          git commit -m "Weekly model retrain and forecast refresh [skip ci]"
+          git push

@@ -11,7 +11,9 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     # FastF1 downloads ~50-100MB per session; cache makes reloads instant.
     cache_dir: Path = Path(__file__).resolve().parents[3] / "data" / "cache"
-    cors_origins: list[str] = ["http://localhost:3000"]
+    # The API is public and read-only (GET only, no credentials), so any origin
+    # may call it by default. Restrict with F1_CORS_ORIGINS='["https://you.vercel.app"]'.
+    cors_origins: list[str] = ["*"]
     # Typical total time lost for a pit stop (pit lane + stop) in seconds.
     # Track-specific in reality (Monaco ~19s, Spa ~24s); the baseline uses one default.
     default_pit_loss_s: float = 22.0
@@ -42,6 +44,13 @@ class Settings(BaseSettings):
     # SQLite prediction store (forecast history + fallback when upstream is down).
     db_path: Path = Path(__file__).resolve().parents[3] / "data" / "forecasts.db"
     log_level: str = "INFO"
+    # Last-resort fallback: saved API responses (written by
+    # scripts/export_snapshot.py) served when a live computation fails.
+    snapshot_dir: Path = Path(__file__).resolve().parents[3] / "frontend" / "public" / "snapshot"
+    # Per-client request budget (requests per minute); 0 disables.
+    rate_limit_per_minute: int = 120
+    # Pre-fetch season results in the background at startup.
+    warm_caches: bool = True
 
     model_config = {"env_prefix": "F1_"}
 

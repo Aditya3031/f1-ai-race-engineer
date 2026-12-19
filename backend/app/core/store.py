@@ -129,3 +129,25 @@ def list_forecasts(year: int | None = None) -> list[dict[str, Any]]:
         }
         for r in rows
     ]
+
+
+def seed_from_snapshot(snapshot_dir: Path) -> int:
+    """Load saved race forecasts into an empty store (e.g. a fresh container).
+
+    Existing rows are never overwritten — live forecasts always win.
+    """
+    root = Path(snapshot_dir) / "api" / "predict"
+    if not root.is_dir():
+        return 0
+    seeded = 0
+    for path in sorted(root.glob("*/*/results.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            year, rnd = int(payload["year"]), int(payload["round"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if get_forecast(year, rnd) is not None:
+            continue
+        save_forecast(payload, model=str(payload.get("engine", "snapshot")))
+        seeded += 1
+    return seeded

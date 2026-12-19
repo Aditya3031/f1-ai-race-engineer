@@ -1,6 +1,6 @@
 fastapi>=0.115
 uvicorn[standard]>=0.32
-fastf1>=3.4
+fastf1==3.10.0
 pandas>=2.0
 numpy>=1.26
 pydantic>=2.9

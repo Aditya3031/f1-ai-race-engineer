@@ -1,57 +1,83 @@
 # Deployment
 
-**Frontend:** Vercel (root directory `frontend`, env `NEXT_PUBLIC_API_URL` = your API URL).
-Even with no backend running, the dashboard renders forecasts from the static snapshot in
-`frontend/public/snapshot/`.
+| Part | Host | How it updates |
+|---|---|---|
+| Backend (FastAPI) | Hugging Face Space, Docker SDK, free CPU tier (2 vCPU / 16 GB) | GitHub Action `deploy-backend.yml` on every push to `main` that touches the backend |
+| Frontend (Next.js) | Vercel, root directory `frontend` | Vercel's GitHub integration |
 
-**Backend:** any Docker host. A free Hugging Face Space gives **16 GB RAM and 2 vCPU**, so
-everything runs including telemetry; 512 MB hosts work with `F1_ENABLE_TELEMETRY=false`.
-The `Dockerfile` at the repo root is all it needs.
+If the backend is asleep or unreachable, the dashboard keeps working from the static snapshot in
+`frontend/public/snapshot/`, and shows "offline · showing saved forecasts".
 
-## Hugging Face Spaces
+## One-time setup
 
-## 1. Create the Space
+### 1. Hugging Face token
 
-1. https://huggingface.co/new-space
-2. **Owner**: you · **Space name**: `f1-race-engineer` · **License**: MIT
-3. **SDK: Docker** → **Blank** template
-4. Hardware: **CPU basic (free, 16 GB)** · Visibility: Public
-5. Create.
+1. Create a free account at https://huggingface.co.
+2. **Settings → Access Tokens → Create new token**, type **Write**. Copy it.
 
-## 2. Push this repo to the Space
+### 2. Connect GitHub to the Space
 
-The Space is a git repo. From the project root:
+In this GitHub repo: **Settings → Secrets and variables → Actions**
 
-```bash
-git remote add hf https://huggingface.co/spaces/<your-username>/f1-race-engineer
-git push hf master:main        # HF Spaces build from the `main` branch
+- **Secrets → New repository secret**: `HF_TOKEN` = the token from step 1
+- **Variables → New repository variable**: `HF_SPACE` = `<your-hf-username>/f1-race-engineer-api`
+
+Then **Actions → Deploy backend → Run workflow**. The action creates the Space if it does not
+exist, uploads the backend, model artifacts and snapshot, and waits until `/api/ready` answers
+(the first Docker build takes about 5 minutes).
+
+The API is then live at `https://<your-hf-username>-f1-race-engineer-api.hf.space`
+(interactive docs at `/docs`).
+
+### 3. Point the frontend at it
+
+Vercel → project → **Settings → Environment Variables**:
+
+```
+NEXT_PUBLIC_API_URL = https://<your-hf-username>-f1-race-engineer-api.hf.space
 ```
 
-(If it asks for a password, use a Hugging Face **access token** with *write*
-scope from https://huggingface.co/settings/tokens — not your account password.)
+Redeploy the frontend (Deployments → ⋯ → Redeploy) so the new value is built in.
 
-HF detects the `Dockerfile`, builds, and boots on port 7860. First build is
-~4–5 min; watch the **Logs** tab. When it's live the API is at
-`https://<your-username>-f1-race-engineer.hf.space`.
+## How the backend stays up
 
-## 3. Point CORS + the frontend at it
+- **Data sources.** Results, grids and the calendar come from Jolpica (Ergast API). Lap timing,
+  stints, positions, weather and car telemetry come from FastF1's cache when present, otherwise
+  from [OpenF1](https://openf1.org): F1's own live-timing archive now refuses requests without a
+  paid F1 TV account, so a fresh server could not load any laps without this fallback.
+- **Retries.** Jolpica and OpenF1 calls retry with exponential backoff on rate limits, timeouts
+  and 5xx responses; OpenF1 requests are also paced.
+- **Caching.** Finished seasons and sessions are cached for the life of the container; the current
+  season refreshes hourly. Season results are pre-fetched in the background at startup.
+- **Fallbacks.** Race forecasts are stored in SQLite as they are computed; if a recomputation
+  fails, the last stored forecast is served with `stale: true`. Any other GET that fails with a
+  server error is answered from the saved snapshot when one exists (`X-Served-From: snapshot`).
+  At startup the store is seeded from the snapshot, so even a brand-new container can answer.
+- **Protection.** 120 requests per minute per client IP (`F1_RATE_LIMIT_PER_MINUTE`), gzip
+  responses, request IDs and timing headers, JSON errors, and a container health check on
+  `/api/health`.
 
-- **Space → Settings → Variables and secrets** → add
-  `F1_CORS_ORIGINS` = `["https://f1-ai-race-engineer.vercel.app"]`
-  (this restarts the Space). Telemetry is already on by default here.
-- **Vercel → project → Settings → Environment Variables** → change
-  `NEXT_PUBLIC_API_URL` to `https://<your-username>-f1-race-engineer.hf.space`
-  → **Redeploy**.
+## Configuration
 
-Verify: `https://<your-username>-f1-race-engineer.hf.space/api/ready` should
-list every engine **without** "telemetry disabled".
+All settings are environment variables with the `F1_` prefix (see `backend/app/core/config.py`):
 
-## Notes
+| Variable | Default | Purpose |
+|---|---|---|
+| `F1_CORS_ORIGINS` | `["*"]` | Allowed browser origins (the API is read-only and public) |
+| `F1_RATE_LIMIT_PER_MINUTE` | `120` | Per-client request budget; `0` disables |
+| `F1_ENABLE_TELEMETRY` | `true` | Car/GPS telemetry endpoints (set `false` on 512 MB hosts) |
+| `F1_WARM_CACHES` | `true` | Pre-fetch season results at startup |
+| `F1_CACHE_DIR` / `F1_DB_PATH` | `data/…` | FastF1/OpenF1 cache and forecast store locations |
 
-- **Sleep**: free Spaces pause after 48 h idle and wake on
-  the next request.
-- **Persistent cache** (optional, kills the cold re-download): enable a small
-  persistent disk in Space settings, mounted at `/data`, then set
-  `F1_CACHE_DIR=/data/fastf1-cache` in Variables.
-- The same `Dockerfile` also deploys to **Fly.io**, **Google Cloud Run**, or any
-  container host if you'd rather — HF is just the most RAM for zero cost.
+A free Space sleeps after 48 hours without visitors and wakes on the next request (about a
+minute); the frontend serves the snapshot in the meantime.
+
+## Other hosts
+
+The root `Dockerfile` runs anywhere Docker does (Fly.io, Railway, Render, a VPS):
+
+```bash
+docker build -t f1-api . && docker run -p 7860:7860 f1-api
+```
+
+Or with the frontend: `docker compose up`.

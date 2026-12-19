@@ -5,6 +5,7 @@ tyre logic never see FastF1 objects. Sessions are memoised in-process because
 fastf1.get_session + load() is expensive even with a disk cache.
 """
 import gc
+import os
 import threading
 from functools import lru_cache
 
@@ -12,9 +13,13 @@ import fastf1
 import pandas as pd
 
 from app.core.config import settings
+from app.services import openf1
 
 settings.cache_dir.mkdir(parents=True, exist_ok=True)
 fastf1.Cache.enable_cache(str(settings.cache_dir))
+# The live-timing archive refuses anonymous requests; FastF1 logs every refusal
+# with a traceback. The OpenF1 fallback handles it, so keep logs to real problems.
+fastf1.set_log_level("ERROR")
 
 # ONE lock guards every FastF1 session load process-wide. Picking a GP fires
 # ~5 requests at once (forecast, strategy, stints, replay, championship); on a
@@ -32,19 +37,35 @@ def _td_to_s(value) -> float | None:
     return round(value.total_seconds(), 3)
 
 
+def _archive_cached(session, filename: str) -> bool:
+    """Whether FastF1's disk cache already holds this part of the session.
+
+    F1's live-timing archive answers 401 without a paid F1 TV token, so asking
+    it for anything not already cached only burns time on doomed retries
+    (10-20 s per session) before the OpenF1 fallback runs.
+    """
+    if os.environ.get("F1_USERNAME"):  # signed-in FastF1 can use the archive
+        return True
+    rel = str(getattr(session, "api_path", "") or "").replace("/static/", "", 1).strip("/")
+    return bool(rel) and (settings.cache_dir / rel / filename).is_file()
+
+
 @lru_cache(maxsize=8)
 def _load_timing_session(year: int, round_num: int, session_type: str):
     session = fastf1.get_session(year, round_num, session_type)
-    session.load(telemetry=False, weather=True, messages=False)
-    return session
+    laps = _archive_cached(session, "_extended_timing_data.ff1pkl")
+    session.load(laps=laps, telemetry=False, weather=laps, messages=False)
+    # No cached archive laps: fill laps, weather and colours from OpenF1.
+    return openf1.ensure_laps(session, year, session_type)
 
 
 @lru_cache(maxsize=1)  # car+GPS streams are hundreds of MB in memory — keep exactly one
 def _load_telemetry_session(year: int, round_num: int, session_type: str):
     session = fastf1.get_session(year, round_num, session_type)
-    session.load(telemetry=True, weather=False, messages=False)
+    cached = _archive_cached(session, "car_data.ff1pkl")
+    session.load(laps=cached, telemetry=cached, weather=False, messages=False)
     gc.collect()  # reclaim the evicted session's memory before returning the new one
-    return session
+    return openf1.ensure_laps(session, year, session_type)
 
 
 def get_session(year: int, round_num: int, session_type: str = "R"):
@@ -152,9 +173,12 @@ def telemetry_stride(n_rows: int, max_samples: int = MAX_TELEMETRY_SAMPLES) -> i
     return -(-n_rows // max_samples)  # ceil division
 
 
-def _serialize_lap_telemetry(lap) -> dict:
+def _serialize_lap_telemetry(lap, session=None) -> dict:
     """One lap's merged car+GPS telemetry as plain dicts (~5 Hz, downsampled)."""
-    tel = lap.get_telemetry()
+    if isinstance(session, openf1.OpenF1Session):
+        tel = openf1.lap_telemetry(lap, session.openf1["session_key"])
+    else:
+        tel = lap.get_telemetry()
     t0 = tel["Time"].iloc[0]
     stride = telemetry_stride(len(tel))
     samples = []
@@ -162,8 +186,8 @@ def _serialize_lap_telemetry(lap) -> dict:
         samples.append(
             {
                 "t": round((r["Time"] - t0).total_seconds(), 3),
-                "x": round(float(r["X"]), 1),
-                "y": round(float(r["Y"]), 1),
+                "x": round(float(r["X"]), 1) if pd.notna(r["X"]) else None,
+                "y": round(float(r["Y"]), 1) if pd.notna(r["Y"]) else None,
                 "speed_kmh": round(float(r["Speed"]), 1),
                 "throttle_pct": round(float(r["Throttle"]), 1),
                 "brake": bool(r["Brake"]),
@@ -209,14 +233,14 @@ def get_lap_telemetry_comparison(
     if best is not None and pd.notna(best["LapNumber"]):
         # Comparing a lap against itself is pointless — the map shows one dot.
         if int(best["LapNumber"]) != lap_number:
-            best_payload = _serialize_lap_telemetry(best)
+            best_payload = _serialize_lap_telemetry(best, session)
 
     return {
         "driver_code": driver_code,
         "team": team,
         "team_color": team_color,
         "event_name": str(session.event["EventName"]),
-        "selected": _serialize_lap_telemetry(selected),
+        "selected": _serialize_lap_telemetry(selected, session),
         "best": best_payload,
     }
 
@@ -351,7 +375,7 @@ def get_duel_payload(
                     if len(result_rows) and pd.notna(result_rows.iloc[0]["TeamColor"])
                     else None
                 ),
-                **_serialize_lap_telemetry(best),
+                **_serialize_lap_telemetry(best, session),
             }
         )
     return {"event_name": str(session.event["EventName"]), "corners": corners, "drivers": drivers}

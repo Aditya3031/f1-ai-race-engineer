@@ -271,7 +271,7 @@ async function getSnapshot<T>(path: string): Promise<T | null> {
 async function get<T>(path: string): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(20_000) });
+    res = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(60_000) });
   } catch (err) {
     const snap = await getSnapshot<T>(path);
     if (snap !== null) return snap;

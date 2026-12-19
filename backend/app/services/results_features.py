@@ -176,7 +176,35 @@ def _is_dnf(status: str) -> bool:
     return not (status == "Finished" or status.startswith("+"))
 
 
+_season_cache: dict[tuple[str, int], tuple[float, object]] = {}
+_season_cache_lock = __import__("threading").Lock()
+CURRENT_SEASON_TTL_S = 3600.0
+
+
+def _cached_by_season(kind: str, season: int, fetch):
+    """Completed seasons never change — keep them for the process lifetime.
+    The current season refreshes hourly so new results flow in."""
+    import time
+    from datetime import date
+
+    now = time.monotonic()
+    key = (kind, season)
+    with _season_cache_lock:
+        hit = _season_cache.get(key)
+    if hit is not None and (season < date.today().year or now - hit[0] < CURRENT_SEASON_TTL_S):
+        return hit[1]
+    value = fetch(season)
+    with _season_cache_lock:
+        _season_cache[key] = (now, value)
+    return value
+
+
 def fetch_season_entries(season: int) -> list[RaceEntry]:
+    """All race classifications for a season (cached; see ``_cached_by_season``)."""
+    return _cached_by_season("entries", season, _fetch_season_entries)
+
+
+def _fetch_season_entries(season: int) -> list[RaceEntry]:
     """All race classifications for a season, in round order.
 
     Jolpica caps responses at 100 rows (~4.5 races), so page with offset until

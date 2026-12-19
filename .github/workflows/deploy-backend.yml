@@ -1,0 +1,91 @@
+# Deploys the backend to a Hugging Face Space (Docker SDK) on every push to
+# main that touches it. One-time setup in the GitHub repo settings:
+#   Secrets   HF_TOKEN  — a Hugging Face access token with "write" permission
+#   Variables HF_SPACE  — the Space id, e.g. your-hf-username/f1-race-engineer-api
+name: Deploy backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "ml/artifacts/**"
+      - "frontend/public/snapshot/**"
+      - "Dockerfile"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ vars.HF_SPACE != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble the Space
+        run: |
+          mkdir -p space/frontend/public space/ml
+          cp Dockerfile .dockerignore space/
+          cp -r backend space/backend
+          cp -r ml/artifacts space/ml/artifacts
+          cp -r frontend/public/snapshot space/frontend/public/snapshot
+          rm -rf space/backend/tests space/backend/.venv
+          cat > space/README.md <<'MD'
+          ---
+          title: F1 AI Race Engineer API
+          emoji: 🏎️
+          colorFrom: red
+          colorTo: gray
+          sdk: docker
+          app_port: 7860
+          pinned: false
+          ---
+
+          Backend for the F1 AI Race Engineer: race-outcome forecasts (LightGBM LambdaRank +
+          Monte Carlo), championship simulation, tyre and strategy analysis.
+          Interactive API docs at `/docs`. Source: https://github.com/${{ github.repository }}
+          MD
+          sed -i 's/^          //' space/README.md
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Push to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          pip install --quiet "huggingface_hub>=0.25"
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          space = os.environ["HF_SPACE"]
+          api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+          api.upload_folder(
+              folder_path="space",
+              repo_id=space,
+              repo_type="space",
+              commit_message=f"Deploy {os.environ['GITHUB_SHA'][:7]}",
+              delete_patterns=["*"],
+          )
+          print(f"Deployed: https://huggingface.co/spaces/{space}")
+          PY
+
+      - name: Wait until the API answers
+        env:
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          host="$(echo "$HF_SPACE" | tr '/_.' '---' | tr 'A-Z' 'a-z').hf.space"
+          for i in $(seq 1 40); do
+            if curl -fsS "https://$host/api/ready" -o ready.json; then cat ready.json; exit 0; fi
+            sleep 30
+          done
+          echo "::error::https://$host/api/ready did not answer within 20 minutes"
+          exit 1

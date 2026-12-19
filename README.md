@@ -66,7 +66,8 @@ FastAPI service (`backend/`) with:
 - **SQLite prediction store**: every forecast is persisted, giving an audit trail for grading and a fallback — if upstream timing data is down, the last stored forecast is served with `stale: true`
 - **Middleware**: request IDs, `Server-Timing` headers, structured logs, uniform JSON errors
 - **Health and readiness** endpoints (`/api/health`, `/api/ready`) and a model registry (`/api/models`)
-- **Caching**: TTL cache for expensive simulations; FastF1 disk cache for raw timing data
+- **Caching**: TTL cache for expensive simulations; disk cache for raw timing data; season results warmed at startup
+- **Resilience**: OpenF1 fallback for lap data, retries with backoff on every upstream, stored-forecast and snapshot fallbacks, per-client rate limiting
 - **90 offline tests** (pytest) and CI on every push
 
 ```
@@ -110,7 +111,7 @@ npm install
 npm run dev
 ```
 
-The first load of a session downloads its timing data via FastF1 (~1 min); it is cached afterwards.
+The first load of a race downloads its lap data (about 10 s); it is cached afterwards.
 
 **Retrain the race model:**
 
@@ -120,10 +121,11 @@ python ml/train_results_model.py --rows data/results_rows.npz
 
 **Tests:** `cd backend && python -m pytest tests -q`
 
-Deployment (Vercel + any Docker host, e.g. Hugging Face Spaces): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Deployment (backend on Hugging Face Spaces, auto-deployed by GitHub Actions; frontend on Vercel): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Data
 
-Timing and telemetry via [FastF1](https://github.com/theOehrly/Fast-F1); historical results via the
-Jolpica (Ergast-compatible) API; weather via Open-Meteo. This project is unofficial and not
+Results and calendar via the Jolpica (Ergast-compatible) API and [FastF1](https://github.com/theOehrly/Fast-F1);
+lap timing, stints and telemetry via FastF1's cache or, when F1's live-timing archive refuses anonymous
+access, [OpenF1](https://openf1.org); weather via Open-Meteo. This project is unofficial and not
 associated with Formula 1 companies.

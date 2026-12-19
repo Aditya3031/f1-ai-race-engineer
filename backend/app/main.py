@@ -1,15 +1,35 @@
 """F1 AI Race Engineer — FastAPI entrypoint."""
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.routes import models, predict, sessions, strategy, telemetry
-from app.core import middleware
+from app.core import middleware, store, upstream
 from app.core.config import settings
 from app.services.pace_model import model_status
 
 middleware.configure_logging(settings.log_level)
+upstream.install_ergast_retry()
+logger = logging.getLogger("f1api")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        seeded = store.seed_from_snapshot(settings.snapshot_dir)
+        logger.info("prediction store ready (%d forecasts seeded from snapshot)", seeded)
+    except Exception:  # noqa: BLE001 — never block startup on the store
+        logger.exception("could not seed prediction store")
+    if settings.warm_caches:
+        upstream.warm_caches_async()
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="F1 AI Race Engineer API",
     version="1.0.0",
     description=(
@@ -24,8 +44,9 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_methods=["GET"],
     allow_headers=["*"],
-    expose_headers=["X-Request-ID", "Server-Timing"],
+    expose_headers=["X-Request-ID", "Server-Timing", "X-Served-From"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 middleware.install(app)
 
 app.include_router(sessions.router)
@@ -33,6 +54,11 @@ app.include_router(strategy.router)
 app.include_router(predict.router)
 app.include_router(telemetry.router)
 app.include_router(models.router)
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return {"name": "F1 AI Race Engineer API", "docs": "/docs", "health": "/api/health"}
 
 
 @app.get("/api/health", tags=["health"], summary="Liveness: the process is up")

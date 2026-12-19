@@ -31,3 +31,6 @@ models/*.joblib
 # Local prediction store + training dataset cache
 data/*.db
 data/*.npz
+
+# Vercel CLI link (local only)
+.vercel

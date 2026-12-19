@@ -2,42 +2,21 @@
 
 | Part | Host | How it updates |
 |---|---|---|
-| Backend (FastAPI) | Hugging Face Space, Docker SDK, free CPU tier (2 vCPU / 16 GB) | GitHub Action `deploy-backend.yml` on every push to `main` that touches the backend |
+| Backend (FastAPI, Docker) | Render, free web service (512 MB) — defined in `render.yaml` | Render auto-deploys every push to `main` |
 | Frontend (Next.js) | Vercel, root directory `frontend` | Vercel's GitHub integration |
 
-If the backend is asleep or unreachable, the dashboard keeps working from the static snapshot in
-`frontend/public/snapshot/`, and shows "offline · showing saved forecasts".
+The backend peaks at about 220 MB under a full load (forecasts, replays, strategy, telemetry), so
+the free 512 MB plan is enough. A free Render service sleeps after 15 minutes without traffic and
+wakes on the next request in about a minute; meanwhile the dashboard serves the static snapshot in
+`frontend/public/snapshot/` and shows "offline · showing saved forecasts".
 
 ## One-time setup
 
-### 1. Hugging Face token
-
-1. Create a free account at https://huggingface.co.
-2. **Settings → Access Tokens → Create new token**, type **Write**. Copy it.
-
-### 2. Connect GitHub to the Space
-
-In this GitHub repo: **Settings → Secrets and variables → Actions**
-
-- **Secrets → New repository secret**: `HF_TOKEN` = the token from step 1
-- **Variables → New repository variable**: `HF_SPACE` = `<your-hf-username>/f1-race-engineer-api`
-
-Then **Actions → Deploy backend → Run workflow**. The action creates the Space if it does not
-exist, uploads the backend, model artifacts and snapshot, and waits until `/api/ready` answers
-(the first Docker build takes about 5 minutes).
-
-The API is then live at `https://<your-hf-username>-f1-race-engineer-api.hf.space`
-(interactive docs at `/docs`).
-
-### 3. Point the frontend at it
-
-Vercel → project → **Settings → Environment Variables**:
-
-```
-NEXT_PUBLIC_API_URL = https://<your-hf-username>-f1-race-engineer-api.hf.space
-```
-
-Redeploy the frontend (Deployments → ⋯ → Redeploy) so the new value is built in.
+1. **Backend:** Render → **New → Blueprint** → connect this GitHub repo → **Apply**. Render reads
+   `render.yaml`, builds the `Dockerfile` and checks `/api/health`. The first build takes about
+   5–8 minutes. The API is then at `https://f1-race-engineer-api.onrender.com` (docs at `/docs`).
+2. **Frontend:** Vercel → project → Settings → Environment Variables:
+   `NEXT_PUBLIC_API_URL = https://f1-race-engineer-api.onrender.com`, then redeploy.
 
 ## How the backend stays up
 
@@ -65,16 +44,13 @@ All settings are environment variables with the `F1_` prefix (see `backend/app/c
 |---|---|---|
 | `F1_CORS_ORIGINS` | `["*"]` | Allowed browser origins (the API is read-only and public) |
 | `F1_RATE_LIMIT_PER_MINUTE` | `120` | Per-client request budget; `0` disables |
-| `F1_ENABLE_TELEMETRY` | `true` | Car/GPS telemetry endpoints (set `false` on 512 MB hosts) |
+| `F1_ENABLE_TELEMETRY` | `true` | Car/GPS telemetry endpoints (fetched per lap, so fine on 512 MB) |
 | `F1_WARM_CACHES` | `true` | Pre-fetch season results at startup |
 | `F1_CACHE_DIR` / `F1_DB_PATH` | `data/…` | FastF1/OpenF1 cache and forecast store locations |
 
-A free Space sleeps after 48 hours without visitors and wakes on the next request (about a
-minute); the frontend serves the snapshot in the meantime.
-
 ## Other hosts
 
-The root `Dockerfile` runs anywhere Docker does (Fly.io, Railway, Render, a VPS):
+The root `Dockerfile` runs anywhere Docker does (Hugging Face Spaces, Fly.io, Railway, a VPS):
 
 ```bash
 docker build -t f1-api . && docker run -p 7860:7860 f1-api

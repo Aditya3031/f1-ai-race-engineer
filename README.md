@@ -121,7 +121,7 @@ python ml/train_results_model.py --rows data/results_rows.npz
 
 **Tests:** `cd backend && python -m pytest tests -q`
 
-Deployment (backend on Hugging Face Spaces, auto-deployed by GitHub Actions; frontend on Vercel): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Deployment (backend on Render's free tier via `render.yaml`; frontend on Vercel): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Data
 

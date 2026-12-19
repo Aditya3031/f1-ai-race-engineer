@@ -1,0 +1,17 @@
+# Render Blueprint: the API as a free Docker web service.
+# Render → New → Blueprint → pick this repo → Apply. Redeploys on every push to main.
+services:
+  - type: web
+    name: f1-race-engineer-api
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: F1_ENABLE_TELEMETRY
+        value: "true"
+      - key: F1_RATE_LIMIT_PER_MINUTE
+        value: "120"

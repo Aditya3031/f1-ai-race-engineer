@@ -105,7 +105,8 @@ def test_telemetry_columns_and_distance():
     ]
     loc = [{"date": "2026-12-06T13:04:40.6+00:00", "x": 10, "y": 20}, {"date": "2026-12-06T13:04:41.4+00:00", "x": 30, "y": 40}]
     tel = openf1.build_telemetry(car, loc, pd.Timestamp("2026-12-06T13:04:40.5+00:00"))
-    assert list(tel["X"]) == [10, 30]
+    # positions are interpolated to the car-data timestamps (40.5 s and 41.5 s)
+    assert list(tel["X"]) == [10, 30]  # clamped at the ends of the location window
     assert tel["Distance"].iloc[-1] == pytest.approx(50.0)  # 180 km/h for 1 s
     assert tel["Throttle"].max() == 100 and list(tel["Brake"]) == [False, True]
 

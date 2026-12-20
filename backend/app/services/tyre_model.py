@@ -63,11 +63,14 @@ def estimate_degradation(
     compound, its usable life is roughly halved (clamped to 0.5x-1.5x so one
     noisy stint can't produce absurd estimates).
     """
+    unknown = not compound
     compound = (compound or "MEDIUM").upper()
     base_life = COMPOUND_BASE_LIFE.get(compound, 30)
     expected_deg = EXPECTED_DEG_S_PER_LAP.get(compound, 0.08)
 
     reasoning: list[str] = []
+    if unknown:
+        reasoning.append("Tyre compound not recorded for this race (no tyre data before 2023) — MEDIUM assumed")
     slope = fit_degradation_rate(stint_lap_times_s)
 
     if slope is None:
@@ -102,6 +105,6 @@ def estimate_degradation(
         estimated_life_laps=estimated_life,
         laps_remaining=laps_remaining,
         life_used_pct=round(life_used * 100, 1),
-        confidence=round(confidence, 2),
+        confidence=round(confidence * (0.7 if unknown else 1.0), 2),
         reasoning=reasoning,
     )

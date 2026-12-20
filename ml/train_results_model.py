@@ -37,6 +37,7 @@ from sklearn.pipeline import make_pipeline  # noqa: E402
 from sklearn.preprocessing import StandardScaler  # noqa: E402
 
 from app.services.fp_pace import fetch_fp_longrun_gaps  # noqa: E402
+from app.services.tree_ensemble import TreeEnsemble  # noqa: E402
 from app.services.results_features import (  # noqa: E402
     RANKER_FEATURE_NAMES,
     RESULTS_FEATURE_NAMES,
@@ -350,7 +351,9 @@ def main() -> None:
     path = ARTIFACT_DIR / "results_model.joblib"
     joblib.dump(
         {
-            "model": final.model,
+            # LightGBM models are saved as numpy trees: identical predictions, and
+            # the API can serve them on hosts without LightGBM's OpenMP runtime.
+            "model": TreeEnsemble.from_lightgbm(final.model) if hasattr(final.model, "booster_") else final.model,
             "kind": "ranker" if is_ranker else "regressor",
             "feature_names": RESULTS_FEATURE_NAMES,
             "version": "1.0",

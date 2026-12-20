@@ -13,7 +13,7 @@ import fastf1
 import pandas as pd
 
 from app.core.config import settings
-from app.services import openf1
+from app.services import jolpica, openf1
 
 settings.cache_dir.mkdir(parents=True, exist_ok=True)
 fastf1.Cache.enable_cache(str(settings.cache_dir))
@@ -28,6 +28,27 @@ fastf1.set_log_level("ERROR")
 # UI). Because the lock wraps the cache lookup, a burst for the SAME session
 # loads it once and the rest hit the warm cache — no stampede, no doubled peak.
 _session_load_lock = threading.RLock()
+
+
+# Official team colours for seasons whose results carry none (FastF1 fills
+# colours only from F1's live timing, which needs an account for old races).
+_TEAM_COLOURS = {
+    "mercedes": "#00D2BE", "ferrari": "#DC0000", "red bull": "#1E41FF", "mclaren": "#FF8700",
+    "renault": "#FFF500", "alpine": "#0090FF", "racing point": "#F596C8", "force india": "#F596C8",
+    "aston martin": "#006F62", "williams": "#005AFF", "toro rosso": "#469BFF", "alphatauri": "#2B4562",
+    "alfa romeo": "#900000", "sauber": "#9B0000", "haas": "#B6BABD", "rb": "#6692FF", "kick": "#52E252",
+}
+
+
+def _colour(value, team=None) -> str | None:
+    """'#RRGGBB' from FastF1's TeamColor, falling back to a per-team default."""
+    if isinstance(value, str) and len(value.strip().lstrip("#")) == 6:
+        return "#" + value.strip().lstrip("#")
+    name = str(team or "").lower()
+    for key, colour in sorted(_TEAM_COLOURS.items(), key=lambda kv: -len(kv[0])):
+        if key in name:
+            return colour
+    return None
 
 
 def _td_to_s(value) -> float | None:
@@ -55,8 +76,10 @@ def _load_timing_session(year: int, round_num: int, session_type: str):
     session = fastf1.get_session(year, round_num, session_type)
     laps = _archive_cached(session, "_extended_timing_data.ff1pkl")
     session.load(laps=laps, telemetry=False, weather=laps, messages=False)
-    # No cached archive laps: fill laps, weather and colours from OpenF1.
-    return openf1.ensure_laps(session, year, session_type)
+    # No cached archive laps: fill laps, weather and colours from OpenF1
+    # (2023+), else lap times and pit stops from Jolpica (older seasons).
+    session = openf1.ensure_laps(session, year, session_type)
+    return jolpica.ensure_laps(session, year, round_num, session_type)
 
 
 @lru_cache(maxsize=1)  # car+GPS streams are hundreds of MB in memory — keep exactly one
@@ -65,7 +88,8 @@ def _load_telemetry_session(year: int, round_num: int, session_type: str):
     cached = _archive_cached(session, "car_data.ff1pkl")
     session.load(laps=cached, telemetry=cached, weather=False, messages=False)
     gc.collect()  # reclaim the evicted session's memory before returning the new one
-    return openf1.ensure_laps(session, year, session_type)
+    session = openf1.ensure_laps(session, year, session_type)
+    return jolpica.ensure_laps(session, year, round_num, session_type)
 
 
 def get_session(year: int, round_num: int, session_type: str = "R"):
@@ -110,7 +134,7 @@ def get_results(year: int, round_num: int, session_type: str = "R") -> list[dict
                 "driver_code": str(row["Abbreviation"]),
                 "full_name": str(row["FullName"]),
                 "team": str(row["TeamName"]),
-                "team_color": f"#{row['TeamColor']}" if pd.notna(row["TeamColor"]) else None,
+                "team_color": _colour(row["TeamColor"], row.get("TeamName")),
                 "grid_position": int(row["GridPosition"]) if pd.notna(row["GridPosition"]) else None,
                 "status": str(row["Status"]) if pd.notna(row["Status"]) else None,
                 "points": float(row["Points"]) if pd.notna(row["Points"]) else None,
@@ -224,8 +248,8 @@ def get_lap_telemetry_comparison(
     result_rows = session.results[session.results["Abbreviation"] == driver_code]
     team = str(result_rows.iloc[0]["TeamName"]) if len(result_rows) else None
     team_color = (
-        f"#{result_rows.iloc[0]['TeamColor']}"
-        if len(result_rows) and pd.notna(result_rows.iloc[0]["TeamColor"])
+        _colour(result_rows.iloc[0]["TeamColor"], result_rows.iloc[0]["TeamName"])
+        if len(result_rows)
         else None
     )
 
@@ -279,7 +303,7 @@ def get_race_stints(year: int, round_num: int) -> dict:
                 "driver_code": code,
                 "position": int(row["Position"]) if pd.notna(row["Position"]) else None,
                 "team": str(row["TeamName"]),
-                "team_color": f"#{row['TeamColor']}" if pd.notna(row["TeamColor"]) else None,
+                "team_color": _colour(row["TeamColor"], row.get("TeamName")),
                 "status": str(row["Status"]) if pd.notna(row["Status"]) else None,
                 "stints": [{k: v for k, v in s.items() if k != "stint"} for s in stints],
                 "pit_laps": [l["lap_number"] for l in laps if l["is_pit_in"]],
@@ -322,7 +346,7 @@ def get_race_replay(year: int, round_num: int) -> dict:
         drivers.append(
             {
                 "driver_code": code,
-                "team_color": f"#{row['TeamColor']}" if pd.notna(row["TeamColor"]) else None,
+                "team_color": _colour(row["TeamColor"], row.get("TeamName")),
                 "position": int(row["Position"]) if pd.notna(row["Position"]) else None,
                 "clocks": clocks,
             }
@@ -371,9 +395,9 @@ def get_duel_payload(
                 "driver_code": code,
                 "team": str(result_rows.iloc[0]["TeamName"]) if len(result_rows) else None,
                 "team_color": (
-                    f"#{result_rows.iloc[0]['TeamColor']}"
-                    if len(result_rows) and pd.notna(result_rows.iloc[0]["TeamColor"])
-                    else None
+                    _colour(result_rows.iloc[0]["TeamColor"], result_rows.iloc[0]["TeamName"])
+        if len(result_rows)
+        else None
                 ),
                 **_serialize_lap_telemetry(best, session),
             }

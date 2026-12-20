@@ -218,6 +218,10 @@ def build_laps(
     start = start.tz_localize("UTC") if start.tzinfo is None else start.tz_convert("UTC")
     df["Time"] = lap_end - start  # session time at the end of the lap
     df["LapEndDate"] = lap_end.astype("datetime64[ns, UTC]")
+    for i in (1, 2, 3):
+        col = f"duration_sector_{i}"
+        values = df[col] if col in df else pd.Series(np.nan, index=df.index)
+        df[f"Sector{i}Time"] = pd.to_timedelta(pd.to_numeric(values, errors="coerce"), unit="s")
 
     # Stints, compounds, tyre age.
     df["Stint"] = np.nan
@@ -262,6 +266,7 @@ def build_laps(
     columns = [
         "Driver", "DriverNumber", "LapNumber", "LapTime", "Time", "Stint", "Compound", "TyreLife",
         "Position", "PitInTime", "PitOutTime", "TrackStatus", "LapStartDate", "LapEndDate",
+        "Sector1Time", "Sector2Time", "Sector3Time",
     ]
     return Laps(df[columns].sort_values(["Time", "Driver"], na_position="last").reset_index(drop=True))
 
@@ -284,32 +289,47 @@ def build_weather(rows: list[dict]) -> pd.DataFrame:
 
 
 def build_telemetry(car: list[dict], location: list[dict], lap_start) -> pd.DataFrame:
-    """Car + GPS samples for one lap in FastF1 telemetry column names."""
+    """Car + GPS samples for one lap in FastF1 telemetry column names.
+
+    Car data (~4-5 Hz) and positions (~4 Hz) arrive on separate clocks.
+    Positions are linearly interpolated to each car sample's timestamp rather
+    than snapped to the nearest one, so a car at 300 km/h is placed where it
+    actually was at that instant instead of up to ~10 m off.
+    """
     if not car:
         raise OpenF1Error("No car data for this lap")
     c = pd.DataFrame(car)
     c["date"] = _utc(c["date"])
-    c = c.sort_values("date")
+    c = c.sort_values("date").reset_index(drop=True)
+    t_car = c["date"].astype("int64").to_numpy() / 1e9
+    for axis in ("x", "y", "z"):
+        c[axis] = np.nan
     if location:
         loc = pd.DataFrame(location)
         loc["date"] = _utc(loc["date"])
-        c = pd.merge_asof(c, loc.sort_values("date")[["date", "x", "y"]], on="date", direction="nearest")
-    else:
-        c["x"] = np.nan
-        c["y"] = np.nan
+        loc = loc.sort_values("date").drop_duplicates("date")
+        t_loc = loc["date"].astype("int64").to_numpy() / 1e9
+        for axis in ("x", "y", "z"):
+            if axis in loc:
+                c[axis] = np.interp(t_car, t_loc, loc[axis].astype(float).to_numpy())
     start = pd.Timestamp(lap_start)
     dt = c["date"].diff().dt.total_seconds().fillna(0.0)
     speed = c["speed"].astype(float)
     distance = (speed / 3.6 * dt).cumsum()
+    drs = c["drs"] if "drs" in c else pd.Series(np.nan, index=c.index)
+    rpm = c["rpm"] if "rpm" in c else pd.Series(np.nan, index=c.index)
     return pd.DataFrame(
         {
             "Time": c["date"] - start,
             "X": c["x"].astype(float),
             "Y": c["y"].astype(float),
+            "Z": c["z"].astype(float),
             "Speed": speed,
+            "RPM": pd.to_numeric(rpm, errors="coerce").astype(float),
             "Throttle": c["throttle"].astype(float).clip(0, 100),
             "Brake": c["brake"].astype(float) > 0,
             "nGear": c["n_gear"],
+            "DRS": pd.to_numeric(drs, errors="coerce").astype(float),
             "Distance": distance,
         }
     ).reset_index(drop=True)

@@ -7,6 +7,8 @@ points probabilities for the whole field), learns tyre degradation from real lap
 strategies, predicts lap pace, and compares drivers corner by corner from telemetry. Every
 prediction ships with its confidence, reasoning and assumptions.
 
+![Race view: full-field forecast and optimal tyre strategy for the 2026 Abu Dhabi Grand Prix](docs/img/race.jpg)
+
 **Stack:** Python · FastAPI · LightGBM · scikit-learn · FastF1 · SQLite · Next.js 15 · TypeScript · Tailwind · Docker · GitHub Actions
 
 ## Headline result
@@ -31,6 +33,10 @@ within the field (45% of total gain), followed by team form ranks.
 
 Full metrics, the calibration sweep and feature importances are in
 [`ml/artifacts/results_metrics.json`](ml/artifacts/results_metrics.json).
+
+| Telemetry duel with corner-by-corner coaching | The model grading its own pre-race forecasts |
+|---|---|
+| ![Fastest-lap duel](docs/img/duel.jpg) | ![Walk-forward scorecard](docs/img/model.jpg) |
 
 ## What it does
 
@@ -129,3 +135,7 @@ Results and calendar via the Jolpica (Ergast-compatible) API and [FastF1](https:
 lap timing, stints and telemetry via FastF1's cache or, when F1's live-timing archive refuses anonymous
 access, [OpenF1](https://openf1.org); weather via Open-Meteo. This project is unofficial and not
 associated with Formula 1 companies.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

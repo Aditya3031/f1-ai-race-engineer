@@ -116,12 +116,24 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
   }, [year, round, driver, pathname]);
 
-  // Load calendar when the season changes.
+  // Load calendar when the season changes. On a first visit with no race in
+  // the URL, open the most recent Grand Prix that has already been run, so
+  // the dashboard starts on real data instead of an empty picker.
+  const autoPicked = useRef(false);
   useEffect(() => {
     setError(null);
     api
       .schedule(year)
-      .then(setSchedule)
+      .then((events) => {
+        setSchedule(events);
+        if (autoPicked.current) return;
+        autoPicked.current = true;
+        if (new URLSearchParams(window.location.search).get("round")) return;
+        const today = new Date().toISOString().slice(0, 10);
+        const past = events.filter((e) => e.date && e.date.slice(0, 10) < today);
+        const latest = past[past.length - 1];
+        if (latest) setRound((current) => current ?? latest.round);
+      })
       .catch((e) => setError(e.message));
   }, [year]);
 

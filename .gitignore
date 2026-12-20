@@ -34,3 +34,6 @@ data/*.npz
 
 # Vercel CLI link (local only)
 .vercel
+
+# Copied in at build time for Vercel (see vercel.json)
+backend/bundled/

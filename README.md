@@ -68,7 +68,7 @@ Engineering choices that keep the evaluation honest:
 
 FastAPI service (`backend/`) with:
 
-- **REST API** for sessions, strategy, predictions, telemetry, model registry — interactive docs at `/docs`
+- **REST API** for sessions, strategy, predictions, telemetry, model registry — interactive docs at `/api/docs`
 - **SQLite prediction store**: every forecast is persisted, giving an audit trail for grading and a fallback — if upstream timing data is down, the last stored forecast is served with `stale: true`
 - **Middleware**: request IDs, `Server-Timing` headers, structured logs, uniform JSON errors
 - **Health and readiness** endpoints (`/api/health`, `/api/ready`) and a model registry (`/api/models`)
@@ -99,7 +99,7 @@ snapshot whenever the API is unreachable, so the deployed site always shows fore
 
 ```bash
 docker compose up --build
-# API: http://localhost:8000/docs   Dashboard: http://localhost:3000
+# API: http://localhost:8000/api/docs   Dashboard: http://localhost:3000
 ```
 
 **Manually:**

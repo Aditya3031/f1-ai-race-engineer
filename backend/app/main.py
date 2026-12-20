@@ -31,6 +31,11 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     lifespan=lifespan,
     title="F1 AI Race Engineer API",
+    # Everything lives under /api so one domain can serve the dashboard at /
+    # and the API at /api (Vercel services, or any reverse proxy).
+    docs_url="/api/docs",
+    redoc_url=None,
+    openapi_url="/api/openapi.json",
     version="1.0.0",
     description=(
         "Race data, tyre analysis and explainable pit strategy, plus three trained "
@@ -58,7 +63,7 @@ app.include_router(models.router)
 
 @app.get("/", include_in_schema=False)
 def root():
-    return {"name": "F1 AI Race Engineer API", "docs": "/docs", "health": "/api/health"}
+    return {"name": "F1 AI Race Engineer API", "docs": "/api/docs", "health": "/api/health"}
 
 
 @app.get("/api/health", tags=["health"], summary="Liveness: the process is up")

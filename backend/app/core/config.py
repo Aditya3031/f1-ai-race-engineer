@@ -3,14 +3,31 @@
 Centralised so deployment (Railway/Render) can override via env vars,
 e.g. F1_CACHE_DIR=/data/cache F1_CORS_ORIGINS='["https://myapp.vercel.app"]'
 """
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings
 
+REPO_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+# On Vercel the backend is deployed from backend/ alone, so files that live
+# elsewhere in the repo are copied into backend/bundled/ by the service's build
+# command (see vercel.json). Everywhere else they are read in place.
+BUNDLED = BACKEND_ROOT / "bundled"
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+# Serverless filesystems are read-only except /tmp.
+WRITABLE = Path("/tmp") if ON_VERCEL else REPO_ROOT / "data"
+
+
+def _asset(in_repo: str, bundled: str) -> Path:
+    """The file in place if it exists, else its copy in backend/bundled/."""
+    path = REPO_ROOT / in_repo
+    return path if path.exists() or not (BUNDLED / bundled).exists() else BUNDLED / bundled
+
 
 class Settings(BaseSettings):
     # FastF1 downloads ~50-100MB per session; cache makes reloads instant.
-    cache_dir: Path = Path(__file__).resolve().parents[3] / "data" / "cache"
+    cache_dir: Path = WRITABLE / "cache"
     # The API is public and read-only (GET only, no credentials), so any origin
     # may call it by default. Restrict with F1_CORS_ORIGINS='["https://you.vercel.app"]'.
     cors_origins: list[str] = ["*"]
@@ -19,13 +36,13 @@ class Settings(BaseSettings):
     default_pit_loss_s: float = 22.0
     # Trained pace regression artifact (ml/train_pace_model.py). When the
     # file is absent the API serves the rule-based fallback instead.
-    model_path: Path = Path(__file__).resolve().parents[3] / "ml" / "artifacts" / "pace_model.joblib"
+    model_path: Path = _asset("ml/artifacts/pace_model.joblib", "artifacts/pace_model.joblib")
     # Trained race-outcome artifact (ml/train_results_model.py). No rule
     # fallback exists for this one — the endpoint returns 503 until trained.
-    results_model_path: Path = Path(__file__).resolve().parents[3] / "ml" / "artifacts" / "results_model.joblib"
+    results_model_path: Path = _asset("ml/artifacts/results_model.joblib", "artifacts/results_model.joblib")
     # Trained tyre degradation curves (ml/train_tyre_model.py); required by
     # the strategy optimizer.
-    tyre_model_path: Path = Path(__file__).resolve().parents[3] / "ml" / "artifacts" / "tyre_curves.joblib"
+    tyre_model_path: Path = _asset("ml/artifacts/tyre_curves.joblib", "artifacts/tyre_curves.joblib")
     # Track map + driver duel load full-field car/GPS telemetry, which can run
     # into the hundreds of MB per session — too much for a 512MB host. Every
     # other feature (forecasts, strategy, results, replay, scorecard) uses
@@ -42,15 +59,17 @@ class Settings(BaseSettings):
     enable_fp_pace: bool = True
 
     # SQLite prediction store (forecast history + fallback when upstream is down).
-    db_path: Path = Path(__file__).resolve().parents[3] / "data" / "forecasts.db"
+    db_path: Path = WRITABLE / "forecasts.db"
     log_level: str = "INFO"
     # Last-resort fallback: saved API responses (written by
     # scripts/export_snapshot.py) served when a live computation fails.
-    snapshot_dir: Path = Path(__file__).resolve().parents[3] / "frontend" / "public" / "snapshot"
+    snapshot_dir: Path = _asset("frontend/public/snapshot", "snapshot")
     # Per-client request budget (requests per minute); 0 disables.
     rate_limit_per_minute: int = 120
-    # Pre-fetch season results in the background at startup.
-    warm_caches: bool = True
+    # Pre-fetch season results in the background at startup. Off on Vercel:
+    # a serverless function is frozen between requests, so background work
+    # would only slow down cold starts.
+    warm_caches: bool = not ON_VERCEL
 
     model_config = {"env_prefix": "F1_"}
 

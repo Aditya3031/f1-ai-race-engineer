@@ -65,6 +65,20 @@ def test_seed_from_snapshot_is_idempotent():
 
 
 def test_root_and_gzip():
-    assert client.get("/").json()["docs"] == "/docs"
-    res = client.get("/openapi.json", headers={"accept-encoding": "gzip"})
+    assert client.get("/").json()["docs"] == "/api/docs"
+    assert client.get("/api/docs").status_code == 200
+    assert client.get("/api/openapi.json").status_code == 200
+    res = client.get("/api/openapi.json", headers={"accept-encoding": "gzip"})
     assert res.headers.get("content-encoding") == "gzip"
+
+
+def test_assets_fall_back_to_bundled_copy(tmp_path, monkeypatch):
+    """On Vercel only backend/ is deployed; assets come from backend/bundled/."""
+    from app.core import config
+
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path / "missing-repo")
+    monkeypatch.setattr(config, "BUNDLED", tmp_path / "bundled")
+    (tmp_path / "bundled" / "snapshot").mkdir(parents=True)
+    assert config._asset("frontend/public/snapshot", "snapshot") == tmp_path / "bundled" / "snapshot"
+    # without a bundled copy the in-repo path is kept (and simply reported missing)
+    assert config._asset("ml/artifacts/x.joblib", "artifacts/x.joblib") == tmp_path / "missing-repo" / "ml/artifacts/x.joblib"

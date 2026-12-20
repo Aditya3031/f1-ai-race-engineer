@@ -44,7 +44,7 @@ const MODULES = [
 ];
 
 // Season result of the race model, graded walk-forward (see ml/README.md).
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 const TICKER =
   "2026 SEASON · WALK-FORWARD — RACE WINNER CALLED 17 / 23 ▲ PODIUM OVERLAP 68% — STARTING GRID ALONE: 15 / 23 — LIGHTGBM LAMBDARANK · 5000 SIMS PER GP";
@@ -93,7 +93,7 @@ export default function Landing() {
                 Enter pit wall →
               </Link>
               <a
-                href={`${API}/docs`}
+                href={`${API}/api/docs`}
                 className="font-mono text-xs uppercase tracking-[0.25em] text-neutral-400 hover:text-neutral-100 border-b border-edge hover:border-neutral-400 pb-1 transition-colors"
               >
                 API reference

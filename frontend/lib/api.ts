@@ -2,7 +2,9 @@
  * Typed API client. All backend communication goes through here so components
  * never build URLs, and the response types mirror backend/app/schemas exactly.
  */
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Same origin by default: the API is served at /api on the dashboard's own domain.
+// Set NEXT_PUBLIC_API_URL only to point the dashboard at an API hosted elsewhere.
+const API = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 export interface SessionInfo {
   year: number;

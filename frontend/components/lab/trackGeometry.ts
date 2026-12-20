@@ -298,12 +298,12 @@ export function grassTexture() {
     ctx.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 5000; i++) {
       const v = 60 + Math.random() * 70;
-      ctx.fillStyle = `rgba(${v * 0.55},${v},${v * 0.45},0.35)`;
+      ctx.fillStyle = `rgba(${v * 0.55},${v},${v * 0.45},0.12)`;
       ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
     }
     // mowing stripes
     for (let y = 0; y < 256; y += 64) {
-      ctx.fillStyle = "rgba(255,255,255,0.035)";
+      ctx.fillStyle = "rgba(255,255,255,0.025)";
       ctx.fillRect(0, y, 256, 32);
     }
   });

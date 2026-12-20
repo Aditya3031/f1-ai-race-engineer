@@ -97,7 +97,7 @@ function Track({ lab, frame }: { lab: LabPayload; frame: TrackFrame }) {
     const a = asphaltTexture();
     a.repeat.set(1, 1);
     const g = grassTexture();
-    g.repeat.set(60, 60);
+    g.repeat.set(24, 24);
     return { asphalt: a, grass: g, checker: checkerTexture() };
   }, []);
 

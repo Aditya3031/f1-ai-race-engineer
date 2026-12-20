@@ -8,6 +8,7 @@ import { DashboardProvider, SessionBar } from "@/components/dashboard/DashboardC
 const NAV = [
   { href: "/dashboard", label: "Race" },
   { href: "/dashboard/driver", label: "Driver" },
+  { href: "/dashboard/circuit", label: "3D Lab" },
   { href: "/dashboard/telemetry", label: "Telemetry" },
   { href: "/dashboard/model", label: "Model" },
 ];

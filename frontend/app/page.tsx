@@ -92,6 +92,12 @@ export default function Landing() {
               <Link href="/dashboard" className="btn-signal">
                 Enter pit wall →
               </Link>
+              <Link
+                href="/dashboard/circuit?year=2026&round=23"
+                className="font-mono text-xs uppercase tracking-[0.25em] text-neutral-100 border border-edge hover:border-neutral-400 px-4 py-2.5 transition-colors"
+              >
+                3D circuit lab
+              </Link>
               <a
                 href={`${API}/api/docs`}
                 className="font-mono text-xs uppercase tracking-[0.25em] text-neutral-400 hover:text-neutral-100 border-b border-edge hover:border-neutral-400 pb-1 transition-colors"

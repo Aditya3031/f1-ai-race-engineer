@@ -65,3 +65,22 @@ def test_delta_trace_ends_at_the_lap_time_difference():
     assert d["delta"][0] == 0.0
     assert d["delta"][-1] == pytest.approx(length / 49 - 20.0, abs=1e-3)
     assert all(b >= a for a, b in zip(d["delta"], d["delta"][1:]))
+
+
+def test_line_crossing_interpolates_between_samples_either_side():
+    s = np.array([-10.0, 10.0, 30.0])
+    t = np.array([0.3, 0.5, 0.7])
+    assert lab.line_crossing_time(s, t, np.array([360.0] * 3)) == pytest.approx(0.4)
+
+
+def test_line_crossing_extrapolates_from_first_sample():
+    s = np.array([20.0, 40.0])
+    t = np.array([0.35, 0.55])
+    assert lab.line_crossing_time(s, t, np.array([360.0, 360.0])) == pytest.approx(0.15)  # 20 m at 100 m/s
+
+
+def test_speed_distance_ends_at_track_length():
+    t = np.linspace(0.1, 19.9, 100)
+    d = lab.speed_distance(t, np.full(100, 180.0), 20.0, 1000.0)   # 50 m/s for 20 s
+    assert d[0] == pytest.approx(5.0, abs=0.01)
+    assert d[-1] == pytest.approx(995.0, abs=0.01)

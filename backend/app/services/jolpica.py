@@ -125,7 +125,7 @@ def fetch_lap_rows(year: int, rnd: int) -> list[dict]:
         for lap in race.get("Laps", []):
             for t in lap.get("Timings", []):
                 rows.append({"driver_id": t["driverId"], "lap": int(lap["number"]),
-                             "time_s": _seconds(t.get("time")), "position": int(t["position"])})
+                             "time_s": _seconds(t.get("time")), "position": int(t["position"]) if t.get("position") else None})
     return rows
 
 
@@ -157,7 +157,7 @@ def build_laps(lap_rows: list[dict], pit_rows: list[dict], drivers: dict[str, tu
     df["LapNumber"] = df["lap"].astype(float)
     df["LapTime"] = pd.to_timedelta(df["time_s"], unit="s")
     df["Time"] = df.groupby("driver_id")["LapTime"].cumsum()
-    df["Position"] = df["position"].astype(float)
+    df["Position"] = pd.to_numeric(df["position"], errors="coerce").astype(float)
 
     pits = pd.DataFrame(pit_rows, columns=["driver_id", "lap", "stop"])
     in_laps = set(zip(pits["driver_id"], pits["lap"]))

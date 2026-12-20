@@ -43,8 +43,20 @@ def dump(client: TestClient, path: str) -> dict | list | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--year", type=int, required=True)
+    parser.add_argument("--lab-round", type=int, help="also export this round's 3D lab (qualifying, default drivers)")
     args = parser.parse_args()
     year = args.year
+
+    if args.lab_round:
+        client = TestClient(app)
+        res = client.get(f"/api/telemetry/{year}/{args.lab_round}/lab?session=Q")
+        if res.status_code == 200:
+            target = OUT / "api" / "telemetry" / str(year) / str(args.lab_round) / "lab-Q.json"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(res.json(), separators=(",", ":")))
+            print(f"  wrote {target.relative_to(REPO)}", flush=True)
+        else:
+            print(f"  skip lab: {res.status_code} {res.text[:120]}", flush=True)
 
     client = TestClient(app)
     schedule = dump(client, f"/api/sessions/{year}/schedule") or []

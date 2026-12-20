@@ -72,6 +72,43 @@ def monotonic_time_at(s: np.ndarray, t: np.ndarray, grid: np.ndarray) -> np.ndar
     return np.interp(grid, s_sorted, t[order])
 
 
+def line_crossing_time(s: np.ndarray, t: np.ndarray, speed_kmh: np.ndarray) -> float:
+    """When the car crossed the timing line (s = 0), from its own samples.
+
+    OpenF1's lap start timestamps are approximate (often 0.1-0.3 s off), so
+    the crossing is located in the position trace instead: interpolated
+    between the samples either side of the line, or extrapolated back from
+    the first sample at its measured speed.
+    """
+    valid = ~(np.isnan(s) | np.isnan(t))
+    idx = np.flatnonzero(valid & (s >= 0))
+    if not len(idx):
+        return 0.0
+    k = int(idx[0])
+    prev = np.flatnonzero(valid[:k])
+    if len(prev) and s[prev[-1]] < 0:
+        j = int(prev[-1])
+        return float(t[j] + (t[k] - t[j]) * (-s[j]) / (s[k] - s[j]))
+    v = max(float(speed_kmh[k]) / 3.6, 1.0)
+    return float(t[k] - s[k] / v)
+
+
+def speed_distance(t: np.ndarray, speed_kmh: np.ndarray, lap_time: float, length: float) -> np.ndarray:
+    """Lap distance from integrated speed, scaled to the measured lap length.
+
+    Projecting GPS points onto the centreline gives distance with ~1-2 m of
+    jitter, which at 80 m/s becomes tenths of a second of noise in a delta
+    trace. Speed comes from the car's own sensors and integrates smoothly;
+    scaling it so the lap ends exactly at the track length removes the
+    small drift. This is how broadcast and team delta traces are built.
+    """
+    v = np.nan_to_num(speed_kmh.astype(float)) / 3.6
+    cum = np.concatenate([[0.0], np.cumsum((v[1:] + v[:-1]) / 2 * np.diff(t))])
+    cum = cum + v[0] * t[0]                      # distance already covered at the first sample
+    end = cum[-1] + v[-1] * (lap_time - t[-1])   # distance at the official lap time
+    return cum * (length / end) if end > 0 else cum
+
+
 def anchored(s: np.ndarray, t: np.ndarray, length: float, lap_time: float | None) -> dict:
     """Distance/time trace pinned to the official timing line.
 
@@ -229,14 +266,16 @@ def build_lab(year: int, rnd: int, session_type: str, codes: tuple[str, ...]) ->
         local = circuit3d.to_local(tel["X"], tel["Y"], tel["Z"].fillna(0.0), center["origin_m"])
         s, lat = circuit3d.project(center, local[:, :2])
         s = circuit3d.unwrap_lap_distance(s, length)
+        speed = tel["Speed"].to_numpy(dtype=float)
         t = tel["Time"].dt.total_seconds().to_numpy()
+        t = t - line_crossing_time(s, t, speed)
+        s = speed_distance(t, speed, by_code[code]["best_lap_s"], length)
         glitch = np.abs(lat) > MAX_LATERAL_M
         local[glitch] = np.nan
         lat[glitch] = np.nan
         ok = ~np.isnan(s) & ~glitch
         traces[code] = anchored(s[ok], t[ok], length, by_code[code]["best_lap_s"])
         drs = circuit3d.drs_open(tel["DRS"].to_numpy())
-        speed = tel["Speed"].to_numpy(dtype=float)
         info = by_code[code]
         flags = sector_flags(info["sectors_s"], info["personal_best_sectors_s"], session_best)
         drivers.append({
@@ -351,6 +390,7 @@ def build_lab(year: int, rnd: int, session_type: str, codes: tuple[str, ...]) ->
             "limits": [
                 "brake is on/off only — the feed carries no brake pressure",
                 "racing lines are accurate to roughly 1-2 m; small line differences are within noise",
+                "the feed sometimes drops samples for a second; positions there are interpolated, and a delta trace can step",
             ] + (["DRS: not applicable (removed from F1 in 2026)" if year >= 2026 else "DRS: not in this feed"]
                  if drs_missing else []),
         },

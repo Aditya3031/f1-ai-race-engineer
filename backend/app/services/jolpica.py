@@ -22,12 +22,15 @@ import numpy as np
 import pandas as pd
 import requests
 
-from app.core.config import settings
+from app.core.config import BACKEND_ROOT, settings
 from app.services.openf1 import GREEN, Laps
 
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.jolpi.ca/ergast/f1"
+# Lap data for 2018-2022 shipped with the app (scripts/seed_jolpica.py), so old
+# seasons load instantly and never depend on Jolpica's shared rate limit.
+SEED_DIR = BACKEND_ROOT / "seed" / "jolpica"
 PAGE = 100            # Jolpica's maximum page size
 MIN_INTERVAL_S = 0.3  # stay well under the 4 requests/second limit
 ATTEMPTS = 5
@@ -69,6 +72,10 @@ def _get(path: str) -> dict:
             error = f"HTTP {res.status_code}"
             if res.status_code < 500 and res.status_code != 429:
                 break
+            retry_after = res.headers.get("Retry-After")
+            if res.status_code == 429 and retry_after and retry_after.isdigit() and int(retry_after) <= 30:
+                time.sleep(int(retry_after))
+                continue
         except requests.RequestException as exc:
             error = f"{type(exc).__name__}: {exc}"
         time.sleep(min(20.0, 1.5 * 2**attempt))
@@ -99,7 +106,20 @@ def _seconds(text: str | None) -> float | None:
         return None
 
 
+def _seed(year: int, rnd: int) -> dict | None:
+    path = SEED_DIR / f"{year}-{rnd:02d}.json"
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 def fetch_lap_rows(year: int, rnd: int) -> list[dict]:
+    seed = _seed(year, rnd)
+    if seed is not None:
+        return [{"driver_id": d, "lap": n, "time_s": t, "position": p} for d, n, t, p in seed["laps"]]
     rows = []
     for race in _races(year, rnd, "laps"):
         for lap in race.get("Laps", []):
@@ -110,6 +130,9 @@ def fetch_lap_rows(year: int, rnd: int) -> list[dict]:
 
 
 def fetch_pit_rows(year: int, rnd: int) -> list[dict]:
+    seed = _seed(year, rnd)
+    if seed is not None:
+        return [{"driver_id": d, "lap": n, "stop": k} for d, n, k in seed["pits"]]
     return [
         {"driver_id": p["driverId"], "lap": int(p["lap"]), "stop": int(p["stop"])}
         for race in _races(year, rnd, "pitstops")
@@ -203,9 +226,11 @@ def ensure_laps(session, year: int, rnd: int, session_type: str = "R"):
             if pd.notna(r.get("DriverId")) and r.get("DriverId")
         }
         laps = build_laps(fetch_lap_rows(year, rnd), fetch_pit_rows(year, rnd), drivers)
-    except Exception:  # noqa: BLE001 — keep FastF1's own error for the caller
-        logger.exception("Jolpica lap fallback failed for %s round %s", year, rnd)
-        return session
+    except JolpicaError as exc:
+        # Raise instead of returning the lap-less session: the session loader is
+        # memoised, and a cached failure would keep this race broken until restart.
+        logger.warning("Jolpica lap fallback failed for %s round %s: %s", year, rnd, exc)
+        raise JolpicaError(f"Lap times are temporarily unavailable (Jolpica: {exc}). Try again in a minute.") from exc
     if laps.empty:
         return session
     logger.info("Laps for %s round %s filled from Jolpica (%d rows)", year, rnd, len(laps))

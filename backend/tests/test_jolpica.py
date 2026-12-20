@@ -58,3 +58,32 @@ def test_ensure_laps_fills_from_jolpica(monkeypatch):
     s = jolpica.ensure_laps(Empty(), 2018, 16)
     assert isinstance(s, jolpica.JolpicaSession)
     assert s.total_laps == 5 and len(s.results) == 2
+
+
+def test_seed_files_are_used_before_the_network(tmp_path, monkeypatch):
+    import json
+
+    (tmp_path / "2019-03.json").write_text(json.dumps({"laps": [["hamilton", 1, 95.5, 1]], "pits": [["hamilton", 1, 1]]}))
+    monkeypatch.setattr(jolpica, "SEED_DIR", tmp_path)
+    monkeypatch.setattr(jolpica, "_get", lambda path: (_ for _ in ()).throw(AssertionError("network used")))
+    assert jolpica.fetch_lap_rows(2019, 3) == [{"driver_id": "hamilton", "lap": 1, "time_s": 95.5, "position": 1}]
+    assert jolpica.fetch_pit_rows(2019, 3) == [{"driver_id": "hamilton", "lap": 1, "stop": 1}]
+
+
+def test_failed_fallback_raises_so_it_is_not_memoised(monkeypatch):
+    import pytest
+
+    class Empty:
+        results = pd.DataFrame([{"DriverId": "hamilton", "Abbreviation": "HAM", "DriverNumber": "44"}])
+
+        @property
+        def laps(self):
+            raise RuntimeError("not loaded")
+
+    def limited(y, r):
+        raise jolpica.JolpicaError("HTTP 429")
+
+    monkeypatch.setattr(jolpica, "SEED_DIR", jolpica.SEED_DIR / "missing")
+    monkeypatch.setattr(jolpica, "fetch_lap_rows", limited)
+    with pytest.raises(jolpica.JolpicaError, match="temporarily unavailable"):
+        jolpica.ensure_laps(Empty(), 2020, 5)

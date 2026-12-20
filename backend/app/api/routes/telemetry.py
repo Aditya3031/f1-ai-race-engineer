@@ -82,3 +82,28 @@ def telemetry_comparison(year: int, round_num: int, driver_code: str, lap: int =
     if not data["selected"]["samples"]:
         raise HTTPException(404, f"No telemetry recorded for {driver_code} lap {lap}")
     return data
+
+
+@router.get(
+    "/{year}/{round_num}/lab",
+    summary="3D circuit lab: track geometry, fastest laps, racing lines and comparisons",
+)
+def circuit_lab(
+    year: int,
+    round_num: int,
+    drivers: str = Query("", description="Up to 4 comma-separated codes; default = the 3 fastest"),
+    session: str = Query("Q", pattern="^(R|Q)$"),
+):
+    from app.services import lab
+
+    codes = tuple(dict.fromkeys(c.strip().upper() for c in drivers.split(",") if c.strip()))
+    if len(codes) > lab.MAX_DRIVERS:
+        raise HTTPException(422, f"Pick at most {lab.MAX_DRIVERS} drivers")
+    try:
+        return lab.build_lab(year, round_num, session, codes)
+    except lab.LabUnavailable as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"Could not build the circuit lab: {exc}") from exc

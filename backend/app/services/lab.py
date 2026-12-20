@@ -140,7 +140,7 @@ def delta_trace(ref: dict, other: dict, length: float, step: float = DELTA_STEP_
 
 def _session(year: int, rnd: int, session_type: str):
     session = fastf1_service.get_session(year, rnd, session_type)
-    if isinstance(session, jolpica.JolpicaSession):
+    if isinstance(session, jolpica.JolpicaSession) or not jolpica._has_laps(session):
         raise LabUnavailable(
             f"{year} has lap times only: F1's car position and telemetry feed is public from 2023, "
             "and older seasons need an F1 account. Pick a 2023 or later race."

@@ -139,3 +139,7 @@ associated with Formula 1 companies.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Behind the project
+
+Why I built this, what I tried, what was hard and what I would improve next: [STORY.md](STORY.md).

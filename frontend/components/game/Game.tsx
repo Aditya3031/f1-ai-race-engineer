@@ -137,7 +137,7 @@ export default function Game({ options, quality: asked, onExit }: { options: Opt
           <div className="mt-3 h-1 w-full max-w-md bg-white/15"><div className="h-full origin-left bg-signal transition-transform duration-300" style={{ transform: `scaleX(${load.f})` }} /></div>
         </div>
       ) : null}
-      {run && !load && screen !== "over" && <Hud stage={run.stage} size={size} />}
+      {run && !load && (screen === "drive" || screen === "pause") && <Hud stage={run.stage} size={size} />}
       {run && !load && screen === "ready" && <Ready options={opt} input={run.input} onGo={() => go("drive")} />}
       {run && screen === "pause" && (
         <Pause options={opt} quality={run.stage.q.name} view={run.stage.eye.view} onView={(v) => { run.stage.eye.view = v; }} onChange={change}

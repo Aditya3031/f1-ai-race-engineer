@@ -47,6 +47,8 @@ const PIECE = 40;
 export class Entry {
   readonly car = new Car();
   readonly ctl: Controls = idle();
+  /** the same after help and limits */
+  readonly fed: Controls = idle();
   readonly ai: Driver;
   /** metres since the finish line at the start of lap one; negative on the way to it */
   prog = 0;
@@ -136,7 +138,7 @@ export class Session {
     this.ideal = profile(track, probe, 0.97, f.grip * 0.98);
     this.phase = race ? "grid" : "run";
     if (race) this.entries.forEach((e, i) => { const g = track.gridSlot(i); this.set(e, g.x, g.y, g.yaw, 0); e.mark = 1; });
-    else this.entries.forEach((e, i) => this.roll(e, 620 + i * 90));
+    else this.entries.forEach((e, i) => this.roll(e, this.runup() + i * 90));
     this.lightAt = 3.5;
     this.rank();
   }
@@ -148,6 +150,13 @@ export class Session {
     const s = e.car.mid.s, L = this.track.length;
     e.prog = s > L / 2 ? s - L : s;
     e.piece = Math.floor(e.prog / PIECE);
+  }
+
+  /** Metres before the finish line where a lap against the clock begins: just out of the last corner. */
+  private runup() {
+    const { line, step } = this.track;
+    for (let d = 60; d < 1500; d += step) if (Math.abs(line.k[this.track.at(this.track.wrap(-d))]) > 1 / 260) return Math.max(60, d - 14);
+    return 600;
   }
 
   /** Put a car `back` metres before the finish line at racing speed, for a timed lap. */
@@ -191,7 +200,7 @@ export class Session {
 
     for (const e of entries) {
       if (e.out) continue;
-      const c = e.car, k = e.human && !e.finished ? e.ctl : e.ai.drive(c);
+      const c = e.car, k = e.human && !e.finished ? this.helped(e) : e.ai.drive(c);
       if (!e.human || e.finished) { k.drs = e.drsOk && k.throttle > 0.9; if (e.finished) e.ai.cap = 45; }
       if (held) { HELD.up = k.up; HELD.down = k.down; HELD.steer = k.steer; HELD.throttle = 0; c.tick(HELD, e.assists, track, weather); c.vx = c.vy = c.yr = 0; continue; }
       const drs = k.drs;
@@ -210,6 +219,19 @@ export class Session {
     if (this.n % 6 === 0) this.rank();
     if (race && this.phase === "flag" && entries.every((e) => e.finished || e.out)) { this.phase = "done"; this.notes.push({ t: this.t, kind: "end" }); }
     if (this.notes.length > 400) this.notes.splice(0, 200);
+  }
+
+  /** What reaches the car when a person drives: their controls, made safe, with the help they asked for. */
+  private helped(e: Entry): Controls {
+    const c = e.ctl, k = e.fed, share = (v: number, lo: number) => (v >= lo && v <= 1 ? v : v > 1 ? 1 : v < lo ? lo : 0);
+    k.steer = share(c.steer, -1);
+    k.throttle = share(c.throttle, 0);
+    k.brake = share(c.brake, 0);
+    k.up = c.up & 255; k.down = c.down & 255;
+    k.drs = !!c.drs; k.limiter = !!c.limiter; k.reverse = !!c.reverse;
+    k.ers = c.ers === 0 || c.ers === 2 ? c.ers : 1;
+    if (e.assists.lean > 0 || e.assists.slow > 0) e.ai.aid(e.car, k, e.assists);
+    return k;
   }
 
   /** Five red lights a second apart, a pause nobody can predict, and out. */
@@ -329,7 +351,7 @@ export class Session {
     const ok = inside >= 0 && this.weather.wet < 0.12 && !e.out && (!race || e.drsNext);
     if (ok && !e.drsOk) this.notes.push({ t: this.t, kind: "drs", car: e.id });
     if (!ok && e.drsOk && inside < 0) e.drsNext = false;
-    e.drsOk = ok && e.ctl.brake < 0.1;
+    e.drsOk = ok && (e.human ? e.fed.brake : e.ai.out.brake) < 0.1;
   }
 
   /** Positions and gaps. */

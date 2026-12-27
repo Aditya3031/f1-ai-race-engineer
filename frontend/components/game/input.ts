@@ -6,6 +6,7 @@
  * was touched last is in charge. Every action can be mapped to something else.
  */
 import { idle, type Controls } from "@/lib/game/car";
+import { Hands } from "@/lib/game/hands";
 
 export const ACTIONS = [
   ["left", "Steer left"], ["right", "Steer right"], ["gas", "Accelerate"], ["brake", "Brake"], ["up", "Gear up"], ["down", "Gear down"],
@@ -64,9 +65,7 @@ export class Input {
   device: "keys" | "pad" = "keys";
   private down = new Set<string>();
   private was = new Map<Action, boolean>();
-  private steer = 0;
-  private gas = 0;
-  private stop = 0;
+  private readonly hands = new Hands();
 
   constructor(public map: Mapping) {
     window.addEventListener("keydown", this.key);
@@ -124,17 +123,13 @@ export class Input {
       c.steer = -Math.sign(x) * m ** this.map.curve;
       c.throttle = on.gas ?? 0;
       c.brake = on.brake ?? 0;
-      this.steer = c.steer; this.gas = c.throttle; this.stop = c.brake;
+      this.hands.steer = c.steer; this.hands.gas = c.throttle; this.hands.stop = c.brake;
     } else {
-      // the faster the car, the calmer the hands: a tap at 300 km/h is a small correction
-      const want = (this.held("left") ? 1 : 0) - (this.held("right") ? 1 : 0), calm = Math.min(1, v / 80);
-      const out = 4.6 - 2.1 * calm, back = 8.5 - 2 * calm, turning = want !== 0 && want * this.steer >= 0;
-      this.steer = to(this.steer, want, (turning ? out : back) * dt);
-      this.gas = to(this.gas, this.held("gas") ? 1 : 0, dt * (this.held("gas") ? 5 : 12));
-      this.stop = to(this.stop, this.held("brake") ? 1 : 0, dt * (this.held("brake") ? 7 : 12));
-      c.steer = this.steer;
-      c.throttle = this.gas;
-      c.brake = this.stop;
+      const h = this.hands;
+      h.step(dt, v, { left: this.held("left"), right: this.held("right"), gas: this.held("gas"), brake: this.held("brake") });
+      c.steer = h.steer;
+      c.throttle = h.gas;
+      c.brake = h.stop;
     }
     const press = (a: Action) => this.held(a) || (on[a] ?? 0) > 0.5;
     c.ers = press("ers") ? 2 : press("save") ? 0 : 1;
@@ -144,4 +139,3 @@ export class Input {
     return c;
   }
 }
-const to = (x: number, want: number, by: number) => (x < want ? Math.min(want, x + by) : Math.max(want, x - by));

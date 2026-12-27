@@ -11,7 +11,7 @@
  * Formula 1 car as far as they are published, and tuned on the recorded laps beyond that.
  */
 import { GRASS, GRAVEL, KERB, PAVED, touch, type Touch, type Track } from "./track";
-import { curve, RUBBER, tempGrip, waterGrip, wearGrip, type Compound } from "./tyres";
+import { curve, RUBBER, slipFor, tempGrip, waterGrip, wearGrip, type Compound } from "./tyres";
 
 export const TICK = 1 / 60, SUB = 4, H = TICK / SUB;
 const G = 9.81;
@@ -60,11 +60,15 @@ export interface Assists {
   stability: number;
   /** steers towards where the car is going, so letting go of the wheel straightens it */
   steering: number;
+  /** leans the wheel towards the racing line while the driver does not, 0..1 */
+  lean: number;
+  /** brakes when the car is too fast for what comes, 0..1 */
+  slow: number;
 }
 export const ASSISTS: Record<"easy" | "medium" | "hard", Assists> = {
-  easy: { tc: 2, abs: 2, auto: true, stability: 1, steering: 1 },
-  medium: { tc: 1, abs: 1, auto: true, stability: 0.4, steering: 1 },
-  hard: { tc: 0, abs: 0, auto: false, stability: 0, steering: 0.5 },
+  easy: { tc: 2, abs: 2, auto: true, stability: 1, steering: 1, lean: 0.7, slow: 0.75 },
+  medium: { tc: 1, abs: 1, auto: true, stability: 0.6, steering: 1, lean: 0.35, slow: 0 },
+  hard: { tc: 0, abs: 0, auto: false, stability: 0, steering: 0.5, lean: 0, slow: 0 },
 };
 
 /** Air around the car and light on the road, the same for everybody at one place. */
@@ -412,11 +416,11 @@ export class Car {
   private aim(s: number, a: Assists, u: number, v: number) {
     const full = 0.36;
     if (a.steering <= 0) return s * full;
-    // assisted: full lock asks the front tyres for their best grip, no more, and with the
-    // wheel let go they point where the car is moving
+    // assisted: full lock asks the front tyres for their best grip, no more, half of it for half
+    // the force, and with the wheel let go they point where the car is moving
     const dir = Math.atan2(v + this.yr * AF, Math.max(4, Math.abs(u))) * Math.sign(u || 1);
     const near = Math.max(0, Math.min(1, (u - 5) / 9)), peak = AP[0] * 1.02;
-    const held = Math.max(-full, Math.min(full, dir * (0.35 + 0.65 * a.steering) + s * peak));
+    const held = Math.max(-full, Math.min(full, dir * (0.35 + 0.65 * a.steering) + Math.sign(s) * slipFor(Math.abs(s)) * peak));
     return s * full * (1 - near) + held * near;
   }
 

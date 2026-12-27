@@ -47,6 +47,8 @@ export function waterGrip(r: Rubber, d: number, v: number) {
 const C = 1.45, B = Math.tan(Math.PI / (2 * C));
 /** Grip used at a slip of s, where 1 is the slip that grips best; past it the tyre slides and holds a little less. */
 export const curve = (s: number) => Math.sin(C * Math.atan(B * s));
+/** the slip that uses a share f of the grip: the curve read backwards */
+export const slipFor = (f: number) => (f >= 0.9995 ? 1 : Math.tan(Math.asin(f) / C) / B);
 /** slope of the curve at rest, for the wheel's own balance */
 export const CURVE0 = B * C;
 

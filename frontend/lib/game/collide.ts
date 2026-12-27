@@ -64,7 +64,7 @@ export function walls(a: Car, track: Track) {
 /** Two cars. Returns how hard they touched, m/s, or 0. */
 export function pair(a: Car, b: Car) {
   const dx = b.px - a.px, dy = b.py - a.py;
-  if (dx * dx + dy * dy > 6.2 * 6.2 || Math.abs(a.z - b.z) > 2.5) return 0;
+  if (!(dx * dx + dy * dy < 6.2 * 6.2) || Math.abs(a.z - b.z) > 2.5) return 0;
   // smallest overlap over the four directions the two boxes face
   let deep = Infinity, nx = 0, ny = 0;
   const mid = (c: Car) => (NOSE - TAIL) / 2;

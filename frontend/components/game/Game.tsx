@@ -1,0 +1,158 @@
+"use client";
+/** One session on the screen: loading, the start, driving, pause and the result. */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Audio } from "@/components/replay/engine/audio";
+import { guessQuality, QUALITY, type QualityName } from "@/components/replay/engine/quality";
+import { circuitFacts } from "@/lib/game/circuits";
+import { loadTrack } from "@/lib/game/load";
+import { assists, epochOf, setupOf, type Options } from "@/lib/game/options";
+import { saveLap } from "@/lib/game/records";
+import { Session } from "@/lib/game/session";
+import { GameStage } from "./engine/stage";
+import { VIEWS } from "./engine/eye";
+import { Hud } from "./hud/Hud";
+import { Input, loadMapping } from "./input";
+import { Solo } from "./play";
+import { Pause } from "./Pause";
+import { Results } from "./Results";
+import { Ready } from "./Ready";
+
+const QKEY = "race.quality";
+export function chosenQuality(): QualityName {
+  try { const q = localStorage.getItem(QKEY); if (q && q in QUALITY) return q as QualityName; } catch { /* blocked */ }
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (!gl) throw new Error("This browser cannot show 3D graphics (WebGL 2 is missing or turned off).");
+  const info = gl.getExtension("WEBGL_debug_renderer_info"), q = guessQuality(info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "");
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return q;
+}
+export const keepQuality = (q: QualityName) => { try { localStorage.setItem(QKEY, q); } catch { /* blocked */ } };
+
+type Screen = "ready" | "drive" | "pause" | "over";
+
+export default function Game({ options, quality: asked, onExit }: { options: Options; quality?: QualityName | null; onExit: () => void }) {
+  const host = useRef<HTMLDivElement>(null), slot = useRef<HTMLDivElement>(null);
+  const [load, setLoad] = useState<{ text: string; f: number } | null>({ text: "Loading the circuit", f: 0.08 });
+  const [error, setError] = useState<string | null>(null);
+  const [run, setRun] = useState<{ stage: GameStage; solo: Solo; input: Input } | null>(null);
+  const [screen, setScreen] = useState<Screen>("ready");
+  const [size, setSize] = useState({ w: 1280, h: 720 });
+  const [again, setAgain] = useState(0);
+  const [quality, setQuality] = useState<QualityName | null>(asked ?? null);
+  const [opt, setOpt] = useState(options);
+  const audio = useRef<Audio | null>(null), now = useRef<Screen>("ready");
+  now.current = screen;
+
+  // --- build everything; again after a restart or a change of quality
+  useEffect(() => {
+    let stage: GameStage | null = null, input: Input | null = null, dead = false;
+    const el = document.createElement("canvas"), box = host.current!;
+    el.className = "block h-full w-full touch-none";
+    slot.current!.append(el);
+    const fit = () => { stage?.resize(box.clientWidth, box.clientHeight); setSize({ w: box.clientWidth, h: box.clientHeight }); }, seen = new ResizeObserver(fit);
+    const say = (text: string, f: number) => !dead && setLoad({ text, f });
+    setRun(null);
+    setError(null);
+    setScreen("ready");
+    say("Loading the circuit", 0.08);
+    (async () => {
+      const q = quality ?? chosenQuality(), track = await loadTrack(opt.circuit);
+      if (dead) return;
+      const { setup, me } = setupOf(opt, again * 7919 + Math.floor(Date.now() / 1000) % 100000), session = new Session(track, setup);
+      input = new Input(loadMapping());
+      const solo = new Solo(session, me, input), f = track.c.file;
+      const s = await GameStage.create(el, track, solo, QUALITY[q], epochOf(track.facts, opt.hour, f.lat, f.lon), say);
+      if (dead) { s.dispose(); return; }
+      stage = s;
+      s.guide.mode = opt.line;
+      if (setup.mode === "race") s.eye.crane = 0;
+      fit();
+      seen.observe(box);
+      solo.ears.add((n) => { if (n.kind === "lap" && n.car === me && n.lap.valid) saveLap(opt.circuit, { time: n.lap.time, sectors: n.lap.sectors, driver: opt.driver, tyre: n.lap.tyre, wet: session.weather.wet > 0.05, at: Date.now() }); });
+      s.onFrame = listen(s, audio, now);
+      s.start();
+      Object.assign(window, { game: { stage: s, solo, session } });
+      setRun({ stage: s, solo, input });
+      setLoad(null);
+    })().catch((e: Error) => { console.error(e); if (!dead) setError(e.message); });
+    return () => { dead = true; seen.disconnect(); stage?.dispose(); input?.dispose(); el.remove(); delete (window as { game?: unknown }).game; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [again, quality]);
+
+  useEffect(() => () => { audio.current?.dispose(); audio.current = null; }, []);
+
+  const go = useCallback((to: Screen) => {
+    if (!run) return;
+    if (to === "drive") { audio.current ??= new Audio(4); void audio.current.resume(); }
+    run.stage.paused = to !== "drive";
+    setScreen(to);
+  }, [run]);
+
+  // --- buttons that are not driving, and the course of the session
+  useEffect(() => {
+    if (!run) return;
+    const { stage, input, solo } = run, { session } = solo;
+    input.onTap = (a) => {
+      if (a === "pause") go(now.current === "drive" ? "pause" : now.current === "pause" ? "drive" : now.current);
+      else if (now.current !== "drive") return;
+      else if (a === "view") { const i = VIEWS.findIndex(([v]) => v === stage.eye.view); stage.eye.view = VIEWS[(i + 1) % VIEWS.length][0]; }
+      else if (a === "rescue") { session.rescue(stage.me); stage.rigs[solo.me].jump(stage.me.car); }
+    };
+    const watch = () => {
+      stage.eye.back = input.back;
+      if (stage.eye.crane >= 0) {
+        // before the start the camera glides over the grid; it is on the car when the lights come on
+        if (now.current === "ready") stage.eye.crane = 0.5 - 0.5 * Math.cos(performance.now() / 4200);
+        else if (session.phase === "grid") stage.eye.crane = Math.min(1, stage.eye.crane + 0.006);
+        if (session.phase !== "grid" || session.t > 2.2) stage.eye.crane = -1;
+      }
+      if (stage.me.finished && stage.eye.view !== "tv" && session.t - stage.me.finished > 1.2) stage.eye.view = "tv";
+      if (now.current === "drive" && (session.phase === "done" || (stage.me.finished && session.t - stage.me.finished > 7))) setScreen("over");
+    };
+    stage.painters.add(watch);
+    const away = () => { if (document.hidden && now.current === "drive") go("pause"); };
+    document.addEventListener("visibilitychange", away);
+    return () => { input.onTap = null; stage.painters.delete(watch); document.removeEventListener("visibilitychange", away); };
+  }, [run, go]);
+
+  const change = (o: Partial<Options>) => {
+    const n = { ...opt, ...o };
+    setOpt(n);
+    if (run) { run.stage.guide.mode = n.line; run.stage.me.assists = assists(n.help); }
+  };
+  const f = circuitFacts(opt.circuit);
+
+  return (
+    <div ref={host} className="fixed inset-0 select-none overflow-hidden bg-black text-neutral-100">
+      <div ref={slot} className="absolute inset-0" />
+      {error ? (
+        <div className="absolute inset-0 z-40 grid place-items-center bg-[#0b0c0f] p-6">
+          <div className="max-w-md"><h1 className="font-display text-3xl font-bold">The session could not start</h1><p className="mt-2 text-neutral-300">{error}</p><button onClick={onExit} className="mt-5 bg-white px-4 py-2 font-semibold text-black">Back to the menu</button></div>
+        </div>
+      ) : load ? (
+        <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#0b0c0f] p-8 sm:p-14">
+          <p className="font-display text-5xl font-black sm:text-7xl">{f.name}</p>
+          <p className="mt-1 text-lg text-neutral-300">{f.place}, {f.country}</p>
+          <p className="mt-6 text-neutral-400" role="status">{load.text}</p>
+          <div className="mt-3 h-1 w-full max-w-md bg-white/15"><div className="h-full origin-left bg-signal transition-transform duration-300" style={{ transform: `scaleX(${load.f})` }} /></div>
+        </div>
+      ) : null}
+      {run && !load && screen !== "over" && <Hud stage={run.stage} size={size} />}
+      {run && !load && screen === "ready" && <Ready options={opt} input={run.input} onGo={() => go("drive")} />}
+      {run && screen === "pause" && (
+        <Pause options={opt} quality={run.stage.q.name} view={run.stage.eye.view} onView={(v) => { run.stage.eye.view = v; }} onChange={change}
+          onQuality={(q) => { keepQuality(q); setLoad({ text: "Changing the graphics", f: 0.1 }); setQuality(q); }}
+          onResume={() => go("drive")} onRestart={() => { setLoad({ text: "Back to the start", f: 0.1 }); setAgain(again + 1); }} onExit={onExit} />
+      )}
+      {run && screen === "over" && <Results session={run.solo.session} me={run.solo.me} onAgain={() => { setLoad({ text: "Back to the grid", f: 0.1 }); setAgain(again + 1); }} onExit={onExit} />}
+    </div>
+  );
+}
+
+/** Made outside the component, so a finished session is not kept in memory. */
+function listen(s: GameStage, audio: { current: Audio | null }, now: { current: Screen }) {
+  return (dt: number, moved: boolean) => {
+    const w = s.play.session.weather;
+    audio.current?.update(Math.min(dt, 0.1), s, s.field, s.camera, s.eye.onboard >= 0 ? s.eye.onboard : -1, { on: moved && now.current !== "pause", rate: 1, rain: w.rain, stands: s.nearStands() });
+  };
+}

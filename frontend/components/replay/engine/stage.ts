@@ -83,6 +83,7 @@ export class Stage extends BaseStage {
   }
 
   get camera() { return this.cameras.camera; }
+  get cars() { return this.motion.cars; }
 
   protected frame(dt: number) {
     const { clock, data } = this, { W } = this.world;

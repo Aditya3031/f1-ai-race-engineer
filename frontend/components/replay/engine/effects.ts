@@ -9,12 +9,13 @@
  *   brake dust   braking and speed
  *   dust         speed, and a recorded path that runs off the tarmac
  *
- * Lock-ups, punctures and contact are not in the feed, so none are shown.
+ * Lock-ups, punctures and contact are not in the feed, so none are shown. In the game the
+ * physics knows what every tyre does, and `felt` shows that instead.
  */
 import * as THREE from "three";
 import type { CircuitModel } from "@/lib/replay/circuit";
 import { rng, smoothstep } from "@/lib/replay/circuit";
-import type { CarState, Motion } from "@/lib/replay/motion";
+import type { CarState } from "@/lib/replay/motion";
 import { AXLE_F, AXLE_R, TRACK_F, TRACK_R, type CarLevel } from "./car";
 import { CarShade } from "./carshade";
 import { place, type CarPose, type Field } from "./field";
@@ -37,8 +38,17 @@ const WHEELSPIN: Recipe = { span: 1.5, from: 0.35, to: 3, alpha: 0.24, drag: 2.2
 const CARBON: Recipe = { span: 0.5, from: 0.14, to: 0.95, alpha: 0.13, drag: 4, lift: 0.2, stretch: 1.4, colour: [0.06, 0.055, 0.05] };
 const dust = (colour: [number, number, number], alpha: number, to: number): Recipe => ({ span: 2.4, from: 0.7, to, alpha, drag: 1.6, lift: 0.1, stretch: 1, colour });
 
+/** loose stones and clods of earth: small, heavy and quickly gone */
+const STONES: Recipe = { span: 0.9, from: 0.05, to: 0.05, alpha: 0.95, drag: 0.25, lift: -9.8, stretch: 0.25, colour: [0.46, 0.41, 0.34] };
+const EARTH: Recipe = { span: 0.8, from: 0.06, to: 0.05, alpha: 0.95, drag: 0.35, lift: -9.8, stretch: 0.2, colour: [0.13, 0.12, 0.06] };
+/** what lies in splinters after a knock */
+const CHIPS: Recipe = { span: 1.6, from: 0.09, to: 0.09, alpha: 1, drag: 0.7, lift: -9, stretch: 0.3, colour: [0.03, 0.03, 0.034] };
+
 /** seconds of air played through before a shot opens */
 const LEAD = 2.6;
+
+/** The cars, and in a replay also the way to look at another moment. */
+export interface Actors { cars: CarState[]; update?(t: number): void }
 
 export class Effects {
   readonly group = new THREE.Group();
@@ -51,7 +61,7 @@ export class Effects {
   private sparks: Streaks;
   private rain: Rain;
   private shade: CarShade;
-  private carry = Array.from({ length: 32 }, () => new Float32Array(6));
+  private carry = Array.from({ length: 32 }, () => new Float32Array(16));
   private seed = 1;
   private thin: Recipe;
   private thick: Recipe;
@@ -74,7 +84,7 @@ export class Effects {
 
   private rand() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
 
-  update(t: number, dtReal: number, dtRace: number, motion: Motion, field: Field, cam: THREE.PerspectiveCamera, w: { wet: number; rain: number }, sky: Sky, onboard: boolean, focus: THREE.Vector3) {
+  update(t: number, dtReal: number, dtRace: number, motion: Actors, field: Field, cam: THREE.PerspectiveCamera, w: { wet: number; rain: number }, sky: Sky, onboard: boolean, focus: THREE.Vector3) {
     const air = this.race.air(t);
     this.wind.set(air.east * 0.5, 0, -air.north * 0.5); // slower near the ground than at the weather mast
     this.puffs.light.uAir.value.copy(sky.air);
@@ -91,7 +101,7 @@ export class Effects {
     });
     this.shade.end();
 
-    if (cut || jumped) this.lead(t, motion, cam, w.wet);
+    if ((cut || jumped) && motion.update) this.lead(t, motion, cam, w.wet);
     else if (dtRace > 0) {
       const dt = Math.min(dtRace, 0.25);
       motion.cars.forEach((c, i) => { if (c.shown) this.emit(t, dt, c, i, field.poses[i], cam, w.wet); });
@@ -110,13 +120,13 @@ export class Effects {
   }
 
   /** Play the seconds before this moment through, so the air is already right when a picture starts. */
-  private lead(t: number, motion: Motion, cam: THREE.PerspectiveCamera, wet: number) {
+  private lead(t: number, motion: Actors, cam: THREE.PerspectiveCamera, wet: number) {
     this.puffs.clear();
     this.sparks.clear();
     for (const c of this.carry) c.fill(0);
     const h = 0.1;
     for (let u = t - LEAD; u < t - h / 2; u += h) {
-      motion.update(u);
+      motion.update!(u);
       motion.cars.forEach((c, i) => {
         if (!c.shown) return;
         place(c, this.pose);
@@ -125,7 +135,7 @@ export class Effects {
       this.puffs.step(h, this.wind);
       this.sparks.step(h);
     }
-    motion.update(t);
+    motion.update!(t);
   }
 
   /** How many puffs of one kind are due: `per` a second, carried over between pictures. */
@@ -170,10 +180,11 @@ export class Effects {
         go(v * 0.12, 0.3, (r() - 0.5) * 1.2);
         this.puffs.emit(P, V, g, MIST, k, big, r(), r());
       }
-      if (wet > 0.3) return;
+      if (wet > 0.3) { if (c.slip) this.felt(dt, c, i, pose, v, 0, share, dense, big, at, go); return; }
     }
 
     const dry = 1 - soak;
+    if (c.slip) { this.felt(dt, c, i, pose, v, dry, share, dense, big, at, go); return; }
     if (c.d && v > 0.8 && v < 30 && c.throttle > 25 && c.accel > 2.5) {
       const slip = (0.45 + 0.55 * (c.throttle / 100)) * (1 - v / 30) * dry;
       for (let n = this.due(i, 2, 70 * slip * share, dt); n > 0; n--) {
@@ -208,6 +219,63 @@ export class Effects {
     if (c.d && v > 58 && d < 260) this.skid(t, dt, c, v, g, at, go);
   }
 
+  /** From the game's physics: smoke where a tyre slides, dirt where it leaves the road, sparks where the floor or a wall touches. */
+  private felt(dt: number, c: CarState, i: number, pose: CarPose, v: number, dry: number, share: number, dense: number, big: number, at: (x: number, y: number, z: number) => void, go: (f: number, u: number, s: number) => void) {
+    const r = () => this.rand(), g = c.pz;
+    for (let w = 0; w < 4; w++) {
+      const front = w < 2, s = w % 2 ? 1 : -1, x = front ? AXLE_F : AXLE_R, z = s * (front ? TRACK_F : TRACK_R), kind = c.under![w], slide = c.slip![w] * 0.11 * Math.max(3.2, v);
+      if (kind >= 3) {
+        const k = smoothstep(3, 24, Math.max(v, slide)), gravel = kind === 4;
+        for (let n = this.due(i, 6 + w, (gravel ? 26 : 9) * k * share, dt); n > 0; n--) {
+          at(x - 0.3, 0.1 + r() * 0.25, z + (r() - 0.5) * 0.3);
+          go(v * (0.3 + r() * 0.25), 0.7 + r() * 1.8, s * r() * 1.5);
+          this.puffs.emit(P, V, g, this.thick, k * dense * (gravel ? 1 : 0.35) * (0.25 + 0.75 * dry), big, r(), r());
+        }
+        for (let n = this.due(i, 10 + w, (gravel ? 90 : 34) * k * share, dt); n > 0; n--) {
+          at(x - 0.34, 0.06, z + (r() - 0.5) * 0.34);
+          go(v * (0.1 + r() * 0.6), 1.5 + r() * r() * 7, (r() - 0.5) * 5);
+          this.puffs.emit(P, V, g, gravel ? STONES : EARTH, 1, 0.6 + r(), r(), r());
+        }
+        continue;
+      }
+      const k = smoothstep(3.6, 15, slide) * dry;
+      for (let n = this.due(i, 6 + w, 46 * k * share, dt); n > 0; n--) {
+        at(x - 0.25, 0.06 + r() * 0.14, z + (r() - 0.5) * 0.3);
+        go(v * (0.2 + r() * 0.15), 0.4 + r(), (r() - 0.5) * 1.6);
+        this.puffs.emit(P, V, g, WHEELSPIN, (0.45 + 0.75 * k) * dense, big, r(), r());
+      }
+    }
+    if (c.brake && v > 45 && c.accel < -22 && dry > 0.5) for (let n = this.due(i, 4, 26 * share, dt); n > 0; n--) {
+      const s = r() < 0.5 ? 1 : -1;
+      at(AXLE_F - 0.15, 0.25 + r() * 0.2, s * (TRACK_F - 0.05));
+      go(v * 0.7, 0.4 + r() * 0.8, s * (0.5 + r()));
+      this.puffs.emit(P, V, g, CARBON, dry, 1, r(), r());
+    }
+    if (v > 30 && !c.inPit && dry > 0.5) for (let n = this.due(i, 5, v * 0.16 * share, dt); n > 0; n--) {
+      at(-2.6 - r() * 2, 0.15 + r() * 0.35, (r() - 0.5) * 1.8);
+      go(v * 0.22, 0.5 + r() * 0.8, (r() - 0.5) * 2);
+      this.puffs.emit(P, V, g, this.thin, dry * smoothstep(30, 60, v) * dense, big, r(), r());
+    }
+    const rub = (c.scrape ?? 0) * smoothstep(18, 50, v) * (0.35 + 0.65 * dry);
+    for (let n = this.due(i, 14, 700 * rub * Math.min(1, this.q.particles / 2500), dt); n > 0; n--) {
+      const side = (r() < 0.5 ? 1 : -1) * (0.12 + r() * 0.2);
+      at(-0.7 - r() * 1.3, 0.02, side);
+      go(v * (0.4 + r() * 0.52), 0.4 + r() * r() * 7.5, side * 3 + (r() - 0.5) * 7);
+      this.sparks.emit(P, V, g + 0.012, 0.12 + r() * r() * 0.85);
+      if (n % 7 === 0) { P.y = g + 0.1; V.y = 0; this.sparks.emit(P, V, g, 0.18, 1); }
+    }
+    const hard = c.knock ?? 0;
+    if (hard > 1) {
+      const n = Math.min(60, 8 * hard) * Math.min(1, this.q.particles / 2500);
+      for (let k = 0; k < n; k++) {
+        at(c.knockX ?? 0, 0.2 + r() * 0.4, -(c.knockY ?? 0));
+        go(v * (0.5 + r() * 0.4) + (r() - 0.5) * 6, r() * 5, (r() - 0.5) * 9);
+        this.sparks.emit(P, V, g + 0.012, 0.15 + r() * 0.6);
+        if (k % 4 === 0 && hard > 4) { go(v * (0.3 + r() * 0.5), 1 + r() * 4, (r() - 0.5) * 7); this.puffs.emit(P, V, g, CHIPS, 1, 0.6 + r() * 1.4, r(), r()); }
+      }
+    }
+  }
+
   /** Titanium blocks under the floor meet the road where a car is pressed down hardest: at speed, in dips, on full tanks. */
   private skid(t: number, dt: number, c: CarState, v: number, g: number, at: (x: number, y: number, z: number) => void, go: (f: number, u: number, s: number) => void) {
     const z = this.c.centre, h = 14, dip = (z.lerp(z.z, c.s + h) - 2 * z.lerp(z.z, c.s) + z.lerp(z.z, c.s - h)) / (h * h), push = v * v * dip;
@@ -226,7 +294,7 @@ export class Effects {
   }
 
   /** Which cars have just parted the water on the road, for the road's own material. */
-  private tracks(motion: Motion, field: Field, focus: THREE.Vector3, wet: number) {
+  private tracks(motion: Actors, field: Field, focus: THREE.Vector3, wet: number) {
     const { uTrail: { value: at }, uTrailK: { value: how } } = this.W;
     for (const x of how) x.y = 0;
     if (wet < 0.05) return;
@@ -239,7 +307,7 @@ export class Effects {
   }
 
   /** Rain lamps of the nearest cars glow in the spray behind them. */
-  private tails(t: number, motion: Motion, field: Field, cam: THREE.Camera, wet: number) {
+  private tails(t: number, motion: Actors, field: Field, cam: THREE.Camera, wet: number) {
     const u = this.puffs.light.uTail.value;
     for (const x of u) x.w = 0;
     if (wet < 0.25) return;

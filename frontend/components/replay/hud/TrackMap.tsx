@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef } from "react";
-import type { Stage } from "../engine/stage";
+import type { CircuitModel } from "@/lib/replay/circuit";
+import type { CarState } from "@/lib/replay/motion";
 
-/** Small circuit map with every car's recorded position. */
-export function TrackMap({ stage, car }: { stage: Stage; car: number | null }) {
+/** Small circuit map with every car's position. */
+export function TrackMap({ stage, car }: { stage: { circuit: CircuitModel; cars: CarState[]; painters: Set<() => void> }; car: number | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const pick = useRef(car);
   pick.current = car;
@@ -33,7 +34,7 @@ export function TrackMap({ stage, car }: { stage: Stage; car: number | null }) {
       g.lineWidth = 2;
       g.stroke(path);
       const dot = (n: number, r: number) => {
-        const m = stage.motion.byNumber.get(n);
+        const m = stage.cars.find((c) => c.number === n);
         if (!m?.shown) return;
         g.beginPath();
         g.arc(X(m.x), Y(m.y), r, 0, 7);
@@ -43,7 +44,7 @@ export function TrackMap({ stage, car }: { stage: Stage; car: number | null }) {
         g.fill();
         g.stroke();
       };
-      for (const m of stage.motion.cars) if (m.number !== pick.current) dot(m.number, 3);
+      for (const m of stage.cars) if (m.number !== pick.current) dot(m.number, 3);
       if (pick.current !== null) dot(pick.current, 5);
     };
     stage.painters.add(paint);

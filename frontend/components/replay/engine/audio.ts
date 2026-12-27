@@ -4,7 +4,7 @@
  * gear changes. The sound itself is illustrative: there is no recording.
  */
 import * as THREE from "three";
-import type { Motion } from "@/lib/replay/motion";
+import type { CarState } from "@/lib/replay/motion";
 import type { Field } from "./field";
 
 interface Voice { car: number; a: OscillatorNode; b: OscillatorNode; whine: OscillatorNode; tone: BiquadFilterNode; gain: GainNode; whineGain: GainNode; pan: StereoPannerNode; gear: number; cut: number }
@@ -77,7 +77,7 @@ export class Audio {
   get running() { return this.ctx.state === "running"; }
   resume() { return this.ctx.resume(); }
 
-  update(dt: number, motion: Motion, field: Field, cam: THREE.Camera, onboard: number, o: { on: boolean; rate: number; rain: number; stands: number }) {
+  update(dt: number, motion: { cars: CarState[] }, field: Field, cam: THREE.Camera, onboard: number, o: { on: boolean; rate: number; rain: number; stands: number }) {
     const now = this.ctx.currentTime, T = 0.045;
     this.master.gain.setTargetAtTime(o.on ? this.volume * (o.rate > 2 ? 0.45 : 1) : 0, now, 0.06);
     if (!o.on || dt <= 0) return;

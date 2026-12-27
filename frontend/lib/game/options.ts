@@ -1,0 +1,80 @@
+/** What a player chooses before a session, and the session made from it. */
+import { ASSISTS, type Assists } from "./car";
+import { circuitFacts, type CircuitFacts } from "./circuits";
+import type { Mode, Seat, Setup } from "./session";
+import { RACERS, racer, TEAMS } from "./teams";
+import type { Compound } from "./tyres";
+import type { Shower, SkyKind, WeatherPlan } from "./weather";
+import { sunPosition } from "@/lib/replay/sun";
+
+export type WeatherChoice = "dry" | "cloudy" | "light" | "heavy" | "changing" | "drying";
+export type Hour = "morning" | "afternoon" | "sunset" | "night";
+export type Help = "easy" | "medium" | "hard";
+
+export interface Options {
+  circuit: number;
+  mode: Mode;
+  /** race number of the driver whose seat the player takes */
+  driver: number;
+  laps: number;
+  minutes: number;
+  /** other cars, 0 .. 19 */
+  rivals: number;
+  /** 0 .. 100 */
+  strength: number;
+  weather: WeatherChoice;
+  hour: Hour;
+  help: Help;
+  line: "off" | "corners" | "full";
+  damage: boolean;
+  /** tyres and fuel go as if the race had full length */
+  scaled: boolean;
+  grid: number;
+  tyre: Compound | null;
+}
+
+export const START: Options = { circuit: 63, mode: "trial", driver: 1, laps: 5, minutes: 15, rivals: 19, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: true, scaled: true, grid: 10, tyre: null };
+
+/** Percent on the slider to the share of its grip a computer driver uses. */
+export const level = (strength: number) => 0.86 + 0.145 * (strength / 100);
+
+export function planWeather(w: WeatherChoice, seconds: number, rand: () => number): WeatherPlan {
+  const sky: SkyKind = w === "dry" ? "clear" : w === "cloudy" ? "cloudy" : "overcast", at = (f: number) => Math.round(seconds * f);
+  const showers: Shower[] = w === "light" ? [{ t: 0, rain: 0.35 }] : w === "heavy" ? [{ t: 0, rain: 0.9 }]
+    : w === "changing" ? [{ t: 0, rain: 0 }, { t: at(0.15 + rand() * 0.25), rain: 0.35 + rand() * 0.5 }, { t: at(0.62 + rand() * 0.2), rain: 0 }] : [];
+  return { sky, showers, wet: w === "light" ? 0.3 : w === "heavy" ? 0.75 : w === "drying" ? 0.5 : 0 };
+}
+
+/** Day of the race in the season the game plays in. */
+const DAY: Record<number, [number, number]> = { 63: [3, 13], 7: [6, 27], 14: [10, 9] };
+/** hours between local time and UTC */
+const ZONE: Record<number, number> = { 63: 3, 7: 2, 14: -3 };
+
+/** Moment the session starts, so that the sun stands where the chosen time of day wants it. */
+export function epochOf(f: CircuitFacts, hour: Hour, lat: number, lon: number) {
+  const [m, d] = DAY[f.key] ?? [5, 15], midnight = Date.UTC(2025, m, d) / 1000 - (ZONE[f.key] ?? 0) * 3600, high = (t: number) => (sunPosition(t, lat, lon).elevation * 180) / Math.PI;
+  if (hour === "night") return midnight + 21 * 3600;
+  if (hour === "afternoon") return midnight + 15 * 3600;
+  // the sun low in the sky: search the clock for it
+  const want = hour === "sunset" ? 6 : 17, from = hour === "sunset" ? 20.9 : 6, step = hour === "sunset" ? -1 / 30 : 1 / 30;
+  for (let h = from; h > 4 && h < 21; h += step) if (high(midnight + h * 3600) >= want) return midnight + h * 3600;
+  return midnight + 15 * 3600;
+}
+
+export function assists(help: Help): Assists { return { ...ASSISTS[help] }; }
+
+/** One player's session. `seed` makes it repeatable. */
+export function setupOf(o: Options, seed: number): { setup: Setup; me: number } {
+  const f = circuitFacts(o.circuit), race = o.mode === "race", me = racer(o.driver) ?? RACERS[0];
+  let x = (seed % 2147483646) + 1;
+  const rand = () => (x = (x * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 5; i++) rand();
+  // the grid: by team and driver with a little luck, as qualifying usually turns out
+  const worth = (r: (typeof RACERS)[number]) => (TEAMS.find((t) => t.name === r.team)?.pace ?? 1) * r.skill.pace + (rand() - 0.5) * 0.008;
+  const count = o.mode === "trial" ? 0 : o.rivals, others = RACERS.filter((r) => r !== me).map((r) => ({ r, w: worth(r) })).sort((a, b) => b.w - a.w).slice(0, count).map((v) => v.r);
+  const seats: Seat[] = others.map((r) => ({ racer: r.number, human: false }));
+  const mine: Seat = { racer: me.number, human: true, assists: assists(o.help), tyre: o.tyre ?? undefined }, at = race ? Math.max(0, Math.min(seats.length, o.grid - 1)) : 0;
+  seats.splice(at, 0, mine);
+  const seconds = race ? o.laps * (f.key === 7 ? 108 : f.key === 14 ? 74 : 95) : o.minutes * 60, share = race && o.scaled ? Math.min(6, Math.max(1, f.laps / o.laps)) : 1;
+  return { me: at, setup: { circuit: f.key, mode: o.mode, laps: o.laps, minutes: o.minutes, seats, weather: planWeather(o.weather, seconds, rand), level: level(o.strength), damage: o.damage ? 1 : 0, wear: share, burn: share, seed } };
+}

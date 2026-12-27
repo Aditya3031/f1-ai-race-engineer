@@ -31,7 +31,7 @@ export const touch = (): Touch => ({ i: -1, s: 0, lat: 0, z: 0, gx: 0, gy: 0, ki
 export const KERB_W = 1.35;
 const PIT_HALF = 5.2;
 /** The ground grid the game drives on, whatever detail the picture uses. */
-const DETAIL = 8;
+export const DETAIL = 8;
 
 export class Track {
   readonly c: CircuitModel;
@@ -274,7 +274,7 @@ export class Track {
     }
     const pit = c.pit;
     if (pit) {
-      // the wall between lane and road, as the scene builds it; and one along the garages
+      // the wall between lane and road, as the scene builds it
       let px = 0, py = 0, on = false;
       for (let i = Math.round(pit.n * 0.16); i < pit.n * 0.84; i++) {
         c.centre.project(pit.x[i], pit.y[i], P);

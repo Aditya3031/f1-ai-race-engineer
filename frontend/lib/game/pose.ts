@@ -1,13 +1,14 @@
 /** What the picture needs of a car, kept for the last two ticks so frames in between can be drawn smoothly. */
+import { emptySample } from "@/lib/replay/data";
 import type { CarState } from "@/lib/replay/motion";
-import { GRASS, GRAVEL } from "./track";
+import type { ReplayDriver } from "@/lib/replay/types";
 import { ORIGIN, TICK, type Car } from "./car";
 
 const HALF_BASE = 1.8, HALF_TRACK = 0.81;
 
 export class Pose {
   x = 0; y = 0; z = 0; yaw = 0; grade = 0; bank = 0; heave = 0; pitch = 0; roll = 0; steer = 0;
-  vx = 0; vy = 0; ax = 0; ay = 0; rpm = 0; throttle = 0; flap = 0; scrape = 0;
+  vx = 0; vy = 0; ax = 0; ay = 0; rpm = 0; throttle = 0; scrape = 0;
   readonly lift = new Float64Array(4);
   readonly turn = new Float64Array(4);
   readonly slip = new Float64Array(4);
@@ -27,28 +28,41 @@ export class Pose {
     this.roll = c.roll - this.bank;
     this.steer = c.steer;
     this.vx = c.vx; this.vy = c.vy; this.ax = c.accX; this.ay = c.accY;
-    this.rpm = c.rpm; this.throttle = c.gas; this.flap = c.flap; this.scrape = c.scrape;
+    this.rpm = c.rpm; this.throttle = c.gas; this.scrape = c.scrape;
   }
 }
 
 const mix = (a: number, b: number, f: number) => a + (b - a) * f;
 
+/** A car the scene can draw but nobody drives yet. */
+export const blank = (number: number, d: ReplayDriver | null): CarState => ({
+  ...emptySample(), number, d, shown: false, px: 0, py: 0, pz: 0, heading: 0, grade: 0, pitch: 0, roll: 0, steer: 0, heave: 0,
+  s: 0, progress: 0, i: 0, lat: 0, shift: 0, inPit: false, pitW: 0, stopped: false, accel: 0, latAccel: 0, aheadM: Infinity,
+});
+
 export class Rig {
   private a = new Pose();
   private b = new Pose();
   readonly state: CarState;
-  /** slip of each tyre against its best, for smoke and sound; ground under each wheel */
-  readonly slip = new Float32Array(4);
-  scrape = 0;
+  private struck = 0;
 
   constructor(state: CarState) {
     this.state = state;
     state.lift = new Float32Array(4);
     state.turn = new Float32Array(4);
+    state.slip = new Float32Array(4);
+    state.under = new Uint8Array(4);
   }
 
   /** after every tick */
-  take(c: Car) { const t = this.a; this.a = this.b; this.b = t; this.b.take(c, this.a); }
+  take(c: Car) {
+    const t = this.a, o = this.state;
+    this.a = this.b;
+    this.b = t;
+    t.take(c, this.a);
+    if (c.hit > this.struck) { o.knock = c.hit; o.knockX = c.hitX; o.knockY = c.hitY; }
+    this.struck = c.hit;
+  }
   /** after being put somewhere else, so it does not fly there */
   jump(c: Car) { this.b.take(c, this.b); this.a.take(c, this.b); }
 
@@ -75,9 +89,10 @@ export class Rig {
     for (let i = 0; i < 4; i++) {
       o.lift![i] = mix(a.lift[i], b.lift[i], f);
       o.turn![i] = mix(a.turn[i], b.turn[i], f) % (Math.PI * 2);
-      this.slip[i] = b.slip[i];
+      o.slip![i] = b.slip[i];
+      o.under![i] = c.on[i].kind;
     }
-    this.scrape = b.scrape;
+    o.scrape = b.scrape;
     o.speed = Math.hypot(o.vx, o.vy) * 3.6;
     o.gear = c.gear;
     o.brake = c.stop > 0.04;
@@ -90,4 +105,4 @@ export class Rig {
     o.ok = o.shown = true;
   }
 }
-export const loose = (kind: number) => kind === GRASS || kind === GRAVEL;
+

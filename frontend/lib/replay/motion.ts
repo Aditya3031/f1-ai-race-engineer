@@ -49,6 +49,14 @@ export interface CarState extends CarSample {
   bank?: number;
   lift?: Float32Array;
   turn?: Float32Array;
+  /** slip of each tyre against its best (it slides beyond 1), what each wheel stands on (see lib/game/track), the floor touching the road 0..1 */
+  slip?: Float32Array;
+  under?: Uint8Array;
+  scrape?: number;
+  /** a knock in this picture: how hard, m/s, and where on the car */
+  knock?: number;
+  knockX?: number;
+  knockY?: number;
 }
 
 const G = 9.81;

@@ -1,0 +1,175 @@
+/**
+ * The game's render loop. The simulation advances in even steps of a sixtieth of a
+ * second; every picture is drawn between the last two of them. The scene, the cars and
+ * the light are the ones the race replays use, but nothing here comes from a recording.
+ */
+import { BaseStage } from "@/components/replay/engine/base";
+import { Effects } from "@/components/replay/engine/effects";
+import { Field } from "@/components/replay/engine/field";
+import type { Quality } from "@/components/replay/engine/quality";
+import { Sky } from "@/components/replay/engine/sky";
+import type { TrackInfo } from "@/components/replay/engine/track";
+import { breathe, buildWorld, openRenderer, type World } from "@/components/replay/engine/world";
+import { castOf } from "@/lib/game/cast";
+import { Ticker } from "@/lib/game/loop";
+import { blank, Rig } from "@/lib/game/pose";
+import type { Note, Session } from "@/lib/game/session";
+import { DETAIL, type Track } from "@/lib/game/track";
+import { CircuitModel, smoothLoop, smoothstep } from "@/lib/replay/circuit";
+import { placeTowers } from "@/lib/replay/director";
+import type { CarState } from "@/lib/replay/motion";
+import type { TrackStatus } from "@/lib/replay/types";
+import { Eye } from "./eye";
+import { Guide } from "./guide";
+
+/** What is being played: alone, against the computer or online. */
+export interface Play {
+  readonly session: Session;
+  /** the entry this screen belongs to */
+  readonly me: number;
+  /** before the steps of a picture: read the controls */
+  read(dt: number): void;
+  /** one sixtieth of a second */
+  step(): void;
+  /** told about everything that happens: laps, contact, lights */
+  readonly ears: Set<(n: Note) => void>;
+}
+
+/** Braking zones and places on full power, for tyre marks and marker boards: from the speed of a good lap. */
+function usage(track: Track, v: Float32Array): TrackInfo {
+  const n = track.n, braking = new Float32Array(n), power = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, a = (v[j] ** 2 - v[i] ** 2) / (2 * track.line.ds[i]);
+    braking[i] = smoothstep(-6, -20, a);
+    power[i] = a > 0.4 || v[i] > 78 ? 1 : 0;
+  }
+  return { braking: smoothLoop(braking, 4), power: smoothLoop(power, 4), gridS: track.facts.gridS, poleSide: track.facts.poleSide, kerbL: track.kerbL, kerbR: track.kerbR };
+}
+
+const CLOUD = { clear: 0.14, cloudy: 0.5, overcast: 0.86 };
+
+export class GameStage extends BaseStage {
+  readonly circuit: CircuitModel;
+  readonly eye: Eye;
+  readonly cars: CarState[];
+  readonly rigs: Rig[];
+  readonly guide: Guide;
+  paused = true;
+  /** seconds since the last picture, for whoever draws the display */
+  onFrame: ((dt: number, moved: boolean) => void) | null = null;
+  private readonly ticker: Ticker;
+  private f = 1;
+  private lightAt = -1e9;
+  private cloud = 0;
+  private air = { track: 30, east: 2, north: 1 };
+
+  static async create(canvas: HTMLCanvasElement, track: Track, play: Play, q: Quality, epoch: number, onStage: (s: string, f: number) => void) {
+    const r = openRenderer(canvas), { session } = play, file = track.c.file;
+    onStage("Laying out the circuit", 0.3);
+    await breathe();
+    const circuit = q.ground === DETAIL ? track.c : new CircuitModel(file, q.ground), info = usage(track, session.ideal.v);
+    circuit.lineLat.set(track.line.lat); // rubber lies where this game's cars drive
+    const cast = castOf(track.facts, session.entries.map((e) => e.racer), epoch);
+    const world = await buildWorld(r, circuit, cast, info, q, Sky.isNight(epoch, file.lat, file.lon), onStage);
+    onStage("Rolling out the cars", 0.8);
+    await breathe();
+    const cars = [...cast.drivers.map((d) => blank(d.number, d)), blank(241, null)], rigs = session.entries.map((_, i) => new Rig(cars[i]));
+    const field = new Field(cast, {
+      heat: (_c, _t, i) => { const e = session.entries[i]; return e ? smoothstep(480, 1050, Math.max(e.car.disc[0], e.car.disc[1])) : 0; },
+      tyre: (_c, _t, i) => session.entries[i]?.car.tyre ?? "MEDIUM",
+    }, cars, q, world.W, world.model, world.paint);
+    const stage = new GameStage(world, track, play, field, cars, rigs, epoch);
+    onStage("Compiling shaders", 0.9);
+    await breathe();
+    session.entries.forEach((e, i) => rigs[i].jump(e.car));
+    await stage.finish(() => stage.step(0, 0));
+    stage.post.late.add(stage.effects.late);
+    return stage;
+  }
+
+  readonly effects: Effects;
+  private constructor(world: World, readonly track: Track, readonly play: Play, readonly field: Field, cars: CarState[], rigs: Rig[], epoch: number) {
+    super(world, epoch);
+    this.circuit = world.circuit;
+    this.cars = cars;
+    this.rigs = rigs;
+    this.effects = new Effects(world.q, world.W, world.model[2], world.lamps, world.circuit, { air: () => this.air, length: 1e9 });
+    this.guide = new Guide(track, world.circuit);
+    this.scene.add(field.group, this.effects.group, this.guide.mesh);
+    this.sky.wind.set(6, -3);
+    this.eye = new Eye(world.circuit, placeTowers(world.circuit, world.scenery.blockers, world.scenery.trees.canopy));
+    this.ticker = new Ticker(() => {
+      play.step();
+      play.session.entries.forEach((e, i) => { if (!e.out) this.rigs[i].take(e.car); });
+    });
+  }
+
+  get camera() { return this.eye.camera; }
+  get me() { return this.play.session.entries[this.play.me]; }
+  /** the car on screen */
+  watching = -1;
+
+  protected frame(dt: number) {
+    const run = !this.paused;
+    if (run) { this.play.read(dt); this.f = this.ticker.run(dt); }
+    const moved = run ? Math.min(dt, 0.25) : 0;
+    this.step(dt, moved);
+    this.shine?.update(this.field.watched >= 0 ? this.field.poses[this.field.watched] : null, this.eye.cut || this.field.changed);
+    const { W } = this.world;
+    this.post.render(Math.min(dt, 0.1), {
+      cut: this.eye.cut, moving: run, sky: this.sky, focus: this.eye.focus, focusAt: this.eye.focusAt, dof: this.eye.dof, cars: this.nearCars(this.cars, this.field), wet: W.uWet.value, rain: W.uRain.value,
+      lens: this.lens(this.play.session.t, this.cars, this.field, this.effects, this.eye.onboard >= 0),
+    });
+    this.onFrame?.(dt, run);
+    for (const p of this.painters) p();
+  }
+
+  /** Everything that depends on the state of the race, in order. */
+  step(dt: number, moved: number) {
+    const { field, eye, cars, play } = this, { session } = play, { W, scenery, lamps } = this.world, t = session.t, w = session.weather;
+    session.entries.forEach((e, i) => { if (e.out) cars[i].shown = false; else this.rigs[i].draw(e.car, this.f); });
+    this.sky2(t, w.rain);
+    W.uWet.value = w.wet;
+    W.uRain.value = w.rain;
+    W.uTime.value = t;
+    this.sky.weather(w.wet, w.rain);
+    this.sky.drift(t, dt, !moved);
+    const flag: TrackStatus = session.phase === "flag" || session.phase === "done" ? "FINISHED" : "GREEN";
+    // the lamps over the line follow the start procedure, counted the way the scenery expects it
+    scenery.update(session.lights ? session.lights - 5.7 : 31 + t, flag, flag === "GREEN" ? 1e3 : 0, eye.camera.position);
+    field.place();
+    const i = this.watching >= 0 ? this.watching : play.me, car = cars[i];
+    if (car.shown) eye.update(t, dt, car, field.poses[i], i);
+    field.update(t, moved, eye.camera, eye.focus, w.wet, eye.onboard >= 0 && eye.view === "cockpit" && !eye.back ? eye.onboard : -1, eye.onboard);
+    scenery.trees.update(eye.camera.position, this.q.name === "ultra" ? 260 : this.q.name === "high" ? 170 : 90);
+    W.uClear.value = eye.view === "tv" ? eye.camera.position.distanceTo(eye.focus) - 5 : eye.onboard >= 0 ? 0 : 6;
+    this.air.track = w.track;
+    this.effects.update(t, dt, moved, this, field, eye.camera, w, this.sky, eye.onboard >= 0, eye.focus);
+    for (const c of cars) c.knock = 0;
+    if (lamps && this.sky.night) this.sky.keyDir.copy(lamps.update(eye.focus, this.sky.sun.intensity));
+    this.sky.aim(eye.focus, eye.focusRadius);
+    this.sky.near(eye.focus);
+    this.lawn?.update(eye.camera, eye.focus, this.renderer.domElement.height * (this.stats.dpr / this.renderer.getPixelRatio()));
+    const s = this.sky.sun, bright = 0.5 * (this.sky.air.r + this.sky.air.g) + (0.3 * s.intensity * (s.color.r + s.color.g)) / Math.PI;
+    this.guide.update(this.me, bright, i === play.me && eye.crane < 0 && !this.me.finished);
+  }
+
+  /** Clouds gather while it rains and thin out slowly afterwards; the sky is painted again every few seconds. */
+  private sky2(t: number, rain: number) {
+    const first = this.lightAt < -1e8, want = Math.max(CLOUD[this.play.session.setup.weather.sky], rain > 0.02 ? 0.9 + 0.08 * rain : 0);
+    if (!first && Math.abs(t - this.lightAt) < 4) return;
+    this.cloud = first ? want : this.cloud + Math.max(-0.02, Math.min(0.05, want - this.cloud));
+    const w = this.play.session.weather, lit = !!this.world.lamps, k = this.cloud;
+    this.sky.update(t, k, w, lit, first);
+    if (first) this.sky.update(t, k, w, lit, true);
+    const sunny = this.sky.night ? 0 : 1 - smoothstep(0.55, 0.95, k);
+    this.post?.tint.set(1 + 0.03 * sunny, 1, 1 - 0.04 * sunny);
+    if (this.post) this.post.look.w = 0.45 + 0.2 * smoothstep(0.3, 0.95, k) * (this.sky.night ? 0 : 1);
+    this.lightAt = t;
+  }
+
+  dispose() {
+    super.dispose();
+    this.onFrame = null;
+  }
+}

@@ -99,7 +99,7 @@ export class Driver {
     } else out.steer = Math.max(-1, Math.min(1, Math.sign(side) * slip));
 
     // --- speed
-    const pace = Math.max(0.4, ds / Math.max(1, vt)), x = Math.min(AHEAD - 3, (ds * 0.06) / (step * SKIP)), j = Math.floor(x), now = Math.min(this.cap, plan[j] + (plan[j + 1] - plan[j]) * (x - j)), next = Math.min(this.cap, plan[j + 2]);
+    const pace = Math.max(0.4, ds / Math.max(1, vt)), x = Math.max(0, Math.min(AHEAD - 3, (ds * 0.06) / (step * SKIP))), j = Math.floor(x), now = Math.min(this.cap, plan[j] + (plan[j + 1] - plan[j]) * (x - j)), next = Math.min(this.cap, plan[j + 2]);
     const drag = this.can.cd * v * v, dec = ((now * now - next * next) / (4 * step * SKIP)) * pace, over = u - now;
     out.brake = 0;
     out.throttle = 0;

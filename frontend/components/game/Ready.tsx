@@ -1,0 +1,35 @@
+"use client";
+import { useEffect, useState } from "react";
+import type { Options } from "@/lib/game/options";
+import { padMap, pads, value, type Action, type Input } from "./input";
+
+const NAMES: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Space: "Space", ShiftLeft: "Shift", ShiftRight: "Shift", Escape: "Esc" };
+export const keyName = (code: string) => NAMES[code] ?? code.replace(/^Key|^Digit/, "");
+const SHOW: [Action, string][] = [["gas", "Accelerate"], ["brake", "Brake"], ["left", "Left"], ["right", "Right"], ["drs", "DRS"], ["ers", "Overtake power"], ["view", "Camera"], ["rescue", "Back on the road"], ["pause", "Pause"]];
+
+/** The car stands ready; pressing the throttle starts the session. */
+export function Ready({ options, input, onGo }: { options: Options; input: Input; onGo: () => void }) {
+  const [pad, setPad] = useState<string | null>(null);
+  useEffect(() => {
+    let id = 0;
+    const gas = (e: KeyboardEvent) => { if (input.map.keys.gas.includes(e.code) || e.code === "Enter") onGo(); };
+    const look = () => {
+      id = requestAnimationFrame(look);
+      const p = pads()[0];
+      setPad(p ? p.id.replace(/\s*\(.*\)$/, "") : null);
+      if (p && value(p, padMap(input.map, p).gas) > 0.4) onGo();
+    };
+    look();
+    window.addEventListener("keydown", gas);
+    return () => { cancelAnimationFrame(id); window.removeEventListener("keydown", gas); };
+  }, [input, onGo]);
+  return (
+    <button type="button" onClick={onGo} className="absolute inset-0 z-20 flex cursor-pointer flex-col justify-end bg-gradient-to-t from-black/80 via-black/10 to-transparent p-8 text-left sm:p-14">
+      <span className="font-display text-[44px] font-black leading-none sm:text-[64px]">{pad ? "Press the throttle to start" : `Press ${keyName(input.map.keys.gas[0])} to start`}</span>
+      <span className="mt-2 text-[17px] text-neutral-200">{options.mode === "race" ? "Five lights come on, one a second. When they go out, go." : "You start on the last straight, already rolling. The clock runs from the finish line."}</span>
+      {pad ? <span className="mt-6 text-[15px] text-neutral-300">{pad} is connected.</span> : (
+        <span className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-neutral-200">{SHOW.map(([a, name]) => <span key={a} className="flex items-center gap-2"><kbd className="min-w-[28px] bg-white px-1.5 py-0.5 text-center font-sans text-[14px] font-semibold text-black">{keyName(input.map.keys[a][0])}</kbd>{name}</span>)}</span>
+      )}
+    </button>
+  );
+}

@@ -1,0 +1,157 @@
+/** The driver's cameras: behind the car, on it, in it, and the television cameras round the lap. */
+import * as THREE from "three";
+import { smoothstep, type CircuitModel } from "@/lib/replay/circuit";
+import type { Tower } from "@/lib/replay/director";
+import type { CarState } from "@/lib/replay/motion";
+import type { CarPose } from "@/components/replay/engine/field";
+
+export const VIEWS = [["chase", "Chase"], ["far", "Chase, further back"], ["tcam", "T-cam"], ["cockpit", "Cockpit"], ["nose", "Nose"], ["tv", "Television"]] as const;
+export type View = (typeof VIEWS)[number][0];
+
+const VIS = 10; // metres between the visibility samples of a tower
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const deg = (r: number) => (r * 180) / Math.PI;
+const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const wob = (t: number, k: number) => (Math.sin(t * 1.31 + k * 7.1) + Math.sin(t * 2.17 + k * 3.3) * 0.6 + Math.sin(t * 3.73 + k * 5.7) * 0.35) / 1.95;
+
+export class Eye {
+  readonly camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.3, 14000);
+  /** what is looked at, for the sharp shadow map and the lens */
+  readonly focus = new THREE.Vector3();
+  focusRadius = 34;
+  focusAt = 10;
+  dof = 0;
+  view: View = "chase";
+  /** look over the shoulder */
+  back = false;
+  /** the car the camera sits on, or -1 */
+  onboard = -1;
+  cut = true;
+  /** a slow crane along the grid before the start, 0 .. 1; negative: off */
+  crane = -1;
+  private shown = "";
+  private at = new THREE.Vector3(1e9, 0, 0);
+  private yaw = 0;
+  private arm = 7;
+  private lean = 0;
+  private lift = 0;
+  private rough = 0;
+  private tower = -1;
+  private pan = 0;
+  private tilt = 0;
+  private lens = 40;
+
+  constructor(private c: CircuitModel, private towers: Tower[]) {}
+
+  update(t: number, dt: number, car: CarState, pose: CarPose, index: number) {
+    const cam = this.camera, v = Math.hypot(car.vx, car.vy), fast = smoothstep(15, 85, v);
+    const kind = this.crane >= 0 ? "crane" : this.back && this.view !== "tv" ? "rear" : this.view, stamp = `${kind}${index}`;
+    this.cut = stamp !== this.shown || this.at.distanceToSquared(pose.pos) > 45 * 45;
+    this.shown = stamp;
+    this.at.copy(pose.pos);
+    const cut = this.cut, soft = (tau: number) => (cut ? 1 : 1 - Math.exp(-dt / tau));
+    const flat = F.set(Math.cos(car.heading), 0, -Math.sin(car.heading)), up = U.set(0, 1, 0);
+    this.onboard = -1;
+    this.dof = 0;
+    let fov = 50, near = 0.3;
+
+    if (kind === "chase" || kind === "far") {
+      // looks a little towards where the car is going, so a slide is seen from outside of it
+      const slip = v > 8 ? turn(Math.atan2(car.vy, car.vx) - car.heading) : 0, want = car.heading + clamp(slip, -0.6, 0.6) * 0.45;
+      this.yaw = cut ? want : this.yaw + turn(want - this.yaw) * soft(0.15);
+      const far = kind === "far" ? 2.6 : 0, a = this.yaw + Math.PI;
+      this.arm += (6.1 + far + 1.1 * fast + clamp(car.accel, -45, 12) * 0.02 - this.arm) * soft(0.3);
+      this.lean += (clamp(car.latAccel, -45, 45) * 0.0009 - this.lean) * soft(0.25);
+      // the road's own bumps stay out of the picture; its hills do not
+      this.lift = cut || Math.abs(this.lift - pose.pos.y) > 1.2 ? pose.pos.y : this.lift + (pose.pos.y - this.lift) * soft(0.07);
+      cam.position.set(pose.pos.x + Math.cos(a) * this.arm, this.lift + 1.62 + far * 0.24 + 0.2 * fast - Math.tan(car.grade) * this.arm * 0.75, pose.pos.z - Math.sin(a) * this.arm);
+      const g = this.c.ground(cam.position.x, -cam.position.z) + 0.5;
+      if (cam.position.y < g) cam.position.y = g;
+      A.copy(pose.pos).addScaledVector(flat, 6).setY(this.lift + 0.78 + Math.tan(car.grade) * 6);
+      up.addScaledVector(S.set(-flat.z, 0, flat.x), -this.lean);
+      fov = 47 + 15 * fast + clamp(car.accel, -50, 14) * 0.05;
+    } else if (kind === "tv") {
+      this.watch(car, v, dt, cut);
+      const w = this.towers[this.tower];
+      if (w) {
+        cam.position.set(w.x, w.z, -w.y);
+        const to = A.copy(pose.pos).addScaledVector(flat, Math.min(1, v / 35) * 1.6);
+        to.y += 0.6;
+        const d = V.copy(to).sub(cam.position), len = d.length(), yaw = Math.atan2(d.z, d.x), pitch = Math.asin(clamp(d.y / len, -1, 1)), size = w.kind === "low" ? 6 : 8.5;
+        const hold = this.cut ? 1 : 1 - Math.exp(-dt / 0.05);
+        this.pan += turn(yaw - this.pan) * hold;
+        this.tilt += (pitch - this.tilt) * hold;
+        this.lens += (clamp(deg(2 * Math.atan(size / 2 / len)), 3.2, 50) - this.lens) * (this.cut ? 1 : 1 - Math.exp(-dt / 0.25));
+        A.set(Math.cos(this.pan) * Math.cos(this.tilt), Math.sin(this.tilt), Math.sin(this.pan) * Math.cos(this.tilt)).multiplyScalar(len).add(cam.position);
+        fov = this.lens;
+        near = 1;
+        this.dof = 0.4;
+      }
+    } else if (kind === "crane") {
+      const u = smoothstep(0, 1, this.crane), side = S.set(-flat.z, 0, flat.x);
+      cam.position.copy(pose.pos).addScaledVector(flat, 15 - 6 * u).addScaledVector(side, 6.5 - 5 * u).setY(pose.pos.y + 0.9 + 2.6 * u);
+      A.copy(pose.pos).addScaledVector(flat, -6 - 6 * u).setY(pose.pos.y + 0.5);
+      fov = 38;
+      this.dof = 0.6;
+    } else {
+      const rear = kind === "rear", cockpit = kind === "cockpit", buzz = fast * (0.0014 + 0.001 * smoothstep(9000, 12000, car.rpm));
+      const o = rear ? REAR : cockpit ? SEAT : kind === "nose" ? NOSE : TCAM;
+      cam.position.set(o[0], o[1] + wob(t * 23, 6) * buzz, wob(t * 19, 7) * buzz).applyMatrix4(pose.m);
+      // eyes lead into the corner
+      const yaw = cockpit ? clamp(car.steer * 1.1, -0.3, 0.3) : 0;
+      V.set((rear ? -12 : 16) * Math.cos(yaw), o[2], -Math.sin(yaw) * 16).applyQuaternion(pose.q);
+      A.copy(cam.position).add(V);
+      up.copy(pose.up).lerp(UP, 0.4).normalize();
+      fov = (cockpit ? 62 : 56) + 10 * fast + clamp(car.accel, -50, 14) * 0.035;
+      near = 0.12;
+      this.onboard = index;
+    }
+    cam.up.copy(up);
+    cam.lookAt(A);
+    cam.fov = cam.aspect < 1.3 ? deg(2 * Math.atan(Math.tan((fov * Math.PI) / 360) * (1.3 / cam.aspect) ** 0.65)) : fov;
+    cam.near = near;
+    if (kind !== "tv" && kind !== "crane") this.shake(car, t, dt, v);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    this.focus.copy(pose.pos);
+    const d = cam.position.distanceTo(pose.pos);
+    this.focusAt = d;
+    this.focusRadius = this.onboard >= 0 ? 34 : clamp(d * Math.tan((cam.fov * Math.PI) / 360) * Math.max(1, cam.aspect) * 1.6 + 8, 18, 150);
+    if (this.onboard >= 0) this.focus.addScaledVector(pose.fwd, kind === "rear" ? -24 : 24);
+  }
+
+  /** A buzz that grows with speed, a rattle over kerbs and rough ground, a jolt when something is hit. */
+  private shake(car: CarState, t: number, dt: number, v: number) {
+    let want = 0;
+    for (let i = 0; i < 4; i++) want += [0, 0.22, 0.05, 0.2, 0.3][car.under?.[i] ?? 0];
+    want *= smoothstep(6, 40, v);
+    if (car.knock) this.rough = Math.min(2.5, this.rough + car.knock * 0.16);
+    this.rough += (want - this.rough) * (1 - Math.exp(-dt * (want > this.rough ? 18 : 6)));
+    const fast = smoothstep(25, 90, v), on = this.onboard >= 0, k = (on ? 0.0005 : 0.0006) * fast * fast + (on ? 0.0036 : 0.0044) * this.rough;
+    if (k < 1e-5) return;
+    TURN.set(wob(t * 21, 31) * k, wob(t * 17, 32) * k * 0.5, wob(t * 14, 33) * k * 0.8);
+    this.camera.quaternion.multiply(SHAKE.setFromEuler(TURN));
+    this.camera.position.y += wob(t * 19, 34) * (on ? 0.0015 : 0.01) * this.rough;
+  }
+
+  /** Stay with a television camera while it sees the car, then cut to the one that will see it longest. */
+  private watch(car: CarState, v: number, dt: number, cut: boolean) {
+    const L = this.c.centre.length, sees = (w: Tower, s: number) => w.seen[Math.min(w.seen.length - 1, Math.floor((((s % L) + L) % L) / VIS))] === 1;
+    const now = this.towers[this.tower];
+    if (now && !cut && sees(now, car.s) && Math.hypot(now.x - car.px, now.y - car.py) < 330) return;
+    let best = -1, top = -1e9;
+    this.towers.forEach((w, i) => {
+      if (!sees(w, car.s)) return;
+      let stay = 0, close = 1e9;
+      for (let k = 0; k <= 12; k++) { const s = car.s + (Math.max(15, v) * k) / 2; if (!sees(w, s)) break; stay = k / 2; const j = this.c.centre.index(Math.round(s / this.c.centre.step)); close = Math.min(close, Math.hypot(this.c.centre.x[j] - w.x, this.c.centre.y[j] - w.y)); }
+      const far = Math.hypot(w.x - car.px, w.y - car.py), score = Math.min(5, stay) * 2 - Math.abs(close - 18) * 0.12 - Math.max(0, far - 200) * 0.04 - (i === this.tower ? 9 : 0);
+      if (score > top) { top = score; best = i; }
+    });
+    if (best >= 0 && best !== this.tower) { this.tower = best; this.cut = true; }
+    void dt;
+  }
+}
+/** on the car: forward, up, and how far down it looks over 16 m */
+const TCAM = [-0.42, 1.1, -1.25], SEAT = [0.03, 0.735, -2.2], NOSE = [1.62, 0.5, -0.75], REAR = [-0.62, 1.13, -0.95];
+const F = new THREE.Vector3(), S = new THREE.Vector3(), A = new THREE.Vector3(), U = new THREE.Vector3(), V = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const TURN = new THREE.Euler(), SHAKE = new THREE.Quaternion();

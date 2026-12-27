@@ -47,7 +47,8 @@ function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
       #endif
     }`)
     .replace("#include <shadowmap_pars_fragment>", lite ? NEAR_SHADOW : "#include <shadowmap_pars_fragment>")
-    .replace("#include <fog_fragment>", "gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);");
+    // the 2 marks a car for the image chain: see passes.ts
+    .replace("#include <fog_fragment>", "gl_FragColor = vec4(airHaze(gl_FragColor.rgb, vW), 2.0);");
 }
 
 const f = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n));

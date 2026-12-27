@@ -31,7 +31,7 @@ export class Tufts {
   readonly group = new THREE.Group();
   private cells: { m: THREE.Mesh; x: number; z: number }[] = [];
 
-  constructor(c: CircuitModel, W: WorldUniforms, runs: { x: number; y: number; nx: number; ny: number; edge: number }[][], count: number, msaa: boolean) {
+  constructor(c: CircuitModel, W: WorldUniforms, runs: { x: number; y: number; nx: number; ny: number; edge: number }[][], count: number) {
     this.group.name = "tufts";
     if (!count || c.biome === "desert") return;
     const rand = rng(c.file.key + 401), cls = W.uClass.value as THREE.DataTexture, r = W.uClassRect.value;
@@ -59,7 +59,7 @@ export class Tufts {
       uv.push(0, 0, 1, 0, 1, 1, 0, 1);
       idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
     }
-    const mat = worldify(new THREE.MeshStandardMaterial({ map: bladeSheet(), side: THREE.DoubleSide, roughness: 0.9, alphaToCoverage: msaa, alphaTest: msaa ? 0 : 0.4 }), W, {
+    const mat = worldify(new THREE.MeshStandardMaterial({ map: bladeSheet(), side: THREE.DoubleSide, roughness: 0.9 }), W, {
       uniforms: { uA: { value: new THREE.Color(c.biome === "mediterranean" ? "#7d7c40" : "#465a2c") }, uB: { value: new THREE.Color(c.biome === "mediterranean" ? "#a39455" : "#6f7a40") } },
       vertexPars: `attribute vec4 iP; varying float vS;`,
       vertex: `{ vS = fract(iP.x * 7.13 + iP.z * 3.71); float a = vS * 6.283, d = distance(iP.xyz, cameraPosition), s = iP.w * (1.0 - smoothstep(62.0, 88.0, d));
@@ -67,7 +67,7 @@ export class Tufts {
         p.xz += vec2(0.8, 0.6) * p.y * p.y * (0.5 + 0.35 * sin(uTime * 2.1 + iP.x * 0.35 + iP.z * 0.2));
         transformed = iP.xyz + p; }`.replace("uTime", "uTimeV"),
       fragmentPars: `uniform vec3 uA, uB; varying float vS;`,
-      color: `{ float a = clamp((diffuseColor.a - 0.4) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0); if (a < 0.1) discard; float v = diffuseColor.g;
+      color: `{ float a = clamp((diffuseColor.a - 0.4) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0); if (a < dither()) discard; float v = diffuseColor.g;
         diffuseColor = vec4(mix(uA, uB, fract(vS * 5.3)) * (0.25 + 1.15 * v) * mix(1.0, 0.65, uWet), a); }`,
       normal: `normal = normalize((viewMatrix * vec4(normalize(vec3(0.0, 1.0, 0.0) + (cameraPosition - vW) * vec3(0.012, 0.0, 0.012)), 0.0)).xyz);`,
     });

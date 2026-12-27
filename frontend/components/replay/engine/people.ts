@@ -116,11 +116,11 @@ export class Figures {
   }
   get count() { return this.k.length / 2; }
   each(f: (x: number, y: number, z: number) => void) { for (let i = 0; i < this.p.length; i += 4) f(this.p[i], -this.p[i + 2], this.p[i + 1]); }
-  build(key: number, W: WorldUniforms, msaa: boolean): THREE.Group {
+  build(key: number, W: WorldUniforms): THREE.Group {
     const out = new THREE.Group();
     out.name = "figures";
     if (!this.count) return out;
-    const mat = worldify(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide, alphaToCoverage: msaa }), W, {
+    const mat = worldify(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), W, {
       uniforms: { uPeople: { value: people().c }, uFacing: { value: people().n }, uShirts: { value: shirts(key) } },
       vertexPars: `attribute vec4 iP; attribute vec2 iK; attribute vec3 iC; varying vec2 vUvM; varying vec2 vK; varying vec3 vC, vRt, vFw;`,
       vertex: `
@@ -133,7 +133,7 @@ export class Figures {
         { fSide = fract(vK.y * 13.7) < 0.5 ? 1.0 : -1.0; // half of them are mirrored
           fUv = vec2((vK.x + 0.5 + fSide * (clamp(vUvM.x, 0.02, 0.98) - 0.5)) / ${N}.0, clamp(vUvM.y, 0.004, 0.996) * 0.5);
           vec4 t = texture2D(uPeople, fUv);
-          float a = clamp((t.a - 0.4) / max(fwidth(t.a), 1e-4) + 0.5, 0.0, 1.0); if (a < 0.1) discard;
+          float a = clamp((t.a - 0.4) / max(fwidth(t.a), 1e-4) + 0.5, 0.0, 1.0); if (a < dither()) discard;
           vec3 shirt = vC.r < 0.0 ? uShirts[int(fract(vK.y * 31.7) * 11.99)] : vC;
           vec3 c = dress(t, vK.y, vUvM.y, shirt);
           if (vC.r >= 0.0) c = mix(c, shirt * 0.55 * (t.b + t.r), step(vUvM.y, 0.55) * step(0.05, t.b)); // one-piece overalls

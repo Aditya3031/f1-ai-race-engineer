@@ -7,13 +7,18 @@ export interface Quality {
   maxDpr: number;
   shadow: number;
   farShadow: number;
-  ao: "off" | "half" | "full";
-  msaa: number;
-  smaa: boolean;
+  /** size of the sharper map of still shadows around the action, 0 for none */
+  midShadow: number;
+  /** openness to the sky and small contact shadows */
+  ao: boolean;
   bloom: boolean;
-  /** reflections of cars, walls and lamps in the road surface */
-  mirror: boolean;
+  /** reflections of cars, walls and lamps in the road surface: how many steps each ray is followed, 0 for none */
+  mirrorSteps: number;
+  /** light shafts and beams: samples along each ray, 0 for none */
+  air: number;
   motionBlur: number;
+  /** clouds: size of the painted sky, tiles a side, steps along the view, steps towards the sun */
+  sky: [number, number, number, number];
   trees: number;
   /** ground mesh cell, m */
   ground: number;
@@ -26,10 +31,10 @@ export interface Quality {
 }
 
 export const QUALITY: Record<QualityName, Quality> = {
-  low: { name: "low", label: "Low", maxDpr: 1, shadow: 1024, farShadow: 1024, ao: "off", msaa: 0, smaa: true, bloom: false, mirror: false, motionBlur: 0, trees: 5000, ground: 14, classMap: 1024, crowd: true, carLod: [0, 22], particles: 500, dof: false },
-  medium: { name: "medium", label: "Medium", maxDpr: 1.25, shadow: 2048, farShadow: 2048, ao: "half", msaa: 0, smaa: true, bloom: true, mirror: false, motionBlur: 0, trees: 14000, ground: 10, classMap: 2048, crowd: true, carLod: [9, 60], particles: 1200, dof: false },
-  high: { name: "high", label: "High", maxDpr: 1.5, shadow: 2048, farShadow: 4096, ao: "half", msaa: 4, smaa: false, bloom: true, mirror: true, motionBlur: 0.5, trees: 30000, ground: 8, classMap: 4096, crowd: true, carLod: [22, 130], particles: 2500, dof: true },
-  ultra: { name: "ultra", label: "Ultra", maxDpr: 2, shadow: 4096, farShadow: 4096, ao: "full", msaa: 4, smaa: false, bloom: true, mirror: true, motionBlur: 0.5, trees: 50000, ground: 7, classMap: 4096, crowd: true, carLod: [40, 260], particles: 4000, dof: true },
+  low: { name: "low", label: "Low", maxDpr: 1, shadow: 1024, farShadow: 1024, midShadow: 0, ao: false, bloom: false, mirrorSteps: 0, air: 0, motionBlur: 0, sky: [640, 8, 20, 3], trees: 5000, ground: 14, classMap: 1024, crowd: true, carLod: [0, 22], particles: 500, dof: false },
+  medium: { name: "medium", label: "Medium", maxDpr: 1.25, shadow: 2048, farShadow: 2048, midShadow: 1024, ao: true, bloom: true, mirrorSteps: 14, air: 0, motionBlur: 0, sky: [1024, 12, 30, 4], trees: 14000, ground: 10, classMap: 2048, crowd: true, carLod: [9, 60], particles: 1200, dof: false },
+  high: { name: "high", label: "High", maxDpr: 1.5, shadow: 2048, farShadow: 4096, midShadow: 2048, ao: true, bloom: true, mirrorSteps: 24, air: 14, motionBlur: 0.5, sky: [2048, 16, 44, 5], trees: 30000, ground: 8, classMap: 4096, crowd: true, carLod: [22, 130], particles: 2500, dof: true },
+  ultra: { name: "ultra", label: "Ultra", maxDpr: 2, shadow: 4096, farShadow: 4096, midShadow: 3072, ao: true, bloom: true, mirrorSteps: 34, air: 24, motionBlur: 0.5, sky: [2560, 16, 60, 6], trees: 50000, ground: 7, classMap: 4096, crowd: true, carLod: [40, 260], particles: 4000, dof: true },
 };
 
 /** A first guess from what the browser reveals; the governor corrects it. */

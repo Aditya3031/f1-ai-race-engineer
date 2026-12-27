@@ -1,0 +1,93 @@
+/** What the picture needs of a car, kept for the last two ticks so frames in between can be drawn smoothly. */
+import type { CarState } from "@/lib/replay/motion";
+import { GRASS, GRAVEL } from "./track";
+import { ORIGIN, TICK, type Car } from "./car";
+
+const HALF_BASE = 1.8, HALF_TRACK = 0.81;
+
+export class Pose {
+  x = 0; y = 0; z = 0; yaw = 0; grade = 0; bank = 0; heave = 0; pitch = 0; roll = 0; steer = 0;
+  vx = 0; vy = 0; ax = 0; ay = 0; rpm = 0; throttle = 0; flap = 0; scrape = 0;
+  readonly lift = new Float64Array(4);
+  readonly turn = new Float64Array(4);
+  readonly slip = new Float64Array(4);
+
+  take(c: Car, before: Pose) {
+    const g = c.zg, front = (g[0] + g[1]) / 2, rear = (g[2] + g[3]) / 2, left = (g[0] + g[2]) / 2, right = (g[1] + g[3]) / 2, mean = (front + rear) / 2;
+    this.x = c.px; this.y = c.py; this.z = mean; this.yaw = c.yaw;
+    this.grade = Math.atan2(front - rear, 2 * HALF_BASE);
+    this.bank = Math.atan2(left - right, 2 * HALF_TRACK);
+    for (let i = 0; i < 4; i++) {
+      this.lift[i] = g[i] - mean - (i < 2 ? 1 : -1) * ((front - rear) / 2) - (i % 2 ? -1 : 1) * ((left - right) / 2);
+      this.turn[i] = before.turn[i] + c.w[i] * TICK;
+      this.slip[i] = c.slip[i];
+    }
+    this.heave = c.z + ORIGIN * c.pitch - mean;
+    this.pitch = c.pitch - this.grade;
+    this.roll = c.roll - this.bank;
+    this.steer = c.steer;
+    this.vx = c.vx; this.vy = c.vy; this.ax = c.accX; this.ay = c.accY;
+    this.rpm = c.rpm; this.throttle = c.gas; this.flap = c.flap; this.scrape = c.scrape;
+  }
+}
+
+const mix = (a: number, b: number, f: number) => a + (b - a) * f;
+
+export class Rig {
+  private a = new Pose();
+  private b = new Pose();
+  readonly state: CarState;
+  /** slip of each tyre against its best, for smoke and sound; ground under each wheel */
+  readonly slip = new Float32Array(4);
+  scrape = 0;
+
+  constructor(state: CarState) {
+    this.state = state;
+    state.lift = new Float32Array(4);
+    state.turn = new Float32Array(4);
+  }
+
+  /** after every tick */
+  take(c: Car) { const t = this.a; this.a = this.b; this.b = t; this.b.take(c, this.a); }
+  /** after being put somewhere else, so it does not fly there */
+  jump(c: Car) { this.b.take(c, this.b); this.a.take(c, this.b); }
+
+  /** f: 0 the tick before last .. 1 the last one */
+  draw(c: Car, f: number) {
+    const { a, b, state: o } = this;
+    if (Math.hypot(b.x - a.x, b.y - a.y) > 8) f = 1;
+    o.x = o.px = mix(a.x, b.x, f);
+    o.y = o.py = mix(a.y, b.y, f);
+    o.pz = mix(a.z, b.z, f);
+    o.heading = a.yaw + Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)) * f;
+    o.grade = mix(a.grade, b.grade, f);
+    o.bank = mix(a.bank, b.bank, f);
+    o.heave = mix(a.heave, b.heave, f);
+    o.pitch = mix(a.pitch, b.pitch, f);
+    o.roll = mix(a.roll, b.roll, f);
+    o.steer = mix(a.steer, b.steer, f);
+    o.vx = mix(a.vx, b.vx, f);
+    o.vy = mix(a.vy, b.vy, f);
+    o.accel = mix(a.ax, b.ax, f);
+    o.latAccel = mix(a.ay, b.ay, f);
+    o.rpm = mix(a.rpm, b.rpm, f);
+    o.throttle = mix(a.throttle, b.throttle, f) * 100;
+    for (let i = 0; i < 4; i++) {
+      o.lift![i] = mix(a.lift[i], b.lift[i], f);
+      o.turn![i] = mix(a.turn[i], b.turn[i], f) % (Math.PI * 2);
+      this.slip[i] = b.slip[i];
+    }
+    this.scrape = b.scrape;
+    o.speed = Math.hypot(o.vx, o.vy) * 3.6;
+    o.gear = c.gear;
+    o.brake = c.stop > 0.04;
+    o.drs = c.flap > 0.5;
+    o.s = c.mid.s;
+    o.i = c.mid.i;
+    o.lat = c.mid.lat;
+    o.inPit = c.mid.p >= 0 && c.mid.beyond > 0;
+    o.stopped = o.speed < 3;
+    o.ok = o.shown = true;
+  }
+}
+export const loose = (kind: number) => kind === GRASS || kind === GRAVEL;

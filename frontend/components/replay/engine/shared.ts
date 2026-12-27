@@ -23,9 +23,25 @@ export interface WorldUniforms {
   uFarShadow: { value: THREE.Texture | null };
   uFarMat: { value: THREE.Matrix4 };
   uFarOn: { value: number };
+  /** a sharper map of the still things around the action */
+  uMidShadow: { value: THREE.Texture | null };
+  uMidMat: { value: THREE.Matrix4 };
+  uMidOn: { value: number };
+  /** from the last picture: openness to the sky (R), small shadows (G), depth (B), and how to look it up */
+  uAO: { value: THREE.Texture | null };
+  uAOMat: { value: THREE.Matrix4 };
+  uAOOn: { value: number };
+  /** counts pictures, for grain that averages out */
+  uFrame: { value: number };
+  /** depth of the solid scene, for things drawn after it: near, far, one pixel */
+  uSolid: { value: THREE.Texture | null };
+  uSolidK: { value: THREE.Vector4 };
   /** 0 = daylight, 1 = the key light is floodlighting */
   uFlood: { value: number };
+  /** floodlighting on the ground; in daytime races the shadows of the clouds, drifting by uCloudShift */
   uFloodMap: { value: THREE.Texture | null };
+  uCloudK: { value: number };
+  uCloudShift: { value: THREE.Vector2 };
   /** the floodlights that matter most here: position and strength, direction */
   uLamps: { value: THREE.Vector4[] };
   uLampDir: { value: THREE.Vector4[] };
@@ -48,6 +64,8 @@ export interface WorldUniforms {
 export function worldUniforms(s: Surfaces): WorldUniforms {
   return {
     uFloodMap: { value: null },
+    uCloudK: { value: 0 },
+    uCloudShift: { value: new THREE.Vector2() },
     uLamps: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) },
     uLampDir: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4(0, -1, 0, 0)) },
     uSurfC: { value: s.colour },
@@ -59,6 +77,15 @@ export function worldUniforms(s: Surfaces): WorldUniforms {
     uFarShadow: { value: null },
     uFarMat: { value: new THREE.Matrix4() },
     uFarOn: { value: 0 },
+    uMidShadow: { value: null },
+    uMidMat: { value: new THREE.Matrix4() },
+    uMidOn: { value: 0 },
+    uAO: { value: null },
+    uAOMat: { value: new THREE.Matrix4() },
+    uAOOn: { value: 0 },
+    uFrame: { value: 0 },
+    uSolid: { value: null },
+    uSolidK: { value: new THREE.Vector4(0.1, 1000, 1, 1) },
     uFlood: { value: 0 },
     uWet: { value: 0 },
     uRain: { value: 0 },
@@ -148,16 +175,44 @@ const LITE_MAPS = THREE.ShaderChunk.lights_fragment_maps.replace("radiance += ge
 export const WORLD_PARS = /* glsl */ `
 varying vec3 vW;
 uniform sampler2D uNoise; uniform sampler2D uClass; uniform vec4 uClassRect;
-uniform sampler2D uFarShadow; uniform mat4 uFarMat; uniform float uFarOn;
+uniform sampler2D uFarShadow, uMidShadow; uniform mat4 uFarMat, uMidMat; uniform float uFarOn, uMidOn;
 uniform float uFlood, uWet, uRain, uTime, uHazeK, uClear;
 uniform vec3 uSunDir, uHaze, uHazeSun; uniform vec4 uLamps[${LAMPS}]; uniform vec4 uLampDir[${LAMPS}];
-uniform sampler2D uFloodMap; uniform highp sampler2DArray uSurfC; uniform highp sampler2DArray uSurfN; uniform vec3 uMean[5];
+uniform float uFrame;
+/** 0.04 .. 0.96, different every picture: cut-outs dithered with it get soft edges once pictures are combined */
+float dither(){ return 0.04 + 0.92 * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uFrame, vec2(0.06711056, 0.00583715)))); }
+#ifndef LITE
+uniform sampler2D uAO; uniform mat4 uAOMat; uniform float uAOOn;
+/** x: how open this spot is to the sky, y: sunlight left by small things right in front of it */
+vec2 shadeAt(vec3 w){
+  vec4 p = uAOMat * vec4(w, 1.0); vec2 q = p.xy / max(p.w, 1e-4) * 0.5 + 0.5, a = abs(q - 0.5);
+  vec4 t = texture2D(uAO, q); float ok = step(0.5, uAOOn) * step(0.0, p.w) * step(max(a.x, a.y), 0.5) * smoothstep(0.12 * p.w + 0.3, 0.05 * p.w + 0.1, abs(t.z - p.w));
+  return mix(vec2(1.0), t.xy, ok);
+}
+#endif
+uniform sampler2D uFloodMap; uniform float uCloudK; uniform vec2 uCloudShift; uniform highp sampler2DArray uSurfC; uniform highp sampler2DArray uSurfN; uniform vec3 uMean[5];
 /** grain of a photo surface, averaging 1 */
 vec3 grain(int l, vec2 uv){ return texture(uSurfC, vec3(uv, float(l))).rgb / uMean[l]; }
 /** xy = surface slope, z = roughness */
 vec3 relief(int l, vec2 uv){ vec3 t = texture(uSurfN, vec3(uv, float(l))).rgb; return vec3(t.xy * 2.0 - 1.0, t.z); }
 vec4 classAt(vec3 w){ return texture2D(uClass, (w.xz - uClassRect.xy) * uClassRect.zw); }
+#ifndef LITE
+/** four reads turned to a new angle in every picture, which together make a soft edge */
+float softly(sampler2D m, vec3 p, float bias, float spread){
+  float a = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uFrame, vec2(0.06711056, 0.00583715)))), z = p.z - bias; vec2 t = spread / vec2(textureSize(m, 0)); float s = 0.0;
+  for (int i = 0; i < 4; i++) { float r = sqrt((float(i) + 0.5) * 0.25), b = a + float(i) * 2.399963; s += step(z, texture2D(m, p.xy + vec2(cos(b), sin(b)) * r * t).r); }
+  return s * 0.25;
+}
+#endif
 float farShadow(vec3 w){
+#ifndef LITE
+  float inner = 0.0, lit = 1.0;
+  if (uFarOn > 0.5) {
+    if (uMidOn > 0.5) { vec3 q = (uMidMat * vec4(w, 1.0)).xyz; vec2 e = abs(q.xy - 0.5); inner = smoothstep(0.5, 0.45, max(e.x, e.y)) * step(q.z, 1.0); if (inner > 0.0) lit = softly(uMidShadow, q, 0.0007, 1.7); }
+    if (inner < 0.999) { vec3 o = (uFarMat * vec4(w, 1.0)).xyz; vec2 e = abs(o.xy - 0.5); lit = mix(max(e.x, e.y) < 0.5 && o.z < 1.0 ? softly(uFarShadow, o, 0.0009, 1.6) : 1.0, lit, inner); }
+  }
+  return lit;
+#endif
   if (uFarOn < 0.5) return 1.0;
   vec4 p = uFarMat * vec4(w, 1.0);
   if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
@@ -168,16 +223,13 @@ float farShadow(vec3 w){
 #ifdef LITE
   for (int j = 0; j <= 1; j++) for (int i = 0; i <= 1; i++)
     s += (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y) * step(z, texelFetch(uFarShadow, ivec2(c) + ivec2(i, j), 0).r);
-  return s;
 #endif
-  for (int j = -1; j <= 2; j++) for (int i = -1; i <= 2; i++) {
-    float w1 = (i == -1 ? 1.0 - f.x : i == 2 ? f.x : 1.0) * (j == -1 ? 1.0 - f.y : j == 2 ? f.y : 1.0);
-    s += w1 * step(z, texelFetch(uFarShadow, ivec2(c) + ivec2(i, j), 0).r);
-  }
-  return s / 9.0;
+  return s;
 }
 float keyMask(vec3 w){
-  return farShadow(w);
+  float s = farShadow(w);
+  if (uCloudK > 0.0) s *= mix(1.0, texture2D(uFloodMap, ((w.xz - uClassRect.xy) * uClassRect.zw + uCloudShift + 0.25) / 1.5).r, uCloudK);
+  return s;
 }
 /** Floodlights: brightness and direction change from place to place. */
 vec4 floodAt(vec3 w){
@@ -225,6 +277,7 @@ export interface WorldPatch {
 
 /** Give a standard material the shared world treatment plus its own snippets. */
 export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldUniforms, p: WorldPatch = {}): M {
+  const soft = tier > 0;
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, W, p.uniforms);
     s.vertexShader = s.vertexShader
@@ -248,13 +301,15 @@ export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldU
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${p.emissive ?? ""}`)
       .replace(
         "#include <lights_fragment_begin>",
-        lightsBegin().replace(
+        (soft ? "vec2 inCorner = shadeAt(vW);\n" : "") + lightsBegin().replace(
           "getDirectionalLightInfo( directionalLight, directLight );",
-          "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= keyMask(" + (p.shadowAt ?? "vW") + "); floodLight(vW, directLight.color, directLight.direction);",
+          "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= keyMask(" + (p.shadowAt ?? "vW") + ")" + (soft ? " * inCorner.y" : "") + "; floodLight(vW, directLight.color, directLight.direction);",
         // under floodlights the soft shadows of carshade.ts take over from the single sharp one
         ).replace(/(getShadow|nearShadow)\( directionalShadowMap/, "uFlood > 0.5 ? 1.0 : $1( directionalShadowMap") + (p.lamps ? lampLight(false) : ""),
       )
       .replace("#include <lights_fragment_maps>", tier ? "#include <lights_fragment_maps>" : LITE_MAPS)
+      // only light from the sky is held back in corners; light bouncing about in them lifts pale surfaces again
+      .replace("#include <aomap_fragment>", soft ? "{ float o = inCorner.x; vec3 bounce = max(vec3(o), ((o * (2.0404 * diffuseColor.rgb - 0.3324) + (-4.7951 * diffuseColor.rgb + 0.6417)) * o + (2.7552 * diffuseColor.rgb + 0.6903)) * o); reflectedLight.indirectDiffuse *= bounce; reflectedLight.indirectSpecular *= mix(1.0, o, 0.75); }" : "")
       .replace("#include <shadowmap_pars_fragment>", tier ? "#include <shadowmap_pars_fragment>" : NEAR_SHADOW)
       .replace("#include <fog_fragment>", `gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);${p.mirror ? `\ngl_FragColor.a = 1.0 - clamp(${p.mirror}, 0.0, 1.0);` : ""}`);
   };

@@ -213,7 +213,7 @@ type P4 = [number, number, number, number];
 
 export interface Furniture { group: THREE.Group; panels: Panels; tufts: Tufts }
 
-export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniforms, yard: Yard, signs: Signs, figs: Figures, boards: string[], stands: Scenery["stands"], fans: number, tuftCount: number, msaa: boolean, night: boolean, blockers: Scenery["blockers"]): Furniture {
+export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniforms, yard: Yard, signs: Signs, figs: Figures, boards: string[], stands: Scenery["stands"], fans: number, tuftCount: number, night: boolean, blockers: Scenery["blockers"]): Furniture {
   const group = new THREE.Group(), p = c.centre, rand = rng(c.file.key * 13 + 9);
   const runs = walkBarriers(c);
   mark(c, runs, stands);
@@ -359,7 +359,7 @@ export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniform
   }
   if (flags.length) group.add(buildFlags(flags, c.file.key, W));
   void night;
-  const tufts = new Tufts(c, W, runs, tuftCount, msaa);
+  const tufts = new Tufts(c, W, runs, tuftCount);
   group.add(tufts.group);
   return { group, panels, tufts };
 }

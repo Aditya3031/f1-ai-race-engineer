@@ -45,6 +45,10 @@ export interface CarState extends CarSample {
   latAccel: number;
   /** metres to the next car ahead on the road */
   aheadM: number;
+  /** only the game knows these: slope across the car, each wheel's height above its plane, and how far each has turned */
+  bank?: number;
+  lift?: Float32Array;
+  turn?: Float32Array;
 }
 
 const G = 9.81;

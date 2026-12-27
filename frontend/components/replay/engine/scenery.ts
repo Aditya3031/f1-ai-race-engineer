@@ -199,7 +199,7 @@ function buildLamps(c: CircuitModel, W: WorldUniforms, lamps: Lamp[]) {
     vertexShader: `varying vec2 vU; varying float vK; void main(){ vU = uv * 2.0 - 1.0; vec4 o = viewMatrix * instanceMatrix * vec4(0.6, ${H}.0, 0.0, 1.0);
       vec3 f = normalize((viewMatrix * instanceMatrix * vec4(0.8, -0.58, 0.0, 0.0)).xyz); vK = 0.25 + 0.75 * smoothstep(-0.1, 0.75, dot(f, normalize(-o.xyz)));
       float sz = 7.0 + 0.022 * -o.z; o.xy += position.xy * sz; o.z += 1.5; gl_Position = projectionMatrix * o; }`,
-    fragmentShader: `varying vec2 vU; varying float vK; void main(){ float r = length(vU); float a = pow(max(0.0, 1.0 - r), 3.0); gl_FragColor = vec4(vec3(0.82, 0.9, 1.0) * a * vK * 1.5, 1.0); }`,
+    fragmentShader: `varying vec2 vU; varying float vK; void main(){ float r = dot(vU, vU); float a = max(0.0, 0.012 / (r + 0.012) - 0.01186); gl_FragColor = vec4(vec3(0.86, 0.92, 1.0) * a * vK * 1.7, 1.0); }`,
   }), spots.length);
   const m = new THREE.Matrix4();
   spots.forEach(([x, y, z, a], i) => {
@@ -232,9 +232,9 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   buildHouses(c, houses, yard, signs, figures, boards, night, { low: 0.4, medium: 0.7, high: 1, ultra: 1.2 }[q.name]);
   const lights = buildGantry(c, yard, signs, `${event} ${m.year}`, place[0]) as THREE.InstancedMesh;
   const fans = { low: 900, medium: 2500, high: 6000, ultra: 9000 }[q.name];
-  const side = buildFurniture(c, info, W, yard, signs, figures, boards, stands, fans, { low: 0, medium: 9000, high: 26000, ultra: 48000 }[q.name], q.msaa > 0, night, blockers);
+  const side = buildFurniture(c, info, W, yard, signs, figures, boards, stands, fans, { low: 0, medium: 9000, high: 26000, ultra: 48000 }[q.name], night, blockers);
   const works = yard.build(worksMaterial(W, dark), "works");
-  const crowd = rows.build(c.file.key, W), lettering = signs.build(W, night), extras = figures.build(c.file.key, W, q.msaa > 0);
+  const crowd = rows.build(c.file.key, W), lettering = signs.build(W, night), extras = figures.build(c.file.key, W);
   const trees = new Trees(c, W, q, blockers, sheets);
   group.add(buildings, works, side.group, extras, lights, trees.group);
   figures.each((x, y, z) => trees.block(x, y, z + 1.9)); // trackside cameras look past people, not through them

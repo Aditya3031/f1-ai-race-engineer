@@ -53,6 +53,10 @@ const dynamic = (n: number, size: number) => new THREE.InstancedBufferAttribute(
 
 export const TAILS = 4;
 
+/** For things drawn after the scene: is something solid in front of this pixel? */
+export const BEHIND = /* glsl */ `uniform sampler2D uSolid; uniform vec4 uSolidK;
+  bool behind(){ float d = texture2D(uSolid, gl_FragCoord.xy * uSolidK.zw).r; return uSolidK.x * uSolidK.y / (uSolidK.y - d * (uSolidK.y - uSolidK.x)) < 1.0 / gl_FragCoord.w - 0.03; }`;
+
 export class Puffs {
   readonly mesh: THREE.InstancedMesh;
   /** light of the sky, light of the sun or floodlights, and the nearest cars' rain lamps (position, strength) */
@@ -174,7 +178,7 @@ export class Streaks {
   private a: THREE.InstancedBufferAttribute[];
   private next = 0;
 
-  constructor(private n: number) {
+  constructor(private n: number, W: WorldUniforms) {
     this.pos = new Float32Array(n * 3);
     this.vel = new Float32Array(n * 3);
     this.life = new Float32Array(n * 4);
@@ -182,7 +186,7 @@ export class Streaks {
     this.a = [dynamic(n, 4), dynamic(n, 3), dynamic(n, 3)];
     ["iP", "iV", "iC"].forEach((k, i) => g.setAttribute(k, this.a[i]));
     const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, fog: false, toneMapped: false, blending: THREE.AdditiveBlending, uniforms: this.view,
+      transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false, blending: THREE.AdditiveBlending, uniforms: { ...this.view, uSolid: W.uSolid, uSolidK: W.uSolidK },
       vertexShader: /* glsl */ `
         attribute vec4 iP; attribute vec3 iV, iC; uniform vec3 uCamV; uniform float uPix; varying vec2 vQ; varying vec3 vC;
         void main(){
@@ -196,7 +200,7 @@ export class Streaks {
           c.xy += a * position.y * (l + w) + vec2(a.y, -a.x) * position.x * w;
           gl_Position = projectionMatrix * c;
         }`,
-      fragmentShader: /* glsl */ `varying vec2 vQ; varying vec3 vC; void main(){ float a = (1.0 - abs(vQ.x)) * (1.0 - vQ.y * vQ.y); gl_FragColor = vec4(vC * a * a, 1.0); }`,
+      fragmentShader: /* glsl */ `${BEHIND} varying vec2 vQ; varying vec3 vC; void main(){ if (behind()) discard; float a = (1.0 - abs(vQ.x)) * (1.0 - vQ.y * vQ.y); gl_FragColor = vec4(vC * a * a, 1.0); }`,
     });
     this.mesh = new THREE.InstancedMesh(g, m, n);
     this.mesh.frustumCulled = false;

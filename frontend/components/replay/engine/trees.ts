@@ -57,8 +57,8 @@ const CARD_PARS = /* glsl */ `
     pos = c + (vRt * (corner.x + sway / half_) + vUp * corner.y) * half_;
   }`;
 
-function cardMaterial(sheets: TreeSheets, W: WorldUniforms, msaa: boolean) {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide, alphaToCoverage: msaa });
+function cardMaterial(sheets: TreeSheets, W: WorldUniforms) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide });
   return worldify(m, W, {
     uniforms: { uSheet: { value: sheets.colour }, uSheetN: { value: sheets.normal } },
     vertexPars: `uniform float uTime;${CARD_PARS}`,
@@ -67,7 +67,7 @@ function cardMaterial(sheets: TreeSheets, W: WorldUniforms, msaa: boolean) {
     color: `
       vec4 tx = texture2D(uSheet, vSheet);
       float a = clamp((tx.a - 0.36) / max(fwidth(tx.a), 0.0001) + 0.5, 0.0, 1.0);
-      if (a < 0.08) discard;
+      if (a < dither()) discard;
       tN = texture2D(uSheetN, vSheet).rgb;
       vec4 n = texture2D(uNoise, vW.xz * 0.0065);
       // season and species vary from stand to stand and tree to tree
@@ -207,7 +207,7 @@ export class Trees {
       if (list) list.push(t);
       else buckets.set(key, [t]);
     }
-    const card = cardMaterial(sheets, W, q.msaa > 0), shadow = cardShadow(sheets);
+    const card = cardMaterial(sheets, W), shadow = cardShadow(sheets);
     let palm: { near: THREE.BufferGeometry; far: THREE.BufferGeometry; mat: THREE.Material } | null = null;
     const m = new THREE.Matrix4(), rot = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (const [key, list] of buckets) {

@@ -128,7 +128,7 @@ Updated with every milestone. *Done* means it was run and checked in a browser, 
 | Generic 2026 car from the supplied file | Not started | moved to phase 13, with the garage: driving matters first |
 | Real team cars from the supplied files | **Blocked** | licence; see the table in section 1 |
 | Lighting profiles | Not started | phase 3 |
-| Vehicle physics | Not started | phase 4 |
+| Vehicle physics | Done | tyres, springs, wings, engine, gears, battery, brakes, driver aids; within about 1 to 4 % of real lap times; see DEVLOG |
 | Driving, controls, cameras, HUD | Not started | phase 5 |
 | Computer drivers | Not started | phase 6 |
 | Race rules, pit stops, strategy | Not started | phase 7 |

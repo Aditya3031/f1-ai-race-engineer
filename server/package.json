@@ -1,0 +1,24 @@
+{
+  "name": "f1-race-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Always-on race server for the driving game. Runs the same simulation as the browser.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/server.cjs",
+    "dev": "node build.mjs && node dist/server.cjs",
+    "test": "node build.mjs test && node --test dist/test/"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2"
+  }
+}

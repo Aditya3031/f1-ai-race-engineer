@@ -194,12 +194,12 @@ export class Clouds {
   private wind(t: number, out: THREE.Vector2) { return out.copy(this.drift).multiplyScalar(t * 0.001); }
 
   private step(n: number) {
-    const k = this.tiles, s = this.size / k, rt = this.rt[this.slot];
+    const k = this.tiles, rt = this.rt[this.slot], edge = (i: number) => Math.round((i * this.size) / k); // whole pixels, or a seam stays unpainted
     this.quad.material = this.paint;
     for (; n > 0 && this.tile < k * k; n--, this.tile++) {
       const x = this.tile % k, y = Math.floor(this.tile / k);
       rt.scissorTest = true;
-      rt.scissor.set(x * s, y * s, s, s);
+      rt.scissor.set(edge(x), edge(y), edge(x + 1) - edge(x), edge(y + 1) - edge(y));
       this.r.setRenderTarget(rt);
       this.r.render(this.flat, this.eye);
     }

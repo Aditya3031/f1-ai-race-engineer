@@ -207,11 +207,11 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, lo
         }
         rPuddle = clamp(rPuddle * (1.0 - 0.9 * swept) + 0.5 * ridge * rDamp, 0.0, 1.0);
         rDamp *= 1.0 - 0.3 * swept;
-        rFoam *= uWet * smoothstep(0.3, 0.75, texture2D(uNoise, q * 1.9 + uTime * 0.37).g * 0.6 + n2.g * 0.4);
+        rFoam *= uWet * smoothstep(0.28, 0.72, texture2D(uNoise, vec2(s * 0.05, lat * 1.25)).g * 0.65 + texture2D(uNoise, vec2(s * 0.21, lat * 2.9)).g * 0.35);
       }
       #endif
       col *= mix(1.0, 0.27, rDamp);
-      col = mix(col, vec3(0.42), 0.6 * rFoam);
+      col = mix(col, vec3(0.4), 0.5 * rFoam);
       diffuseColor.rgb = col;`,
     plan: "0.0",
     lamps: true,

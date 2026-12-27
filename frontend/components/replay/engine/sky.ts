@@ -164,7 +164,7 @@ export class Sky {
     this.W.uHaze.value.copy(haze);
     this.W.uHazeSun.value.copy(haze).lerp(new THREE.Color().setRGB(glow[0] + hor2[0], glow[1] + hor2[1], glow[2] + hor2[2]), 0.75 * (1 - grey));
     this.W.uHazeK.value = 0.00009 + 0.00012 * grey + 0.00024 * wet;
-    this.exposure = flood > 0.5 ? 1.12 : 1.12 + 0.1 * grey + 0.5 * (1 - smoothstep(0, 14, e));
+    this.exposure = flood > 0.5 ? 1.12 : 1.3 + 0.02 * grey + 0.5 * (1 - smoothstep(0, 14, e));
 
     this.u.uDisc.value = 0; // the light itself carries the sun, so keep the disc out of reflections
     const old = this.env;

@@ -24,6 +24,8 @@ export interface TowerRow {
   pit: boolean;
   out: boolean;
   finished: boolean;
+  /** set by the player: the car's position signal has failed */
+  lost?: boolean;
 }
 
 /** Lap a driver is on (1-based), and seconds into it. */

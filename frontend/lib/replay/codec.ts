@@ -3,6 +3,8 @@
 export const FLAG_BRAKE = 16;
 export const FLAG_DRS = 32;
 export const FLAG_MEASURED = 64;
+/** the car's transmitter stopped working; nobody knows where it is */
+export const FLAG_LOST = 128;
 
 export interface CarMotion {
   x: Float32Array;

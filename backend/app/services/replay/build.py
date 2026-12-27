@@ -23,7 +23,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from app.core.config import settings
-from app.services.replay import codec, fusion, timing
+from app.services.replay import codec, fusion, pitlane, timing
 from app.services.replay.feeds import SUPPORT_CARS, RaceFeeds
 
 CHUNK_S = 300.0
@@ -31,6 +31,8 @@ PAD_S = 12.0
 LEAD_IN_S = 30.0          # grid before lights out
 LEAD_OUT_S = 75.0         # after the last car takes the flag
 OUT_HZ = 5.0
+OVERLAP_S = 4.0       # neighbouring chunks are blended over +- this around each join
+EDGE_S = 0.4          # shared samples past each end, so curves match across a join
 BATTLE_GAP_S = 1.0
 WET = {"INTERMEDIATE", "WET"}
 
@@ -284,28 +286,31 @@ def wetness(drivers: list[dict], weather: list[list], end: float) -> list[list[f
 
 # --- motion ---------------------------------------------------------------------------
 
-def chunk(feeds: RaceFeeds, index: int, cross: dict[int, dict[int, float]], stats: list | None = None, anchor: bool = True) -> bytes:
-    """Reconstruct five minutes of every car."""
+def chunk(feeds: RaceFeeds, index: int, cross: dict[int, dict[int, float]], stats: list | None = None, anchor: bool = True) -> dict[int, dict]:
+    """Reconstruct five minutes of every car, plus OVERLAP_S either side for `stitch`."""
     c = circuit(feeds.session["circuit_key"])
     line = np.array(c["line_cm"], float).reshape(-1, 2) / 100
     h = line[4] - line[-4]
     h /= np.hypot(*h)
+    way = pitlane.route(line, np.array(c["pit_cm"], float).reshape(-1, 2) / 100) if c.get("pit_cm") else None
     t0 = -LEAD_IN_S + index * CHUNK_S
     lo, hi = t0 - PAD_S, t0 + CHUNK_S + PAD_S
     pos, car = feeds.window(lo, hi)
     out = {}
     if pos is None or car is None:
-        return codec.encode(t0, 1 / OUT_HZ, out)
+        return out
     tau = fusion.dejitter(pos, car)
     dt = 1 / fusion.GRID_HZ
     grid = lo + np.arange(int(round((hi - lo) / dt)) + 1) * dt
-    keep = slice(int(round(PAD_S / dt)), int(round((PAD_S + CHUNK_S) / dt)) + 1, int(fusion.GRID_HZ / OUT_HZ))
+    keep = slice(int(round((PAD_S - OVERLAP_S) / dt)), int(round((PAD_S + CHUNK_S + OVERLAP_S) / dt)) + 1, int(fusion.GRID_HZ / OUT_HZ))
     for number in pos.cars:
         support = number in SUPPORT_CARS
         x, y = pos.column(number, "x"), pos.column(number, "y")
         if number not in car.cars and not support:
             continue
         speed = car.column(number, "speed") if number in car.cars else np.full(len(car.t), np.nan)
+        lost = np.zeros(len(tau), bool) if support else _frozen(tau, x, y, car.t, speed)
+        x, y = np.where(lost, np.nan, x), np.where(lost, np.nan, y)
         marks = [] if support else [(t, *line[0], *h) for n, t in cross.get(number, {}).items() if n >= 2]
         try:
             free = fusion.fuse_track(grid, tau, x, y, car.t, speed)
@@ -315,6 +320,10 @@ def chunk(feeds: RaceFeeds, index: int, cross: dict[int, dict[int, float]], stat
                 tr = fusion.fuse_track(grid, tau, x, y, car.t, speed, crossings=near) if near else free
         except ValueError:
             continue
+        px, py, guess = tr.x, tr.y, np.zeros(len(grid), bool)
+        if way is not None and np.isfinite(speed).any():
+            vg = np.interp(grid, car.t[np.isfinite(speed)], speed[np.isfinite(speed)])
+            px, py, guess = pitlane.drive(grid, tr.x, tr.y, vg, tau, x, y, way, line)
         if support and np.ptp(tr.x) + np.ptp(tr.y) < 100:
             continue            # parked safety car
         if stats is not None and not support:
@@ -324,9 +333,36 @@ def chunk(feeds: RaceFeeds, index: int, cross: dict[int, dict[int, float]], stat
         kmh = tr.v[keep] * 3.6 if support else np.clip(col("speed", "linear") * 3.6, 0, 400)
         flags = np.clip(col("gear", "step"), 0, 8).astype(int)
         flags = flags | np.where(col("brake", "step") > 0, codec.FLAG_BRAKE, 0) | np.where(col("drs", "step") >= 10, codec.FLAG_DRS, 0)
-        flags = flags | np.where(tr.measured[keep], codec.FLAG_MEASURED, 0)
-        out[number] = {"x": tr.x[keep], "y": tr.y[keep], "speed": kmh, "throttle": col("throttle", "linear"), "rpm": np.clip(col("rpm", "linear"), 0, 16000), "flags": flags}
-    return codec.encode(t0, 1 / OUT_HZ, out)
+        flags = flags | np.where(tr.measured[keep] & ~guess[keep], codec.FLAG_MEASURED, 0)
+        gone = np.interp(g, tau, lost.astype(float)) > 0.5
+        flags = np.where(gone, (flags & ~codec.FLAG_MEASURED) | codec.FLAG_LOST, flags)
+        out[number] = {"x": px[keep], "y": py[keep], "speed": kmh, "throttle": col("throttle", "linear"), "rpm": np.clip(col("rpm", "linear"), 0, 16000), "flags": flags}
+    return out
+
+
+def stitch(parts: list[dict[int, dict]]) -> list[bytes]:
+    """Blend each chunk into its neighbours and encode them.
+
+    Chunks are solved separately, so where two meet they differ by a few
+    centimetres. Both sides of a join get the same blended samples.
+    """
+    n = int(round((CHUNK_S + 2 * OVERLAP_S) * OUT_HZ)) + 1
+    span, both = int(round(CHUNK_S * OUT_HZ)), int(round(2 * OVERLAP_S * OUT_HZ)) + 1
+    u = np.linspace(0, 1, both)
+    w = u * u * (3 - 2 * u)
+    done = [{car: {k: np.array(v) for k, v in ch.items()} for car, ch in part.items()} for part in parts]
+    for a, b, src_a, src_b in zip(done, done[1:], parts, parts[1:]):
+        for car in a.keys() & b.keys():
+            for key in a[car]:
+                left, right = src_a[car][key][span:n], src_b[car][key][:both]
+                mix = np.where(w < 0.5, left, right) if key == "flags" else left * (1 - w) + right * w
+                a[car][key][span:n] = mix
+                b[car][key][:both] = mix
+    cut = int(round((OVERLAP_S - EDGE_S) * OUT_HZ))
+    return [
+        codec.encode(-LEAD_IN_S + i * CHUNK_S - EDGE_S, 1 / OUT_HZ, {car: {k: v[cut:n - cut] for k, v in ch.items()} for car, ch in part.items()})
+        for i, part in enumerate(done)
+    ]
 
 
 def _late(tr: fusion.Track, mark: tuple) -> float:
@@ -339,6 +375,27 @@ def _late(tr: fusion.Track, mark: tuple) -> float:
 def _plausible(tr: fusion.Track, mark: tuple) -> bool:
     """Use an official crossing only where the recorded position roughly agrees."""
     return abs(_late(tr, mark)) < 0.6
+
+
+def _frozen(t: np.ndarray, x: np.ndarray, y: np.ndarray, t_speed: np.ndarray, speed: np.ndarray) -> np.ndarray:
+    """Samples where a car's transmitter has died: position stuck while its speed reads as moving.
+
+    Russell's car did this for the last 14 laps of Bahrain 2025. Such a car must
+    not be shown parked on the road; its true position is simply unknown.
+    """
+    out = np.zeros(len(t), bool)
+    has = np.isfinite(x) & np.isfinite(y)
+    ok = np.isfinite(speed)
+    if has.sum() < 10 or not ok.any():
+        return out
+    tt, xx, yy = t[has], x[has], y[has]
+    a, b = np.searchsorted(tt, tt - 2.0), np.minimum(np.searchsorted(tt, tt + 2.0), len(tt) - 1)
+    stuck = (np.hypot(xx[b] - xx[a], yy[b] - yy[a]) < 2.0) & (np.interp(tt, t_speed[ok], speed[ok]) > 8.0)
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], stuck.astype(int), [0]])))
+    for i, j in zip(edges[::2], edges[1::2]):
+        if tt[j - 1] - tt[i] >= 20.0:   # longer than any normal pit stop
+            out |= (t >= tt[i] - 2.0) & (t <= tt[j - 1] + 2.0)
+    return out
 
 
 def _channel(car: fusion.Batches, number: int, key: str, t: np.ndarray, kind: str) -> np.ndarray:

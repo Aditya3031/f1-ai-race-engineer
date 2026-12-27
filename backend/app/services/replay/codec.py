@@ -17,7 +17,7 @@ import numpy as np
 FORMAT = 1
 POS_STEP_M = 0.02
 RPM_STEP = 25
-FLAG_BRAKE, FLAG_DRS, FLAG_MEASURED = 16, 32, 64   # low 4 bits: gear
+FLAG_BRAKE, FLAG_DRS, FLAG_MEASURED, FLAG_LOST = 16, 32, 64, 128   # low 4 bits: gear
 
 
 def _varints(values: np.ndarray) -> bytes:

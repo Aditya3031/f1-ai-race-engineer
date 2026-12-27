@@ -35,6 +35,8 @@ export class Stage {
   readonly stats: FrameStats = { fps: 0, p95: 0, dpr: 1, calls: 0, tris: 0 };
   onTick: ((t: number) => void) | null = null;
   onFrame: ((dtReal: number, dtRace: number) => void) | null = null;
+  /** things that repaint every frame outside React */
+  readonly painters = new Set<() => void>();
   /** lets tests hold the resolution still */
   autoDpr = true;
   private raf = 0;
@@ -180,6 +182,14 @@ export class Stage {
     W.uClear.value = sh && sh.tower >= 0 ? cameras.camera.position.distanceTo(cameras.focus) - 5 : cameras.onboard >= 0 ? 0 : 6;
     this.effects.update(t, dt, dtRace, motion, field, cameras.camera, w, this.sky);
     this.sky.aim(cameras.focus, cameras.focusRadius);
+  }
+
+  /** 0..1, how close the camera is to a grandstand */
+  nearStands() {
+    const p = this.cameras.camera.position;
+    let d = Infinity;
+    for (const b of this.scenery.stands) d = Math.min(d, Math.hypot(b.x - p.x, -b.y - p.z) - b.r);
+    return Math.min(1, Math.max(0, 1 - d / 220));
   }
 
   private near = Array.from({ length: 6 }, () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), d: 0 }));

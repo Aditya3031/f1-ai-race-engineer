@@ -35,7 +35,7 @@ from scipy.spatial import cKDTree
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "backend"))
 from app.services import openf1  # noqa: E402
-from app.services.replay import fusion  # noqa: E402
+from app.services.replay import fusion, pitlane  # noqa: E402
 from app.services.replay.feeds import RaceFeeds  # noqa: E402
 
 OUT = REPO / "frontend" / "public" / "replay" / "circuits"
@@ -459,6 +459,18 @@ def build(session: dict, cache: Path, get=None) -> dict:
     centre, wl, wr, info = track_edges(line, tum, cache)
     tree = cKDTree(line[:, :2])
 
+    if pit is not None:
+        ways = [local(geo.enu([p["lat"] for p in el["geometry"]], [p["lon"] for p in el["geometry"]]))
+                for el in elements if el["type"] == "way" and el.get("tags", {}).get("highway") == "raceway" and len(el.get("geometry") or []) > 1]
+        lane = pitlane.mapped_lane(ways, centre[:, :2], pit[:, :2])
+        if lane is None:
+            print("  pit lane: no usable map route, keeping the measured ends")
+        else:
+            around, height = np.vstack([line[:, :2], pit[:, :2]]), np.concatenate([line[:, 2], pit[:, 2]])
+            dist, idx = cKDTree(around).query(lane, k=6)
+            near = 1 / (dist + 1.0) ** 2
+            pit = np.column_stack([lane, gaussian_filter1d((height[idx] * near).sum(1) / near.sum(1), 6, mode="nearest")])
+            print(f"  pit lane on the map: {len(lane) * STEP:.0f} m")
     pit_tree = cKDTree(pit[:, :2]) if pit is not None else None
 
     # surroundings within reach of the track

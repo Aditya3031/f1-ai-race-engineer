@@ -14,6 +14,7 @@ export interface Scenery {
   blockers: { x: number; y: number; r: number; top: number }[];
   /** objects that cast into the distant shadow map */
   casters: THREE.Object3D[];
+  stands: { x: number; y: number; r: number }[];
   trees: Trees;
   lampHeads: THREE.Vector3[];
 }
@@ -723,10 +724,12 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const blockers: Scenery["blockers"] = [];
   const lampHeads: THREE.Vector3[] = [];
   const buildings = buildBuildings(c, W, blockers, { value: night ? 1 : 0.12 });
+  const before = blockers.length;
   const stands = buildStands(c, W, blockers, q.crowd);
+  const standSpots = blockers.slice(before);
   const barriers = buildBarriers(c, W);
   const trees = new Trees(c, W, q, blockers);
   group.add(buildings, stands, barriers, trees.group);
   if (night) group.add(buildLamps(c, W, lampHeads));
-  return { group, blockers, casters: [buildings, stands, barriers, trees.group], trees, lampHeads };
+  return { group, blockers, stands: standSpots, casters: [buildings, stands, barriers, trees.group], trees, lampHeads };
 }

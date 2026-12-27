@@ -1,8 +1,7 @@
 /** Loads a race and answers "where was car N at time t". */
-import { decodeChunk, gunzip, FLAG_BRAKE, FLAG_DRS, FLAG_MEASURED, type MotionChunk } from "./codec";
+import { decodeChunk, gunzip, FLAG_BRAKE, FLAG_DRS, FLAG_LOST, FLAG_MEASURED, type MotionChunk } from "./codec";
 import type { CircuitFile, Manifest, RaceIndexEntry } from "./types";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "";
 const KEEP = 7; // chunks held in memory (~35 min)
 
 async function getBytes(url: string): Promise<ArrayBuffer | null> {
@@ -38,9 +37,11 @@ export interface CarSample {
   drs: boolean;
   /** false where the position feed had a hole and the path is estimated */
   measured: boolean;
+  /** the car's transmitter had failed, so its position is unknown */
+  lost: boolean;
 }
 
-export const emptySample = (): CarSample => ({ ok: false, x: 0, y: 0, vx: 0, vy: 0, speed: 0, throttle: 0, rpm: 0, gear: 0, brake: false, drs: false, measured: false });
+export const emptySample = (): CarSample => ({ ok: false, x: 0, y: 0, vx: 0, vy: 0, speed: 0, throttle: 0, rpm: 0, gear: 0, brake: false, drs: false, measured: false, lost: false });
 
 export class ReplayData {
   private chunks = new Map<number, MotionChunk>();
@@ -50,25 +51,18 @@ export class ReplayData {
   failed: string | null = null;
   bytes = 0;
 
-  private constructor(readonly manifest: Manifest, readonly circuit: CircuitFile, private readonly base: string, readonly live: boolean) {}
+  private constructor(readonly manifest: Manifest, readonly circuit: CircuitFile, private readonly base: string) {}
 
-  /** Pre-built races stream as static files; others are built by the API on demand. */
+  /** Races are built ahead of time (scripts/build_replay.py) and streamed as static files. */
   static async load(year: number, round: number, onStage: (s: string) => void): Promise<ReplayData> {
     onStage("Loading timing data");
-    let base = `/replay/races/${year}-${round}`;
-    let live = false;
-    let manifest = await getJson<Manifest>(`${base}/manifest.json.gz`);
-    if (!manifest) {
-      base = `${API}/api/replay/${year}/${round}`;
-      live = true;
-      onStage("Building this race from the timing feed (first time only)");
-      manifest = await getJson<Manifest>(`${base}/manifest`);
-      if (!manifest) throw new Error("No position data exists for this race");
-    }
+    const base = `/replay/races/${year}-${round}`;
+    const manifest = await getJson<Manifest>(`${base}/manifest.json.gz`);
+    if (!manifest) throw new Error(`Round ${round} of ${year} has not been rebuilt in 3D yet.`);
     onStage("Loading the circuit");
     const circuit = await getJson<CircuitFile>(`/replay/circuits/${manifest.circuit}.json.gz`);
     if (!circuit) throw new Error(`${manifest.circuit_name} has not been built in 3D yet`);
-    const data = new ReplayData(manifest, circuit, base, live);
+    const data = new ReplayData(manifest, circuit, base);
     onStage("Loading car positions");
     await data.ensure(0);
     if (data.failed) throw new Error(data.failed);
@@ -102,7 +96,7 @@ export class ReplayData {
     if (this.chunks.has(i)) return Promise.resolve();
     const busy = this.loading.get(i);
     if (busy) return busy;
-    const url = this.live ? `${this.base}/chunk/${i}` : `${this.base}/${i}.bin`;
+    const url = `${this.base}/${i}.bin`;
     const job = getBytes(url)
       .then(async (raw) => {
         if (!raw) throw new Error("Position data missing for this part of the race");
@@ -130,6 +124,7 @@ export class ReplayData {
    */
   sample(car: number, t: number, out: CarSample): CarSample {
     out.ok = false;
+    out.lost = false;
     const i = this.indexAt(t);
     const c = this.chunks.get(i);
     const m = c?.cars.get(car);
@@ -159,7 +154,8 @@ export class ReplayData {
     out.brake = (flags & FLAG_BRAKE) !== 0;
     out.drs = (flags & FLAG_DRS) !== 0;
     out.measured = (flags & FLAG_MEASURED) !== 0;
-    out.ok = true;
+    out.lost = (flags & FLAG_LOST) !== 0;
+    out.ok = !out.lost;
     return out;
   }
 

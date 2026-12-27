@@ -77,7 +77,8 @@ export class Cameras {
     cam.position.copy(this.sPos);
     cam.up.copy(this.sUp);
     cam.lookAt(this.sAim);
-    cam.fov = this.sFov;
+    // tall screens see less to the sides, so widen the lens to keep the action in frame
+    cam.fov = cam.aspect < 1.3 ? deg(2 * Math.atan(Math.tan(rad(this.sFov / 2)) * (1.3 / cam.aspect) ** 0.65)) : this.sFov;
     if (this.blend > 0) {
       this.blend = Math.max(0, this.blend - dtReal / 0.9);
       const u = smoothstep(0, 1, this.blend);
@@ -94,6 +95,17 @@ export class Cameras {
     const seen = d * Math.tan((cam.fov * Math.PI) / 360) * Math.max(1, cam.aspect);
     this.focusRadius = this.onboard >= 0 ? 34 : Math.min(150, Math.max(14, seen * 1.6 + 8));
     if (this.onboard >= 0) this.focus.addScaledVector(pose.fwd, 24);
+  }
+
+  /** Begin free look from wherever the camera is now. */
+  startOrbit() {
+    const car = this.motion.cars.find((c) => c.number === this.shot?.car);
+    if (!car) return;
+    const d = this.camera.position.clone().sub(this.focus);
+    if (d.length() > 60 || this.onboard >= 0) { Object.assign(this.orbit, { yaw: 2.6, pitch: 0.3, dist: 9 }); return; }
+    this.orbit.dist = Math.max(4, d.length());
+    this.orbit.yaw = Math.atan2(-d.z, d.x) - car.heading;
+    this.orbit.pitch = Math.min(1.4, Math.max(0.03, Math.asin((d.y - 0.6) / this.orbit.dist) || 0.2));
   }
 
   private relPos = new THREE.Vector3();
@@ -163,15 +175,15 @@ export class Cameras {
         return;
       }
       case "battle": {
-        const o = other ?? pose;
-        const mid = pose.pos.clone().lerp(o.pos, 0.5);
-        const sgn = shot.t0 % 2 < 1 ? 1 : -1;
-        const u = (t - shot.t0) / 8;
-        const r = 7.5 + Math.min(40, other ? gap : 0) * 0.62;
-        const a = heading(0.9) + Math.PI + sgn * (0.95 - u * 0.5);
-        this.pos.set(mid.x + Math.cos(a) * r, mid.y + 2.5 + r * 0.16, mid.z - Math.sin(a) * r);
-        this.aim.copy(mid).setY(mid.y + 0.5);
-        this.fov = 40 + 5 * fast;
+        // behind and beside the chasing car, with the car ahead in the same frame
+        const sgn = shot.t0 % 2 < 1 ? 1 : -1, u = (t - shot.t0) / 8, near = Math.min(60, other ? gap : 0);
+        const r = 7.2 + near * 0.07;
+        const a = heading(0.8) + Math.PI + sgn * (0.62 - u * 0.4) * smoothstep(60, 12, near);
+        this.pos.set(pose.pos.x + Math.cos(a) * r, pose.pos.y + 2.1 + near * 0.045, pose.pos.z - Math.sin(a) * r);
+        this.aim.copy(pose.pos);
+        if (other) this.aim.lerp(other.pos, Math.min(0.6, 7 / Math.max(7, near) + 0.12));
+        this.aim.y += 0.6;
+        this.fov = 38 + 8 * fast;
         return;
       }
       case "cinematic": {

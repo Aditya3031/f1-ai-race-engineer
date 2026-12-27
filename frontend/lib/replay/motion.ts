@@ -38,6 +38,8 @@ export interface CarState extends CarSample {
   /** illustrative sideways shift included in px/py */
   shift: number;
   inPit: boolean;
+  /** 0 on the road .. 1 in the pit lane */
+  pitW: number;
   stopped: boolean;
   accel: number;
   latAccel: number;
@@ -62,7 +64,7 @@ export class Motion {
   constructor(private data: ReplayData, private c: CircuitModel, private grid: { poleSide: 1 | -1 }) {
     const mk = (number: number, d: ReplayDriver | null): CarState => ({
       ...emptySample(), number, d, shown: false, px: 0, py: 0, pz: 0, heading: 0, grade: 0, pitch: 0, roll: 0, steer: 0, heave: 0,
-      s: 0, progress: 0, i: 0, lat: 0, shift: 0, inPit: false, stopped: false, accel: 0, latAccel: 0, aheadM: Infinity,
+      s: 0, progress: 0, i: 0, lat: 0, shift: 0, inPit: false, pitW: 0, stopped: false, accel: 0, latAccel: 0, aheadM: Infinity,
     });
     this.cars = data.manifest.drivers.map((d) => mk(d.number, d));
     this.cars.push(mk(241, null));
@@ -93,20 +95,20 @@ export class Motion {
       if (c.pit) {
         const q = c.pit.project(car.x, car.y, this.q);
         const offRoad = Math.abs(p.lat) - half;
-        const lane = car.d ? !!pitAt(car.d, t) : false;
-        if (q.dist < 9 && (offRoad > -1.5 || p.dist > 40) && (lane || offRoad > 1.5 || p.dist > 40)) {
-          pitW = p.dist > 40 ? 1 : smoothstep(-1.5, 3, offRoad);
+        if (q.dist < 9) {
+          pitW = smoothstep(-0.8, 3.5, offRoad) * (1 - smoothstep(6, 9, q.dist));
           pitH = Math.atan2(c.pit.ty[q.i], c.pit.tx[q.i]);
           pz = c.pit.lerp(c.pit.z, q.s);
         }
       }
+      car.pitW = pitW;
       car.inPit = pitW > 0.5;
       const roadZ = p.dist < 60 ? c.centre.lerp(c.centre.z, p.s) : c.ground(car.x, car.y);
       car.pz = roadZ * (1 - pitW) + (pitW ? pz * pitW : 0) + 0.02;
 
       // heading: the way it moves; when almost still, the way the road runs
-      const track = pitW > 0.5 ? pitH : Math.atan2(c.centre.ty[p.i], c.centre.tx[p.i]);
-      const w = smoothstep(1.5, 7, v);
+      const road = Math.atan2(c.centre.ty[p.i], c.centre.tx[p.i]), track = pitW ? road + wrap(pitH - road) * pitW : road;
+      const w = smoothstep(1.5, 7, v) * (1 - 0.85 * pitW * (1 - smoothstep(16, 26, v)));
       const move = Math.atan2(car.vy, car.vx);
       const base = Math.abs(wrap(move - track)) > 2 && v < 7 ? track : move;
       car.heading = track + wrap(base - track) * w;
@@ -128,7 +130,7 @@ export class Motion {
 
       car.shift = 0;
       car.aheadM = Infinity;
-      if (!car.inPit && p.dist < 40) this.order.push(car);
+      if (pitW < 1 && p.dist < 40) this.order.push(car);
       const out = car.d ? t - retiredAt(car.d) : -1;
       if (out > 20 && (car.inPit || out > 260) && v < 2) car.shown = false;
       if (!car.d) car.shown = this.safetyCarOut(t) && (v > 3 || !car.inPit);
@@ -155,9 +157,9 @@ export class Motion {
         if (a === b || !b.shown) continue;
         const gap = ((((b.s - a.s) % L) + L * 1.5) % L) - L / 2; // + = b ahead
         if (gap > 0 && gap < a.aheadM) a.aheadM = gap;
-        if (!this.illustrate || a.stopped || b.stopped) continue;
+        if (!this.illustrate) continue;
         const d = Math.abs(gap);
-        if (d < 15) a.shift += (a.number < b.number ? 1 : -1) * 1.15 * (1 - smoothstep(5.8, 15, d));
+        if (d < 15) a.shift += (a.number < b.number ? 1 : -1) * 1.15 * (1 - smoothstep(5.8, 15, d)) * loose(a) * loose(b);
       }
       void t;
     }
@@ -185,10 +187,11 @@ export class Motion {
       const i = car.i;
       let lat = car.lat + car.shift;
       const maxL = this.c.left[i] - 1.15, maxR = this.c.right[i] - 1.15;
-      if (Math.abs(car.lat) < 14) lat = Math.min(maxL, Math.max(-maxR, lat));
+      // stay on the tarmac, but never pull back a car the feed itself puts beyond the edge
+      lat = Math.min(Math.max(maxL, car.lat), Math.max(Math.min(-maxR, car.lat), lat));
       if (car.d?.grid && t < 14) {
         const slot = (car.d.grid % 2 ? 1 : -1) * this.grid.poleSide * 3.2;
-        const g = t < 0 ? 1 - smoothstep(6, 22, v) : 1 - smoothstep(3, 13, t);
+        const g = t < 0 ? 1 - smoothstep(3, 42, v) : 1 - smoothstep(3, 13, t);
         lat += (slot - lat) * g;
       } else if (car.stopped && t > 20) {
         // A car that has parked would otherwise stand on the racing line.
@@ -223,5 +226,8 @@ export class Motion {
     return (this.side = vote >= 0 ? 1 : -1);
   }
 }
+
+/** Cars that are nearly stopped or turning into the pits take no part in side-by-side placement. */
+const loose = (c: CarState) => smoothstep(0.8, 6, Math.hypot(c.vx, c.vy)) * (1 - c.pitW);
 
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

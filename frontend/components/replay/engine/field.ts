@@ -47,7 +47,7 @@ function bodyMaterial(W: WorldUniforms) {
         if (vS.w > 0.5 && zone > 5.5 && zone < 7.5 && vP.y > 0.57) discard; // camera is inside this helmet
         vec3 pc = vec3(0.022);
         if (zone < 0.5) { // carbon: twill weave, only up close
-          vec2 g = vec2(vP.x + vP.y * 0.6, vP.z + vP.y * 0.8) * 160.0; float lod = clamp(length(fwidth(g)) * 0.7, 0.0, 1.0);
+          vec2 g = vec2(vP.x + vP.y * 0.6, vP.z + vP.y * 0.8) * 420.0; float lod = clamp(length(fwidth(g)) * 0.7, 0.0, 1.0);
           float tw = step(0.5, fract((floor(g.x) + floor(g.y)) * 0.25)); pc = vec3(mix(mix(0.016, 0.034, tw), 0.024, lod)); cc = 0.55; }
         else if (zone < 1.5) { pc = vA; cc = 1.0; }
         else if (zone < 2.5) { pc = vB; cc = 1.0; }

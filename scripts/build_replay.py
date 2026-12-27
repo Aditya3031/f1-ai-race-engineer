@@ -31,7 +31,7 @@ def export(feeds: RaceFeeds, year: int, rnd: int, event_name: str, jobs: int = 4
     folder.mkdir(parents=True, exist_ok=True)
     stats: list = []
     with ThreadPoolExecutor(jobs) as pool:
-        blobs = list(pool.map(lambda i: build.chunk(feeds, i, cross, stats), range(man["chunks"])))
+        blobs = build.stitch(list(pool.map(lambda i: build.chunk(feeds, i, cross, stats), range(man["chunks"]))))
     for i, blob in enumerate(blobs):
         (folder / f"{i}.bin").write_bytes(blob)
     free, fixed = (np.abs(np.array([s[k] for s in stats])) for k in (2, 3))

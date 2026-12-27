@@ -148,7 +148,7 @@ export class Director {
     const order = this.running(t);
     const leader = order[0] ?? m.drivers[0].number;
     if (t < 1.5) return { car: order[0] ?? leader, other: null, why: "Starting grid", hold: 1.8 - t > 8 ? 7 : Math.max(2, 1.8 - t), urgent: true, kind: "grid" };
-    if (t < 9) return { car: order[Math.min(2, order.length - 1)] ?? leader, other: null, why: "Race start", hold: 9.5 - t, urgent: true, kind: "heli" };
+    if (t < 17) return { car: order[Math.min(2, order.length - 1)] ?? leader, other: null, why: "Race start", hold: 17.5 - t, urgent: true, kind: "heli" };
     const status = statusAt(m, t);
     const winner = m.drivers.find((d) => d.result === 1);
     if (winner) {
@@ -234,7 +234,8 @@ export class Director {
     const w = this.tower(st.car, t, st.urgent ? ["high", "entry", "exit"] : ["high", "low", "entry", "exit"], rate);
     const roll = hash(Math.floor(t * 3) + st.car * 13);
     const recent = (k: ShotKind) => this.last.includes(k);
-    if (st.other !== null) {
+    const oc = st.other === null ? null : this.motion.byNumber.get(st.other);
+    if (oc && car && Math.hypot(oc.x - car.x, oc.y - car.y) < 70) {
       if (w && w.stay > 3.5 && this.last[0] !== "tower" && roll < 0.62) return mk(KIND[this.towers[w.i].kind], w.i, Math.max(3.5, Math.min(hold, w.stay)));
       const picks: ShotKind[] = (["battle", "tcam", "heli", "chase", "rear"] as ShotKind[]).filter((k) => !recent(k));
       return mk(picks[Math.floor(roll * picks.length)] ?? "battle", -1, st.urgent ? hold : Math.min(hold, 7));

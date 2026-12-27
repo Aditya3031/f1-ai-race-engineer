@@ -189,6 +189,7 @@ export class Figures {
     this.c.push(...(color ? [color.r, color.g, color.b] : [-1, 0, 0]));
   }
   get count() { return this.k.length / 2; }
+  each(f: (x: number, y: number, z: number) => void) { for (let i = 0; i < this.p.length; i += 4) f(this.p[i], -this.p[i + 2], this.p[i + 1]); }
   build(key: number, W: WorldUniforms, msaa: boolean): THREE.Group {
     const out = new THREE.Group();
     out.name = "figures";

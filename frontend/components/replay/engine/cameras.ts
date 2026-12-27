@@ -9,6 +9,32 @@ import type { CarPose, Field } from "./field";
 /** Smooth pseudo-random wobble in -1..1, a pure function of time. */
 const wob = (t: number, k: number) => (Math.sin(t * 1.31 + k * 7.1) + Math.sin(t * 2.17 + k * 3.3) * 0.6 + Math.sin(t * 3.73 + k * 5.7) * 0.35) / 1.95;
 
+/**
+ * A camera operator's hand on one axis. It matches the speed of what it follows,
+ * so a steady pan has no lag, but it needs a moment to answer a change.
+ */
+class Hand {
+  private v = 0;
+  private rate = 0;
+  private seen = 0;
+  constructor(private turn = 0) {}
+  private diff(a: number, b: number) { return this.turn ? Math.atan2(Math.sin(a - b), Math.cos(a - b)) : a - b; }
+  snap(x: number) { this.v = this.seen = x; this.rate = 0; this.fresh = 2; }
+  private fresh = 0;
+  step(x: number, stiff: number, dt: number) {
+    if (dt <= 0) return this.v;
+    const want = clamp(this.diff(x, this.seen) / dt, -60, 60);
+    this.seen = x;
+    if (this.fresh > 0) { this.fresh--; this.rate = want; this.v = x; return x; } // a cut starts already panning
+    const n = Math.ceil(dt / 0.012), h = Math.min(dt, 0.25) / n, w = stiff + Math.abs(want) * 5;
+    for (let i = 0; i < n; i++) {
+      this.rate += (w * w * this.diff(x, this.v) + 2 * w * (want - this.rate)) * h;
+      this.v += this.rate * h;
+    }
+    return this.v;
+  }
+}
+
 export class Cameras {
   readonly camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.5, 14000);
   /** what the shot is about, for focus and the sharp shadow map */
@@ -28,11 +54,21 @@ export class Cameras {
   private sAim = new THREE.Vector3();
   private sFov = 40;
   private sUp = new THREE.Vector3(0, 1, 0);
+  private pan = new Hand(1);
+  private tilt = new Hand();
+  private zoom = new Hand();
+  /** real seconds since the cut */
+  private age = 0;
+  /** a close-up of one part of the car, so the car as a whole need not fit */
+  private detail = false;
+  private lift = 0.7;
+  private arm = 7;
+  private lean = 0;
   private lagHeading = 0;
   private blend = 0;
   private from = { pos: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 40 };
 
-  constructor(private c: CircuitModel, private motion: Motion, private field: Field, private director: Director) {}
+  constructor(private c: CircuitModel, private motion: Motion, private field: Field, private director: Director, private cover: (x: number, y: number) => number) {}
 
   update(t: number, dtReal: number, dtRace: number, rate: number) {
     const prev = this.shot;
@@ -52,7 +88,9 @@ export class Cameras {
     this.onboard = -1;
     this.dof = 0;
     this.up.set(0, 1, 0);
-    this.frame(shot, car, pose, t, dtRace, cut);
+    this.detail = false;
+    this.age = cut ? 0 : this.age + dtReal;
+    this.frame(shot, car, pose, t, dtRace, dtReal, cut);
 
     // Smoothing works in the car's frame for moving cameras, so speed never makes it lag behind.
     const fixed = shot.tower >= 0 || shot.kind === "grid";
@@ -60,6 +98,7 @@ export class Cameras {
     if (fixed || this.onboard >= 0) {
       this.sPos.copy(this.pos);
       this.sAim.copy(this.aim);
+      if (shot.tower >= 0) this.operate(t, dtReal, cut);
     } else {
       const off = this.pos.clone().sub(pose.pos), aim = this.aim.clone().sub(pose.pos);
       if (cut) { this.relPos.copy(off); this.relAim.copy(aim); }
@@ -70,8 +109,9 @@ export class Cameras {
       const g = this.c.ground(this.sPos.x, -this.sPos.z) + 0.45;
       if (this.sPos.y < g) this.sPos.y = g;
     }
-    this.sFov = cut ? this.fov : this.sFov + (this.fov - this.sFov) * k;
+    this.sFov = cut || shot.tower >= 0 ? this.fov : this.sFov + (this.fov - this.sFov) * k;
     this.sUp.copy(this.up);
+    if (this.onboard < 0 && !this.detail) this.keepInFrame(pose.pos);
 
     const cam = this.camera;
     cam.position.copy(this.sPos);
@@ -86,7 +126,7 @@ export class Cameras {
       cam.quaternion.slerp(this.from.q, u);
       cam.fov += (this.from.fov - cam.fov) * u;
     }
-    const near = this.onboard >= 0 ? 0.12 : shot.kind === "heli" ? 3 : shot.tower >= 0 ? 0.6 : 0.35;
+    const near = this.onboard >= 0 ? 0.12 : shot.kind === "heli" ? 8 : shot.tower >= 0 ? (shot.kind === "trackside" ? 0.5 : 1.8) : 0.35;
     cam.near = near;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
@@ -108,6 +148,31 @@ export class Cameras {
     this.orbit.pitch = Math.min(1.4, Math.max(0.03, Math.asin((d.y - 0.6) / this.orbit.dist) || 0.2));
   }
 
+  /** Whatever else the shot is composed around, the car it is about stays inside the picture. */
+  private keepInFrame(car: THREE.Vector3) {
+    const f = V1.copy(this.sAim).sub(this.sPos).normalize(), c = V2.copy(car).sub(this.sPos);
+    c.y += 0.5;
+    const z = c.dot(f);
+    if (z < 0.5) { this.sAim.copy(this.sPos).add(c); return; }
+    const right = V3.crossVectors(f, this.up).normalize(), up = V4.crossVectors(right, f);
+    const tall = Math.tan(rad(this.sFov / 2)), wide = tall * Math.max(1, this.camera.aspect);
+    const x = c.dot(right) / z, y = c.dot(up) / z;
+    const ex = x - clamp(x, -wide * 0.7, wide * 0.7), ey = y - clamp(y, -tall * 0.66, tall * 0.66);
+    if (ex || ey) this.sAim.copy(this.sPos).add(f).addScaledVector(right, ex).addScaledVector(up, ey);
+  }
+
+  /** Fixed cameras: pan, tilt and zoom by hand, with the small tremor of a long lens. */
+  private operate(t: number, dt: number, cut: boolean) {
+    const d = V1.copy(this.aim).sub(this.sPos), len = d.length();
+    const yaw = Math.atan2(d.z, d.x), pitch = Math.asin(clamp(d.y / len, -1, 1));
+    if (cut) { this.pan.snap(yaw); this.tilt.snap(pitch); this.zoom.snap(Math.log(this.fov)); }
+    this.fov = Math.exp(this.zoom.step(Math.log(this.fov), 2.6, dt));
+    const tremor = rad(this.fov) * 0.012, near = smoothstep(26, 6, len) * 0.006;
+    const a = this.pan.step(yaw, 6.5, dt) + wob(t, 1) * tremor + wob(t * 9.3, 4) * near;
+    const b = this.tilt.step(pitch, 6.5, dt) + wob(t, 2) * tremor * 0.6 + wob(t * 11.1, 9) * near;
+    this.sAim.set(Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)).multiplyScalar(len).add(this.sPos);
+  }
+
   private relPos = new THREE.Vector3();
   private relAim = new THREE.Vector3();
 
@@ -119,7 +184,7 @@ export class Cameras {
     this.camera.updateMatrixWorld();
   }
 
-  private frame(shot: Shot, car: CarState, pose: CarPose, t: number, dtRace: number, cut: boolean) {
+  private frame(shot: Shot, car: CarState, pose: CarPose, t: number, dtRace: number, dtReal: number, cut: boolean) {
     const v = Math.hypot(car.vx, car.vy);
     const fast = smoothstep(15, 85, v);
     const flat = new THREE.Vector3(Math.cos(car.heading), 0, -Math.sin(car.heading));
@@ -136,21 +201,21 @@ export class Cameras {
     if (shot.tower >= 0) {
       const w = this.director.towers[shot.tower];
       this.pos.set(w.x, w.z, -w.y);
-      const both = other && gap < 45 ? gap : 0;
-      const lead = Math.min(4, v * 0.045);
-      this.aim.copy(pose.pos).addScaledVector(flat, lead + (both ? 0 : 0));
-      if (both) this.aim.lerp(other!.pos, 0.5);
-      this.aim.y += 0.55;
+      // corner cameras stand on a crane that drifts a little through the shot
+      if (shot.kind === "entry" || shot.kind === "exit") this.pos.y += 1.1 * smoothstep(0, 7, this.age);
+      const pair = other ? smoothstep(50, 28, gap) * smoothstep(15, 34, this.pos.distanceTo(pose.pos)) : 0, both = pair * Math.min(gap, 50);
+      // framing: each shot picks wide, normal or tight, opens a touch loose and settles; two cars always fit
+      const style = fract(shot.t0 * 0.618 + shot.tower * 0.37), low = shot.kind === "trackside";
+      const size = low ? 4.6 + style * 1.6 : style < 0.28 ? 10.5 : style < 0.72 ? 6.6 : 5.1;
+      const h = Math.max(size, (both + 9 * pair) * 0.54) * (1 + 0.55 * Math.exp(-this.age * 1.1));
+      // room ahead of a car crossing the picture
+      const sight = V1.copy(pose.pos).sub(this.pos).normalize(), cross = Math.abs(sight.x * flat.z - sight.z * flat.x);
+      this.aim.copy(pose.pos).addScaledVector(flat, Math.min(1, v / 35) * (0.8 + cross * h * 0.2));
+      if (pair) this.aim.lerp(V1.copy(pose.pos).add(other!.pos).multiplyScalar(0.5), pair);
+      this.aim.y += 0.45 + h * 0.03;
       const d = this.pos.distanceTo(this.aim);
-      // framing: tight on one car, wide enough for two; operators never go fully telephoto
-      const tall = shot.kind === "trackside" ? 5.2 : 6.2;
-      const h = Math.max(tall, (both + 9) * 0.52);
-      this.fov = clamp(deg(2 * Math.atan(h / 2 / d)), 2.6, shot.kind === "trackside" ? 62 : 48);
-      const err = this.fov * 0.011;
-      this.aim.x += wob(t, 1) * d * Math.tan(rad(err));
-      this.aim.y += wob(t, 2) * d * Math.tan(rad(err)) * 0.6;
-      if (d < 25 && v > 30) this.aim.y += wob(t * 9, 4) * 0.05 * smoothstep(25, 6, d);
-      this.dof = shot.kind === "trackside" ? 0.6 : 0;
+      this.fov = clamp(deg(2 * Math.atan(h / 2 / d)), 2.4, low ? 58 : 46);
+      this.dof = low ? 0.7 : 0.4;
       return;
     }
     switch (shot.kind) {
@@ -164,31 +229,60 @@ export class Cameras {
       }
       case "heli": {
         const turn = shot.t0 * 0.7 + (t - shot.t0) * 0.045;
+        // a real helicopter stays high and uses a long lens; at the start it drops lower to hold the whole pack
         const opening = shot.t0 < 9;
-        const h = opening ? 30 : 34, back = opening ? 46 : car.inPit ? 16 : 38; // steeper in the pits, to see past the garages
-        const a = heading(3.2) + Math.PI + Math.sin(turn) * 0.75;
-        this.pos.set(pose.pos.x + Math.cos(a) * back, pose.pos.y + h, pose.pos.z - Math.sin(a) * back);
+        const a = heading(3.2) + Math.PI + Math.sin(turn) * 0.9, ca = Math.cos(a), sa = Math.sin(a);
+        // as low as the treetops along the line of sight allow, now and a second ahead; steep in the pits, to see past the garages
+        let rise = opening ? 0.58 : car.inPit ? 1.24 : 0.56;
+        for (const ahead of [0, v]) for (const s of [10, 20, 32, 46, 62]) {
+          const top = this.cover(car.px + flat.x * ahead + ca * s, car.py - flat.z * ahead + sa * s);
+          if (top) rise = Math.max(rise, Math.min(1.12, Math.atan2(top + 1.5 - pose.pos.y, s) + 0.04));
+        }
+        this.lift += (rise - this.lift) * (cut ? 1 : 1 - Math.exp(-dtReal * 0.9));
+        const reach = opening ? 70 : 98, h = Math.sin(this.lift) * reach, back = Math.cos(this.lift) * reach;
+        this.pos.set(pose.pos.x + ca * back, pose.pos.y + h, pose.pos.z - sa * back);
         this.aim.copy(pose.pos).addScaledVector(flat, opening ? 8 : 5);
-        if (other && gap < 60) this.aim.lerp(other.pos, 0.45);
-        this.aim.x += wob(t, 5) * 0.5;
-        this.fov = opening ? 44 : clamp(24 + (other ? gap * 0.3 : 0), 24, 40);
+        if (other) this.aim.lerp(other.pos, 0.5 * smoothstep(75, 55, gap));
+        this.aim.x += wob(t, 5) * 0.6;
+        this.aim.z += wob(t, 3) * 0.6;
+        this.fov = opening ? 36 : clamp(11.5 + 4 * Math.exp(-this.age * 0.7) + (other ? Math.min(gap, 62) * 0.21 * smoothstep(75, 55, gap) : 0), 11.5, 25);
         return;
       }
       case "battle": {
-        // behind and beside the chasing car, with the car ahead in the same frame
+        // behind and beside whichever car is second, with the other in the same frame; it moves across as one passes
         const sgn = shot.t0 % 2 < 1 ? 1 : -1, u = (t - shot.t0) / 8, near = Math.min(60, other ? gap : 0);
-        const r = 7.2 + near * 0.07;
-        const a = heading(0.8) + Math.PI + sgn * (0.62 - u * 0.4) * smoothstep(60, 12, near);
-        this.pos.set(pose.pos.x + Math.cos(a) * r, pose.pos.y + 2.1 + near * 0.045, pose.pos.z - Math.sin(a) * r);
-        this.aim.copy(pose.pos);
-        if (other) this.aim.lerp(other.pos, Math.min(0.6, 7 / Math.max(7, near) + 0.12));
+        const by = other ? smoothstep(4, -5, V1.copy(other.pos).sub(pose.pos).dot(flat)) : 0, hold = other ? smoothstep(75, 55, gap) : 0;
+        const rear = V2.copy(pose.pos).lerp(other?.pos ?? pose.pos, by * hold), lead = V3.copy(other?.pos ?? pose.pos).lerp(pose.pos, by);
+        const r = 7.6 + near * 0.07;
+        const a = heading(0.8) + Math.PI + sgn * (0.6 - u * 0.35) * smoothstep(60, 12, near);
+        this.pos.set(rear.x + Math.cos(a) * r, rear.y + 2.1 + near * 0.045, rear.z - Math.sin(a) * r);
+        this.aim.copy(rear).lerp(lead, hold * Math.min(0.5, 6 / Math.max(6, near) + 0.12));
         this.aim.y += 0.6;
-        this.fov = 38 + 8 * fast;
+        this.fov = 42 + 8 * fast;
         return;
       }
       case "cinematic": {
         const u = (t - shot.t0) / 7, sgn = shot.t0 % 2 < 1 ? 1 : -1;
-        const pick = Math.floor(shot.t0 / 7) % 3;
+        const pick = Math.floor(shot.t0 / 7) % 5;
+        if (pick === 3) {
+          // close on a front wheel: steering, suspension and brakes at work
+          const w = heading(0.25), px = Math.cos(w), pz = -Math.sin(w);
+          this.pos.set(pose.pos.x + px * (3.6 - u * 1.1) - pz * sgn * 3.1, pose.pos.y + 0.62 + wob(t * 6, 3) * 0.012 * fast, pose.pos.z + pz * (3.6 - u * 1.1) + px * sgn * 3.1);
+          this.aim.set(pose.pos.x + px * 1.5 - pz * sgn * 0.7, pose.pos.y + 0.42, pose.pos.z + pz * 1.5 + px * sgn * 0.7);
+          this.fov = 36;
+          this.dof = 0.8;
+          this.detail = true;
+          return;
+        }
+        if (pick === 4) {
+          // straight down from a drone
+          const w = heading(1.1);
+          this.pos.set(pose.pos.x - Math.cos(w) * 3, pose.pos.y + 21 - 4 * u, pose.pos.z + Math.sin(w) * 3);
+          this.aim.copy(pose.pos).addScaledVector(flat, 1.2);
+          this.up.set(Math.cos(w), 0, -Math.sin(w));
+          this.fov = 32;
+          return;
+        }
         const a = heading(0.6) + (pick === 0 ? 0.35 + u * 0.6 : pick === 1 ? Math.PI - 0.55 + u * 0.35 : 1.35 + u * 0.3) * sgn;
         const r = pick === 0 ? 7.4 : pick === 1 ? 5.6 : 6.4;
         this.pos.set(pose.pos.x + Math.cos(a) * r, pose.pos.y + (pick === 1 ? 0.62 : 0.85), pose.pos.z - Math.sin(a) * r);
@@ -223,18 +317,22 @@ export class Cameras {
         return;
       }
       default: {
-        // chase: sits low behind, swings a touch wide in corners, opens up with speed
-        const a = heading(0.22) + Math.PI;
-        const dist = 6.6 + 1.5 * fast;
-        this.pos.set(pose.pos.x + Math.cos(a) * dist, pose.pos.y + 1.75 + 0.3 * fast, pose.pos.z - Math.sin(a) * dist);
-        this.aim.copy(pose.pos).addScaledVector(flat, 5).setY(pose.pos.y + 0.75 + Math.tan(car.grade) * 5);
-        this.aim.y += wob(t * 7, 8) * 0.012 * fast;
-        this.fov = 44 + 11 * fast;
+        // chase: closes up under braking, drops back under power, swings wide and leans into corners
+        const a = heading(0.24) + Math.PI, u = cut ? 1 : 1 - Math.exp(-dtReal * 3.2);
+        this.arm += (6.2 + 1.3 * fast + clamp(car.accel, -45, 12) * 0.024 - this.arm) * u;
+        this.lean += (clamp(car.latAccel, -45, 45) * 0.0011 - this.lean) * u;
+        this.pos.set(pose.pos.x + Math.cos(a) * this.arm, pose.pos.y + 1.55 + 0.25 * fast + wob(t * 8, 11) * 0.016 * fast, pose.pos.z - Math.sin(a) * this.arm);
+        this.aim.copy(pose.pos).addScaledVector(flat, 5).setY(pose.pos.y + 0.72 + Math.tan(car.grade) * 5);
+        this.aim.y += wob(t * 7, 8) * 0.014 * fast;
+        this.up.addScaledVector(side, -this.lean);
+        this.fov = 45 + 12 * fast;
       }
     }
   }
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const fract = (v: number) => v - Math.floor(v);
+const V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3(), V4 = new THREE.Vector3();
 const deg = (r: number) => (r * 180) / Math.PI;
 const rad = (d: number) => (d * Math.PI) / 180;

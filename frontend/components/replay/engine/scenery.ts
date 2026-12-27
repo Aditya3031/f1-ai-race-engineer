@@ -243,11 +243,12 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   buildPits(c, m, fronts, yard, signs, figures, night, pitHeight(c.file.key));
   const lights = buildGantry(c, yard, signs, `${event} ${m.year}`, place[0]) as THREE.InstancedMesh;
   const fans = { low: 900, medium: 2500, high: 6000, ultra: 9000 }[q.name];
-  const side = buildFurniture(c, info, W, yard, signs, figures, boards, stands, fans, night);
+  const side = buildFurniture(c, info, W, yard, signs, figures, boards, stands, fans, night, blockers);
   const works = yard.build(worksMaterial(W, dark), "works");
   const crowd = rows.build(c.file.key, W), lettering = signs.build(W, night), extras = figures.build(c.file.key, W, q.msaa > 0);
   const trees = new Trees(c, W, q, blockers, sheets);
   group.add(buildings, works, side.group, extras, lights, trees.group);
+  figures.each((x, y, z) => trees.block(x, y, z + 1.9)); // trackside cameras look past people, not through them
   if (crowd) group.add(crowd);
   if (lettering) group.add(lettering);
   if (night) group.add(buildLamps(c, W, lamps));

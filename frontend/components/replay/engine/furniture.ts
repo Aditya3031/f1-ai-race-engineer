@@ -245,7 +245,7 @@ type P4 = [number, number, number, number];
 
 export interface Furniture { group: THREE.Group; panels: Panels }
 
-export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniforms, yard: Yard, signs: Signs, figs: Figures, boards: string[], stands: Scenery["stands"], fans: number, night: boolean): Furniture {
+export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniforms, yard: Yard, signs: Signs, figs: Figures, boards: string[], stands: Scenery["stands"], fans: number, night: boolean, blockers: Scenery["blockers"]): Furniture {
   const group = new THREE.Group(), p = c.centre, rand = rng(c.file.key * 13 + 9);
   const runs = walk(c);
   mark(c, runs, stands);
@@ -312,6 +312,7 @@ export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniform
     w.slab(at.toArray(), side3.toArray(), [0, 0.66, 0], [dir.x * 0.06, 0, dir.z * 0.06]);
     w.bar([x, z - 2.6, y], [x, z - 0.6, y], 0.1);
     spots.push({ p: at.addScaledVector(dir, 0.075), dir });
+    blockers.push({ x: near.x - near.nx * 1.2, y: near.y - near.ny * 1.2, r: 2.6, top: near.z + 3 });
   }
   const panels = new Panels(spots);
   group.add(panels.mesh);

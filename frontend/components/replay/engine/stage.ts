@@ -121,7 +121,7 @@ export class Stage {
     this.scene.add(world, field.group);
     this.scene.add(effects.group);
     this.sky = new Sky(renderer, this.scene, circuit, W, q, data.manifest.start_epoch, scenery.casters);
-    this.cameras = new Cameras(circuit, motion, field, director);
+    this.cameras = new Cameras(circuit, motion, field, director, scenery.trees.cover);
   }
 
   resize(w: number, h: number) {
@@ -212,15 +212,21 @@ export class Stage {
     return Math.min(1, Math.max(0, 1 - d / 220));
   }
 
-  private near = Array.from({ length: 6 }, () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), d: 0 }));
+  private near = Array.from({ length: 6 }, () => ({ pos: new THREE.Vector3(), step: new THREE.Vector3(), fwd: new THREE.Vector3() }));
+  /** where each car was in the last picture */
+  private was: (THREE.Vector3 | null)[] = [];
   private nearCars() {
-    const cam = this.cameras.camera.position, rate = this.clock.speed;
+    const cam = this.cameras.camera.position;
     const list = this.motion.cars.map((c, i) => ({ c, i, d: c.shown ? this.field.poses[i].pos.distanceToSquared(cam) : Infinity })).filter((x) => x.d < 200 * 200).sort((a, b) => a.d - b.d).slice(0, 6);
-    return list.map(({ c, i }, k) => {
-      this.near[k].pos.copy(this.field.poses[i].pos);
-      this.near[k].vel.set(c.vx * rate, 0, -c.vy * rate);
-      return this.near[k];
+    const out = list.map(({ i }, k) => {
+      const n = this.near[k], p = this.field.poses[i], w = this.was[i];
+      n.pos.copy(p.pos);
+      n.fwd.copy(p.fwd);
+      if (w) n.step.subVectors(p.pos, w); else n.step.set(0, 0, 0);
+      return n;
     });
+    this.motion.cars.forEach((c, i) => { this.was[i] = c.shown ? (this.was[i] ?? new THREE.Vector3()).copy(this.field.poses[i].pos) : null; });
+    return out;
   }
 
   /** Trade resolution for smoothness when the GPU cannot keep up, and give it back when it can. */

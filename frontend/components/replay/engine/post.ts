@@ -7,18 +7,19 @@ const CARS = 6;
 
 /**
  * Motion blur from camera movement, worked out from depth. Pixels that belong to
- * a car are moved back by that car's own velocity first, so the car being
- * followed stays sharp while the background streaks.
+ * a car are first moved back by what that car itself travelled since the last
+ * picture, so the car being followed stays sharp while the background streaks.
  */
 class MotionBlur extends Effect {
   constructor() {
     super("MotionBlur", /* glsl */ `
-      uniform mat4 uInv, uPrev; uniform float uShutter; uniform vec3 uCar[${CARS}]; uniform vec3 uVel[${CARS}];
+      uniform mat4 uInv, uPrev; uniform float uShutter; uniform vec3 uCar[${CARS}]; uniform vec3 uVel[${CARS}]; uniform vec3 uFwd[${CARS}];
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor){
         vec4 w = uInv * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0); w /= w.w;
         for (int i = 0; i < ${CARS}; i++) {
           vec3 d = w.xyz - uCar[i];
-          if (d.y > 0.05 && d.y < 1.4 && dot(d.xz, d.xz) < 9.0) { w.xyz -= uVel[i]; break; }
+          float along = dot(d, uFwd[i]), high = d.y - along * uFwd[i].y;
+          if (high > 0.04 && high < 1.35 && abs(along) < 3.3 && abs(dot(d.xz, vec2(-uFwd[i].z, uFwd[i].x))) < 1.25) { w.xyz -= uVel[i]; break; }
         }
         vec4 p = uPrev * vec4(w.xyz, 1.0);
         vec2 v = (uv - (p.xy / p.w * 0.5 + 0.5)) * uShutter;
@@ -38,6 +39,7 @@ class MotionBlur extends Effect {
         ["uShutter", new THREE.Uniform(0)],
         ["uCar", new THREE.Uniform(Array.from({ length: CARS }, () => new THREE.Vector3(0, -999, 0)))],
         ["uVel", new THREE.Uniform(Array.from({ length: CARS }, () => new THREE.Vector3()))],
+        ["uFwd", new THREE.Uniform(Array.from({ length: CARS }, () => new THREE.Vector3(1, 0, 0)))],
       ]),
     });
   }
@@ -164,12 +166,16 @@ export class Post {
     fx.push(this.film, this.vignette);
     this.composer.addPass(new EffectPass(cam, ...fx));
     if (q.smaa) this.composer.addPass(new EffectPass(cam, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
+    this.depthUsers = [...this.composer.passes.map((p) => (p as unknown as { fullscreenMaterial?: THREE.Material }).fullscreenMaterial), this.dof?.cocMaterial].filter((m): m is THREE.ShaderMaterial => !!(m as THREE.ShaderMaterial | undefined)?.uniforms?.cameraNear);
   }
 
+  private depthUsers: THREE.ShaderMaterial[] = [];
   resize(w: number, h: number) { this.composer.setSize(w, h, false); }
 
-  render(dt: number, o: { cut: boolean; exposure: number; focus: THREE.Vector3; dof: number; cars: { pos: THREE.Vector3; vel: THREE.Vector3 }[]; moving: boolean; wet: number; night: boolean }) {
+  render(dt: number, o: { cut: boolean; exposure: number; focus: THREE.Vector3; dof: number; cars: { pos: THREE.Vector3; step: THREE.Vector3; fwd: THREE.Vector3 }[]; moving: boolean; wet: number; night: boolean }) {
     this.film.uniforms.get("uExposure")!.value = o.exposure;
+    // shots differ in how close the lens may see; the library only reads that once
+    for (const m of this.depthUsers) m.uniforms.cameraNear.value = this.cam.near;
     if (this.mirror && this.mirrorPass) {
       this.mirrorPass.enabled = o.wet > 0.02 || o.night;
       if (this.mirrorPass.enabled) this.mirror.aim(this.cam, o.wet > 0.02 ? 0.075 - 0.035 * o.wet : 0.12);
@@ -189,9 +195,9 @@ export class Post {
       (u.get("uInv")!.value as THREE.Matrix4).copy(this.vp).invert();
       (u.get("uPrev")!.value as THREE.Matrix4).copy(o.cut ? this.vp : this.prev);
       u.get("uShutter")!.value = o.moving && !o.cut ? Math.min(1, (this.q.motionBlur * 0.02) / Math.max(dt, 0.001)) : 0;
-      const cars = u.get("uCar")!.value as THREE.Vector3[], vel = u.get("uVel")!.value as THREE.Vector3[];
+      const cars = u.get("uCar")!.value as THREE.Vector3[], step = u.get("uVel")!.value as THREE.Vector3[], fwd = u.get("uFwd")!.value as THREE.Vector3[];
       for (let i = 0; i < CARS; i++) {
-        if (o.cars[i]) { cars[i].copy(o.cars[i].pos); vel[i].copy(o.cars[i].vel).multiplyScalar(dt); } else cars[i].set(0, -999, 0);
+        if (o.cars[i]) { cars[i].copy(o.cars[i].pos); step[i].copy(o.cars[i].step); fwd[i].copy(o.cars[i].fwd); } else cars[i].set(0, -999, 0);
       }
       this.prev.copy(this.vp);
     }

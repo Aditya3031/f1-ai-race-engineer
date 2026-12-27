@@ -171,6 +171,9 @@ export class Trees {
   readonly count: number;
   /** tree-top height by terrain cell, for camera sightlines */
   readonly canopy: Float32Array;
+  /** height of whatever blocks the view at a point, 0 for nothing */
+  readonly cover: (x: number, y: number) => number;
+  readonly block: (x: number, y: number, top: number) => void;
   private palms: { x: number; z: number; near: THREE.InstancedMesh; far: THREE.InstancedMesh }[] = [];
 
   constructor(c: CircuitModel, W: WorldUniforms, q: Quality, blockers: Scenery["blockers"], sheets: TreeSheets) {
@@ -183,6 +186,14 @@ export class Trees {
       const i = Math.round((t.x - c.grid.x0) / c.grid.step), j = Math.round((t.y - c.grid.y0) / c.grid.step);
       if (i >= 0 && j >= 0 && i < c.grid.n && j < c.grid.m) this.canopy[j * c.grid.n + i] = Math.max(this.canopy[j * c.grid.n + i], t.z + t.h);
     }
+    this.cover = (x, y) => {
+      const i = Math.round((x - c.grid.x0) / c.grid.step), j = Math.round((y - c.grid.y0) / c.grid.step);
+      return i >= 0 && j >= 0 && i < c.grid.n && j < c.grid.m ? this.canopy[j * c.grid.n + i] : 0;
+    };
+    this.block = (x, y, top) => {
+      const i = Math.round((x - c.grid.x0) / c.grid.step), j = Math.round((y - c.grid.y0) / c.grid.step), k = j * c.grid.n + i;
+      if (i >= 0 && j >= 0 && i < c.grid.n && j < c.grid.m) this.canopy[k] = Math.max(this.canopy[k], top);
+    };
     const CELL = 220;
     const buckets = new Map<string, Placed[]>();
     for (const t of placed) {

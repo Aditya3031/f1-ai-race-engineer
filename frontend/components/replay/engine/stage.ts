@@ -246,10 +246,13 @@ export class Stage {
   }
 
   /** Trade resolution for smoothness when the GPU cannot keep up, and give it back when it can. */
+  private spent = 0;
   private governor(dt: number) {
     if (dt > 0.4) return;
     this.times.push(dt);
-    if (this.times.length < 45) return;
+    this.spent += dt;
+    if (this.times.length < 45 && this.spent < 0.9) return;
+    this.spent = 0;
     const s = [...this.times].sort((a, b) => a - b);
     const mid = s[s.length >> 1];
     this.stats.fps = 1 / mid;
@@ -259,9 +262,17 @@ export class Stage {
     this.times.length = 0;
     if (!this.autoDpr) return;
     const max = Math.min(this.q.maxDpr, window.devicePixelRatio || 1);
-    this.slow = mid > 1 / 52 ? this.slow + 1 : 0;
-    this.quick = mid < 1 / 58 ? this.quick + 1 : 0;
-    if (this.slow >= 2 && this.dpr > 0.6) { this.dpr = Math.max(0.6, this.dpr * 0.86); this.slow = 0; this.quick = -20; this.applySize(); }
+    // built-in graphics chips: a sharper picture at 40 a second beats a blurred one at 60
+    const low = this.q.name === "low", want = low ? 1 / 42 : 1 / 57, least = low ? 0.55 : 0.6;
+    this.slow = mid > want * 1.1 ? this.slow + 1 : 0;
+    this.quick = mid < want * (low ? 0.8 : 0.98) ? this.quick + 1 : 0;
+    if (this.slow >= (mid > want * 1.5 ? 1 : 2) && this.dpr > least) {
+      // most of the cost is per pixel, so go straight to about the size that fits
+      this.dpr = Math.max(least, this.dpr * Math.min(0.92, Math.max(0.6, Math.sqrt(want / mid))));
+      this.slow = 0;
+      this.quick = -20;
+      this.applySize();
+    }
     else if (this.quick >= 8 && this.dpr < max) { this.dpr = Math.min(max, this.dpr * 1.1); this.quick = 0; this.applySize(); }
   }
 

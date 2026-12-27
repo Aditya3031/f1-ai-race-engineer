@@ -75,6 +75,7 @@ export class Field {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
       m.castShadow = m.receiveShadow = true;
+      m.renderOrder = -5; // nearest first
       m.count = 0;
       this.group.add(m);
       return m;

@@ -224,6 +224,7 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, lo
   const mesh = new THREE.Mesh(b.build(), mat);
   mesh.receiveShadow = true;
   mesh.name = "road";
+  mesh.renderOrder = -3; // before the ground it lies on
   return mesh;
 }
 
@@ -322,6 +323,7 @@ export function buildVerge(c: CircuitModel, info: TrackInfo, ground: THREE.Mater
   const km = new THREE.Mesh(kg, kmat);
   km.receiveShadow = true;
   km.name = "kerbs";
+  km.renderOrder = -3;
   out.add(km);
   return out;
 }
@@ -404,5 +406,6 @@ export function buildPitLane(c: CircuitModel, W: WorldUniforms): THREE.Mesh | nu
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
   mesh.name = "pit";
+  mesh.renderOrder = -3;
   return mesh;
 }

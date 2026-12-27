@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { TEXT, TEXT_TOP, type CarPaint } from "./paint";
 import { lampLight } from "./lamps";
-import { liteTier, WORLD_PARS, type WorldUniforms } from "./shared";
+import { lightsBegin, liteTier, NEAR_SHADOW, WORLD_PARS, type WorldUniforms } from "./shared";
 
 type Shader = { fragmentShader: string; vertexShader: string; uniforms: Record<string, THREE.IUniform> };
 
@@ -33,7 +33,7 @@ function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
       material.specularColor *= sheen;`)
     .replace(
       "#include <lights_fragment_begin>",
-      THREE.ShaderChunk.lights_fragment_begin.replace(
+      lightsBegin().replace(
         "getDirectionalLightInfo( directionalLight, directLight );",
         `getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= farShadow(vW + vec3(0.0, 0.4, 0.0)) * smoothstep(0.0, 0.45, selfAo); floodLight(vW, directLight.color, directLight.direction);${lite ? "" : " directLight.color *= 1.0 - 0.45 * uFlood;"}`,
       ) + `\nfloat lampShade = smoothstep(0.05, 0.6, selfAo) * selfMirror;\n` + lampLight(true),
@@ -46,6 +46,7 @@ function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
         clearcoatSpecularIndirect *= clamp(pow(dv + selfAo, 0.6) - 1.0 + selfAo, 0.0, 1.0) * selfMirror;
       #endif
     }`)
+    .replace("#include <shadowmap_pars_fragment>", lite ? NEAR_SHADOW : "#include <shadowmap_pars_fragment>")
     .replace("#include <fog_fragment>", "gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);");
 }
 

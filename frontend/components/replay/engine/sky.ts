@@ -103,14 +103,15 @@ export class Sky {
       uEnv: { value: 0 }, uBandH: { value: c.biome === "desert" ? 0.07 : c.biome === "temperate" ? 0.2 : 0.12 }, uLampK: { value: 0 }, uDusk: { value: 0 }, uBand: { value: new THREE.Color() },
     };
     const mat = new THREE.ShaderMaterial({
-      uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false,
+      uniforms: this.u, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: SKY_FRAG,
     });
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), mat);
     this.dome.frustumCulled = false;
-    this.dome.renderOrder = -10;
-    const copy = new THREE.Mesh(this.dome.geometry, mat);
+    this.dome.renderOrder = 10; // after everything solid, so only the sky that shows is painted
+    const open = new THREE.ShaderMaterial({ uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false, vertexShader: mat.vertexShader, fragmentShader: SKY_FRAG });
+    const copy = new THREE.Mesh(this.dome.geometry, open);
     copy.frustumCulled = false;
     this.envScene.add(copy);
     this.pmrem = new THREE.PMREMGenerator(renderer);

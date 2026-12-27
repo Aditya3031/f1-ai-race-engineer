@@ -1,7 +1,7 @@
 /** Terrain, verges, run-off and water, painted from OpenStreetMap areas. */
 import * as THREE from "three";
 import { rng, smoothstep, type CircuitModel } from "@/lib/replay/circuit";
-import { Builder, worldify, type WorldUniforms } from "./shared";
+import { Builder, liteTier, worldify, type WorldUniforms } from "./shared";
 
 /** Land cover rasterised to a texture: R gravel, G paved, B woodland floor, A distance-to-track mask. */
 export function classMap(c: CircuitModel, size: number, W: WorldUniforms): THREE.DataTexture {
@@ -149,7 +149,7 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
       roughnessFactor = mix(0.97, 0.84, gPave);
       roughnessFactor = mix(roughnessFactor, 0.62, gWet * open);
       roughnessFactor = mix(roughnessFactor, 0.2, uWet * gPave * smoothstep(0.35, 0.65, n2.r * 0.6 + n1.g * 0.4));`,
-    normal: `
+    normal: liteTier() ? "" : `
       { float fade = 1.0 - smoothstep(12.0, 110.0, gDist);
         if (fade > 0.0) {
           vec3 r = gGrav > 0.5 ? relief(2, vW.xz * 0.55) * vec3(1.2, 1.2, 1.0) : gPave > 0.5 ? relief(1, vW.xz * 0.5) * mix(1.0, 0.4, uWet) : relief(3, vW.xz * 0.62) * uBump;
@@ -195,6 +195,7 @@ export function buildGround(c: CircuitModel, mat: THREE.Material): THREE.Group {
       g.setIndex(new THREE.BufferAttribute(idx, 1));
       const mesh = new THREE.Mesh(g, mat);
       mesh.receiveShadow = true;
+      mesh.renderOrder = 3;
       out.add(mesh);
     }
   out.add(farLand(c, mat));
@@ -245,6 +246,7 @@ function farLand(c: CircuitModel, mat: THREE.Material): THREE.Mesh {
   g.computeVertexNormals();
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = false;
+  mesh.renderOrder = 4;
   return mesh;
 }
 

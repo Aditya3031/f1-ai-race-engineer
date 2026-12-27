@@ -125,6 +125,23 @@ export function noiseTexture(size = 512): THREE.DataTexture {
 
 const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
 
+/** Low quality: four taps of the near shadow map instead of twenty-five. */
+export const NEAR_SHADOW = /* glsl */ `#include <shadowmap_pars_fragment>
+#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+float nearShadow(sampler2D m, float bias, vec4 c){
+  vec3 p = c.xyz / c.w; p.z += bias;
+  if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
+  vec2 t = p.xy * vec2(textureSize(m, 0)) - 0.5, f = fract(t); ivec2 b = ivec2(floor(t));
+  vec4 s = step(p.z, vec4(unpackRGBAToDepth(texelFetch(m, b, 0)), unpackRGBAToDepth(texelFetch(m, b + ivec2(1, 0), 0)), unpackRGBAToDepth(texelFetch(m, b + ivec2(0, 1), 0)), unpackRGBAToDepth(texelFetch(m, b + ivec2(1, 1), 0))));
+  return mix(mix(s.x, s.y, f.x), mix(s.z, s.w, f.x), f.y);
+}
+#endif`;
+const GET_SHADOW = "getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )";
+/** The lighting chunk, with the cheap shadow lookup on low quality. */
+export const lightsBegin = () => (tier ? THREE.ShaderChunk.lights_fragment_begin : THREE.ShaderChunk.lights_fragment_begin.replace(GET_SHADOW, "nearShadow( directionalShadowMap[ i ], directionalLightShadow.shadowBias, vDirectionalShadowCoord[ i ] )"));
+/** Low quality: rough surfaces take their reflection from the light that falls on them. */
+const LITE_MAPS = THREE.ShaderChunk.lights_fragment_maps.replace("radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );", "radiance += material.roughness < 0.5 ? getIBLRadiance( geometryViewDir, geometryNormal, material.roughness ) : iblIrradiance * RECIPROCAL_PI;");
+
 export const WORLD_PARS = /* glsl */ `
 varying vec3 vW;
 uniform sampler2D uNoise; uniform sampler2D uClass; uniform vec4 uClassRect;
@@ -228,12 +245,14 @@ export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldU
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${p.emissive ?? ""}`)
       .replace(
         "#include <lights_fragment_begin>",
-        THREE.ShaderChunk.lights_fragment_begin.replace(
+        lightsBegin().replace(
           "getDirectionalLightInfo( directionalLight, directLight );",
           "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= keyMask(" + (p.shadowAt ?? "vW") + "); floodLight(vW, directLight.color, directLight.direction);",
         // under floodlights the soft shadows of carshade.ts take over from the single sharp one
-        ).replace("getShadow( directionalShadowMap", "uFlood > 0.5 ? 1.0 : getShadow( directionalShadowMap") + (p.lamps ? lampLight(false) : ""),
+        ).replace(/(getShadow|nearShadow)\( directionalShadowMap/, "uFlood > 0.5 ? 1.0 : $1( directionalShadowMap") + (p.lamps ? lampLight(false) : ""),
       )
+      .replace("#include <lights_fragment_maps>", tier ? "#include <lights_fragment_maps>" : LITE_MAPS)
+      .replace("#include <shadowmap_pars_fragment>", tier ? "#include <shadowmap_pars_fragment>" : NEAR_SHADOW)
       .replace("#include <fog_fragment>", `gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);${p.mirror ? `\ngl_FragColor.a = 1.0 - clamp(${p.mirror}, 0.0, 1.0);` : ""}`);
   };
   const key = JSON.stringify([p.vertexPars, p.vertex, p.fragmentPars, p.color, p.rough, p.normal, p.emissive, p.shadowAt, p.lamps, p.mirror, p.flat, tier]);

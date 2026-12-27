@@ -1,6 +1,6 @@
 /** Image chain: ambient occlusion, motion blur, focus, bloom, film tone curve, edge smoothing. */
 import * as THREE from "three";
-import { BlendFunction, BloomEffect, DepthOfFieldEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, VignetteEffect } from "postprocessing";
+import { BlendFunction, BloomEffect, DepthOfFieldEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset, VignetteEffect } from "postprocessing";
 import type { Quality } from "./quality";
 
 const CARS = 6;
@@ -238,7 +238,7 @@ export class Post {
     if (q.motionBlur) fx.push((this.lens = new Lens(noise)));
     fx.push(this.film, this.vignette);
     this.composer.addPass(new EffectPass(cam, ...fx));
-    if (q.smaa) this.composer.addPass(new EffectPass(cam, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
+    if (q.smaa) this.composer.addPass(new EffectPass(cam, q.name === "low" ? new FXAAEffect() : new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
     this.depthUsers = [...this.composer.passes.map((p) => (p as unknown as { fullscreenMaterial?: THREE.Material }).fullscreenMaterial), this.dof?.cocMaterial].filter((m): m is THREE.ShaderMaterial => !!(m as THREE.ShaderMaterial | undefined)?.uniforms?.cameraNear);
   }
 

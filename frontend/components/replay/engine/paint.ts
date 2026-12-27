@@ -12,8 +12,9 @@ export interface CarPaint {
   teams: { team: string; look: Livery }[];
 }
 
-/** Lettering atlas, in pixels from the top left. The shader in carlook.ts reads the same numbers. */
-export const TEXT = { w: 2048, h: 1792, num: [256, 160], word: [1024, 160], digit: [128, 64], ring: [1024, 96] } as const;
+/** Lettering atlas, in pixels: the size of each kind of cell, and the row where each kind starts. The shader in carlook.ts reads the same numbers. */
+export const TEXT = { w: 2048, h: 2080, num: [256, 160], word: [1024, 160], digit: [128, 64], ring: [1024, 96], code: [256, 96] } as const;
+export const TEXT_TOP = { num: 0, word: 480, digit: 1440, ring: 1504, code: 1792 } as const;
 export const COMPOUNDS = ["SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"] as const;
 
 const picture = async (name: string) => {
@@ -37,7 +38,7 @@ function plainSheet(g: CanvasRenderingContext2D, l: Livery, w: number, h: number
   for (const [x, y, a, b] of [[0, 716, 1024, 52], [1536, 512, 256, 60], [1792, 512, 256, 50], [1140, 268, 700, 5]]) g.fillRect(x * k, y * k, a * k, b * k);
 }
 
-/** Mip levels for an RGBA array whose alpha means paint, not transparency. */
+/** All the teams' sheets in one texture array. Alpha means paint over bare carbon, not transparency. */
 export async function loadPaint(m: Manifest, small: boolean): Promise<CarPaint> {
   const teams = [...new Set(m.drivers.map((d) => d.team))].map((team) => ({ team, look: liveryFor(team, m.drivers.find((d) => d.team === team)!.color, m.year) }));
   const w = small ? 1024 : 2048, h = small ? 384 : 768;
@@ -88,7 +89,7 @@ function lettering(m: Manifest, words: string[]) {
   m.drivers.forEach((d, i) => write(String(d.number), (i % 8) * 256 + 122, Math.floor(i / 8) * 160 + 86, 216, 12));
   g.font = "italic 800 138px 'Arial Narrow', 'Roboto Condensed', Arial, sans-serif";
   words.forEach((s, i) => {
-    const x = (i % 2) * 1024 + 512, y = 480 + Math.floor(i / 2) * 160 + 86;
+    const x = (i % 2) * 1024 + 512, y = TEXT_TOP.word + Math.floor(i / 2) * 160 + 86;
     // stretch the word to the same length for every team
     const k = Math.min(1.7, 960 / g.measureText(s).width);
     g.save();
@@ -98,20 +99,18 @@ function lettering(m: Manifest, words: string[]) {
     g.restore();
   });
   g.font = "700 60px Arial, sans-serif";
-  "N12345678".split("").forEach((s, i) => write(s, i * 128 + 64, 1440 + 34, 110, 0));
+  "N12345678".split("").forEach((s, i) => write(s, i * 128 + 64, TEXT_TOP.digit + 34, 110, 0));
+  // the driver's three letters, beside the cockpit
+  g.font = "italic 800 92px 'Arial Narrow', 'Roboto Condensed', Arial, sans-serif";
+  m.drivers.forEach((d, i) => write(d.code, (i % 8) * 256 + 128, TEXT_TOP.code + Math.floor(i / 8) * 96 + 52, 236, 0));
   // tyre lettering: half a turn per strip
   COMPOUNDS.forEach((s, i) => {
-    const x = (i % 2) * 1024, y = 1504 + Math.floor(i / 2) * 96;
-    g.font = "italic 900 74px 'Arial Black', Arial, sans-serif";
+    const x = (i % 2) * 1024, y = TEXT_TOP.ring + Math.floor(i / 2) * 96;
+    g.font = "italic 900 84px 'Arial Black', Arial, sans-serif";
     g.save();
     g.translate(x + 512, y + 50);
-    g.scale(1.25, 1);
-    write(s === "INTERMEDIATE" ? "INTER" : s, 0, 0, 440, 0);
+    write(s === "INTERMEDIATE" ? "INTER" : s, 0, 0, 400, 0);
     g.restore();
-    g.strokeStyle = "#f00";
-    g.lineCap = "butt";
-    g.lineWidth = 9;
-    for (const [a, b] of [[14, 190], [834, 1010]]) for (const v of [22, 76]) { g.beginPath(); g.moveTo(x + a, y + v); g.lineTo(x + b, y + v); g.stroke(); }
   });
   // two channels are enough, and a quarter of the memory of the canvas
   const px = g.getImageData(0, 0, TEXT.w, TEXT.h).data, rg = new Uint8Array(TEXT.w * TEXT.h * 2);

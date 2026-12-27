@@ -94,11 +94,11 @@ class Sheet:
 LIVERIES = {}
 
 
-def livery(name, wing, flap, plate_r, plate_f, **look):
-    """wing/flap/plates: (base, trailing colour) of the smaller parts."""
+def livery(name, wing, flap, plate_r, plate_f, main=None, **look):
+    """wing/flap/plates: (base, trailing colour) of the smaller parts. main: the first front-wing element, bare carbon if not given."""
 
     def add(f):
-        LIVERIES[name] = (f, wing, flap, plate_r, plate_f, look)
+        LIVERIES[name] = (f, wing, flap, plate_r, plate_f, main, look)
         return f
 
     return add
@@ -132,7 +132,7 @@ def ferrari(s):
     under(s, 0.01)
 
 
-@livery("redbull", ["#10193a", "#d3142b"], ["#10193a", "#d3142b"], ["#10193a", "#d3142b"], ["#10193a", "#f8c412"], gloss=0.35)
+@livery("redbull", ["#10193a", "#d3142b"], ["#10193a", "#d3142b"], ["#10193a", "#d3142b"], ["#10193a", "#f8c412"], gloss=0.35, main="#10193a")
 def redbull(s):
     s.fill("#10193a")
     s.fill("#f8c412", s.on(s.x - 2.47 - 0.35 * (s.z**2) * 10))
@@ -156,7 +156,7 @@ def mercedes(s):
     under(s)
 
 
-@livery("aston", ["#00594f", "#c9e01c"], ["#00594f", "#00594f"], ["#00594f", "#c9e01c"], ["#00594f", "#c9e01c"], metal=0.5)
+@livery("aston", ["#00594f", "#c9e01c"], ["#00594f", "#00594f"], ["#00594f", "#c9e01c"], ["#00594f", "#c9e01c"], metal=0.5, main="#00594f")
 def aston(s):
     s.fill("#00594f")
     lo = curve([(-2, 0.36), (-1.2, 0.235), (-0.4, 0.215), (0.45, 0.27), (0.8, 0.28), (1.5, 0.29), (3, 0.15)], s.x)
@@ -178,7 +178,7 @@ def alpine24(s):
     under(s)
 
 
-@livery("alpine25", ["#0b5fc4", "#ff6fb5"], ["#ff6fb5", "#0b5fc4"], ["#ff6fb5", "#0b5fc4"], ["#0b5fc4", "#ff6fb5"], metal=0.35)
+@livery("alpine25", ["#0b5fc4", "#ff6fb5"], ["#ff6fb5", "#0b5fc4"], ["#ff6fb5", "#0b5fc4"], ["#0b5fc4", "#ff6fb5"], metal=0.35, main="#0b5fc4")
 def alpine25(s):
     s.fill("#0b5fc4")
     d = s.x - curve([(0.1, -1.0), (0.4, -1.15), (0.7, -0.95), (1.0, -0.6)], s.y)
@@ -187,7 +187,7 @@ def alpine25(s):
     under(s)
 
 
-@livery("williams", ["#0a2a7a", "#4fb4f0"], ["#0a2a7a", "#4fb4f0"], ["#071a4a", "#4fb4f0"], ["#0a2a7a", "#4fb4f0"], metal=0.45)
+@livery("williams", ["#0a2a7a", "#4fb4f0"], ["#0a2a7a", "#4fb4f0"], ["#071a4a", "#4fb4f0"], ["#0a2a7a", "#4fb4f0"], metal=0.45, main="#0a2a7a")
 def williams(s):
     s.fill("#0c2f8c")
     s.fill("#07163f", ss(0.62, 0.22, s.y + 0.05 * s.x))
@@ -198,7 +198,7 @@ def williams(s):
     under(s)
 
 
-@livery("rb24", ["#1c49d0", "#eef1f6"], ["#eef1f6", "#e0202e"], ["#1c49d0", "#e0202e"], ["#1c49d0", "#eef1f6"], metal=0.4)
+@livery("rb24", ["#1c49d0", "#eef1f6"], ["#eef1f6", "#e0202e"], ["#1c49d0", "#e0202e"], ["#1c49d0", "#eef1f6"], metal=0.4, main="#1c49d0")
 def rb24(s):
     s.fill("#1c49d0")
     d = curve([(-2.1, 0.36), (-1.3, 0.40), (-0.5, 0.52), (0.1, 0.60), (0.7, 0.60)], s.x)
@@ -292,13 +292,18 @@ def grid(w, h):
 
 
 def sheet(name, xyz):
-    body, wing, flap, pr, pf, _ = LIVERIES[name]
+    body, wing, flap, pr, pf, main, _ = LIVERIES[name]
     s = Sheet(*xyz)
     body(s)
     out = np.zeros((768, W, 4), np.float32)
     out[:H, :, :3], out[:H, :, 3] = s.rgb, s.a
     u, v = grid(1024, 256)
-    out[512:, :1024, :3], out[512:, :1024, 3] = (t := small(name, *wing, u, v, u, np.maximum(v - 0.80, u - 1.1))).rgb, t.a
+    t = small(name, *wing, u, v, u, v - 0.80)
+    # elements sweep back towards the tips, so the first one ends further back there
+    first = t.on(0.36 + 0.13 * u**1.8 - v)
+    t.fill(main or "#1a1b1d", first, 1.0 if main else 0.0)
+    t.fill(wing[1], first * t.on(0.045 - np.abs(u - 0.955)) * t.on(v - 0.2 * u))
+    out[512:, :1024, :3], out[512:, :1024, 3] = t.rgb, t.a
     u, v = grid(512, 128)
     out[512:640, 1024:1536, :3], out[512:640, 1024:1536, 3] = (t := small(name, *wing[:1], wing[0], u, v, u, v - 2)).rgb, t.a
     out[640:, 1024:1536, :3], out[640:, 1024:1536, 3] = (t := small(name, *flap, u, v, u, v - 0.86)).rgb, t.a
@@ -351,7 +356,6 @@ def detail(x, y, z):
     seam(x - 0.36 + 0.25 * (y - 0.5), s.on(z - 0.40) * s.on(y - 0.2))
     seam(x + 0.98 + 0.35 * (y - 0.4), s.on(z - 0.2) * s.on(cover - y))
     seam(y - curve([(-1.6, 0.15), (-0.6, 0.19), (0.4, 0.27), (0.6, 0.30)], x), s.on(0.36 - x) * s.on(x + 1.6) * side)
-    seam(np.maximum(np.abs(x - 0.92) - 0.075, np.abs(y - 0.50) - 0.045), side)
     # louvres over the sidepod and beside the engine
     for k in range(8):
         cx = -0.56 - 0.078 * k
@@ -379,4 +383,4 @@ if __name__ == "__main__":
     with ThreadPoolExecutor(4) as pool:  # numpy and the encoder release the lock
         list(pool.map(lambda n: sheet(n, xyz).save(OUT / f"{n}.webp", quality=90, method=5, alpha_quality=90), want))
     print({k: round((OUT / f"{k}.webp").stat().st_size / 1000) for k in [*want, "detail"]})
-    print(json.dumps({k: v[5] for k, v in LIVERIES.items()}))
+    print(json.dumps({k: v[6] for k, v in LIVERIES.items()}))

@@ -1,6 +1,6 @@
 /** What the cars are made of: paint and bare carbon, lettering, tyres, wheel covers, hot brakes. */
 import * as THREE from "three";
-import { TEXT, type CarPaint } from "./paint";
+import { TEXT, TEXT_TOP, type CarPaint } from "./paint";
 import { lampLight } from "./lamps";
 import { liteTier, WORLD_PARS, type WorldUniforms } from "./shared";
 
@@ -16,6 +16,7 @@ function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
   s.fragmentShader = s.fragmentShader
     .replace("#include <common>", `#include <common>\n${lite ? "#define LITE\n" : ""}${WORLD_PARS}
       float zone, rgh, mtl, cc, ccr, bumpH, selfAo, px; vec3 pc, glow;
+      float selfMirror = 1.0; // 0 where a reflection would see the car itself instead of the world
       vec3 bumped(vec3 n, vec3 pos, float h){ vec3 sx = dFdx(pos), sy = dFdy(pos), r1 = cross(sy, n), r2 = cross(n, sx); float d = dot(sx, r1);
         vec3 v = abs(d) * n - sign(d) * (dFdx(h) * r1 + dFdy(h) * r2); float l = dot(v, v); return l > 0.0 ? v * inversesqrt(l) : n; }
       float edge(float v){ return smoothstep(-px * 0.7, px * 0.7, v); }`)
@@ -33,22 +34,22 @@ function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
       THREE.ShaderChunk.lights_fragment_begin.replace(
         "getDirectionalLightInfo( directionalLight, directLight );",
         `getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= farShadow(vW + vec3(0.0, 0.4, 0.0)) * smoothstep(0.0, 0.45, selfAo); floodLight(vW, directLight.color, directLight.direction);${lite ? "" : " directLight.color *= 1.0 - 0.45 * uFlood;"}`,
-      ) + `\nfloat lampShade = smoothstep(0.05, 0.6, selfAo);\n` + lampLight(true),
+      ) + `\nfloat lampShade = smoothstep(0.05, 0.6, selfAo) * selfMirror;\n` + lampLight(true),
     )
     .replace("#include <aomap_fragment>", `{
       float dv = saturate(dot(normal, normalize(vViewPosition)));
       float so = clamp(pow(dv + selfAo, exp2(-16.0 * roughnessFactor - 1.0)) - 1.0 + selfAo, 0.0, 1.0);
-      reflectedLight.indirectDiffuse *= selfAo; reflectedLight.indirectSpecular *= so;
+      reflectedLight.indirectDiffuse *= selfAo; reflectedLight.indirectSpecular *= so * selfMirror;
       #ifdef USE_CLEARCOAT
-        clearcoatSpecularIndirect *= clamp(pow(dv + selfAo, 0.6) - 1.0 + selfAo, 0.0, 1.0);
+        clearcoatSpecularIndirect *= clamp(pow(dv + selfAo, 0.6) - 1.0 + selfAo, 0.0, 1.0) * selfMirror;
       #endif
     }`)
     .replace("#include <fog_fragment>", "gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);");
 }
 
 const f = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
-const [NW, NH] = TEXT.num, [WW, WH] = TEXT.word, [DW, DH] = TEXT.digit, [RW, RH] = TEXT.ring;
-const wordTop = NH * 3, digitTop = wordTop + WH * 6, ringTop = digitTop + DH;
+const [NW, NH] = TEXT.num, [WW, WH] = TEXT.word, [DW, DH] = TEXT.digit, [RW, RH] = TEXT.ring, [CW, CH] = TEXT.code;
+const { word: wordTop, digit: digitTop, ring: ringTop, code: codeTop } = TEXT_TOP;
 
 const make = (lite: boolean, gloss: number) =>
   lite ? new THREE.MeshStandardMaterial({ roughness: gloss }) : new THREE.MeshPhysicalMaterial({ roughness: gloss, clearcoat: 1, clearcoatRoughness: 0.05 });
@@ -63,7 +64,7 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
     s.vertexShader = s.vertexShader
       .replace("#include <common>", /* glsl */ `#include <common>
         attribute vec4 aD, iA, iB, iC, iH, iK, iR;
-        flat varying vec4 vA, vB, vC, vH, vZ; varying vec3 vP, vNo; varying vec3 vD;
+        flat varying vec4 vA, vB, vC, vH, vZ; varying vec3 vP, vNo; varying vec3 vD; flat varying vec3 vEye;
         vec3 spin(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
         // suspension arms and uprights follow the road, the driver follows the wheel
         void rig(inout vec3 p, inout vec3 n){
@@ -79,12 +80,13 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
         vec3 rigged = position; rig(rigged, objectNormal);
         vZ = vec4(mod(aD.x + 0.01, 32.0), 0.0, 0.0, 0.0); vA = iA; vB = iB; vC = iC; vH = iH; vH.w = iH.w; vZ.y = iR.w;
         vP = position; vNo = normal;
+        vEye = (cameraPosition - (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz) * mat3(instanceMatrix); // in car space
         float yc = 0.42 - 0.165 * smoothstep(1.0, 2.9, position.x) - 0.09 * (1.0 - smoothstep(-2.15, -1.8, position.x));
         vD = vec3(aD.yz / 255.0, 1.0 - atan(abs(position.z), yc - position.y) / 3.14159265);`)
       .replace("#include <begin_vertex>", "vec3 transformed = rigged;");
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", /* glsl */ `#include <common>
-        flat varying vec4 vA, vB, vC, vH, vZ; varying vec3 vP, vNo; varying vec3 vD;
+        flat varying vec4 vA, vB, vC, vH, vZ; varying vec3 vP, vNo; varying vec3 vD; flat varying vec3 vEye;
         uniform highp sampler2DArray uSheet; uniform sampler2D uDetail, uText;
         const vec2 ATLAS = vec2(${f(TEXT.w)}, ${f(TEXT.h)});`)
       .replace("#include <color_fragment>", /* glsl */ `
@@ -109,12 +111,16 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
             if (fade > 0.0) { vec2 k = floor(g), h = fract(g) - 0.5; float tw = step(1.5, mod(k.x + k.y, 4.0)); weave = mix(1.0, (tw > 0.5 ? 1.7 : 0.5) * (1.0 - 1.4 * (tw > 0.5 ? h.x * h.x : h.y * h.y)), fade); } }
         #endif
         vec3 carbon = vec3(0.0185, 0.019, 0.0205) * weave;
-        pc = carbon; rgh = 0.4; cc = 0.6; ccr = 0.12;
+        pc = carbon; rgh = 0.46; cc = 0.35; ccr = 0.2;
+        #ifndef LITE
+          // the floor mirrors the dark flank of the sidepod above it, not the sky behind
+          if (vP.y < 0.36 && vNo.y > 0.5 && az > 0.3) selfMirror = 1.0 - 0.92 * smoothstep(0.12, -0.25, reflect(normalize(vP - vEye), vNo).z * side) * smoothstep(-1.75, -1.4, vP.x) * smoothstep(0.85, 0.5, vP.x);
+        #endif
 
         if (painted) {
           float paint = sheet.a;
           pc = mix(carbon, sheet.rgb, paint);
-          mtl = vA.z * paint; rgh = mix(0.4, mix(0.62, mix(0.42, 0.3, vA.z), vA.y), paint); cc = mix(0.6, mix(0.25, 1.0, vA.y), paint); ccr = mix(0.12, mix(0.35, 0.045, vA.y), paint);
+          mtl = vA.z * paint; rgh = mix(0.4, mix(0.62, mix(0.42, 0.3, vA.z), vA.y), paint); cc = mix(0.35, mix(0.25, 1.0, vA.y), paint); ccr = mix(0.2, mix(0.35, 0.045, vA.y), paint);
           if (zone < 0.5) {
             vec2 d = texture2D(uDetail, vec2(bodyUv.x, vD.z)).rg;
             pc *= d.r; selfAo *= 0.4 + 0.6 * d.r; bumpH = (d.g - 0.5) * 0.007;
@@ -125,16 +131,23 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
           vec2 t = vec2(-1.0), cell = vec2(0.0), size = vec2(${f(WW)}, ${f(WH)}); vec3 ink = vB.rgb;
           vec2 word = vec2(mod(vA.x, 2.0) * ${f(WW)}, ${f(wordTop)} + floor(vA.x * 0.5) * ${f(WH)}), num = vec2(mod(vH.w, 8.0) * ${f(NW)}, floor(vH.w / 8.0) * ${f(NH)});
           if (zone < 0.5) {
-            if (az > 0.42 && abs(vNo.z) > 0.2) { t = vec2(side * (vP.x + 0.2) / 0.98 + 0.5, 0.5 - (vP.y - 0.375 - 0.11 * (vP.x + 0.2)) / 0.153); cell = word; }
-            else if (vP.x < -1.0 && vP.y > 0.55) { t = vec2(side * (vP.x + 1.44) / 0.24 + 0.5, 0.5 - (vP.y - 0.715) / 0.15); cell = num; size = vec2(${f(NW)}, ${f(NH)}); ink = vC.rgb; }
-            else if (vNo.y > 0.5 && vP.x > 2.0) { t = vec2(0.5 - vP.z / 0.23, 0.5 + (vP.x - 2.24) / 0.144); cell = num; size = vec2(${f(NW)}, ${f(NH)}); ink = vC.rgb; }
-          } else if (zone < 9.5 && zone > 8.5) {
+            if (az > 0.42 && abs(vNo.z) > 0.2 && vP.x < 0.45) { t = vec2(side * (vP.x + 0.13) / 0.98 + 0.5, 0.5 - (vP.y - 0.413 - 0.15 * (vP.x + 0.13)) / 0.165); cell = word; }
+            else if (vP.x < -1.0 && vP.y > 0.55) { t = vec2(side * (vP.x + 1.5) / 0.29 + 0.5, 0.5 - (vP.y - 0.712) / 0.181); cell = num; size = vec2(${f(NW)}, ${f(NH)}); ink = vC.rgb; }
+            else if (vNo.y > 0.5 && vP.x > 2.0) { t = vec2(0.5 - vP.z / 0.24, 0.5 + (vP.x - 2.26) / 0.21); cell = num; size = vec2(${f(NW)}, ${f(NH)}); ink = vC.rgb; }
+            else if (abs(vNo.z) > 0.5 && vP.x > 0.6) { t = vec2(side * (vP.x - 0.98) / 0.36 + 0.5, 0.5 - (vP.y - 0.5) / 0.135); cell = vec2(mod(vH.w, 8.0) * ${f(CW)}, ${f(codeTop)} + floor(vH.w / 8.0) * ${f(CH)}); size = vec2(${f(CW)}, ${f(CH)}); }
+          } else if (zone < 8.5) {
+            // on the first element, following its sweep: see sheet() in scripts/car/shape.mjs
+            float w = az / 0.945, nose = 2.988 - 0.2 * pow(w, 1.8);
+            if (vNo.y > 0.3) { t = vec2(0.5 - (vP.z - side * 0.52) / 0.62, (0.318 - (nose - vP.x) / (nose - 2.425 + 0.055 * w)) / 0.275); cell = word; }
+          } else if (zone < 9.5) {
             if (vP.x < -2.23) { if (vNo.x < 0.0) { t = vec2(0.5 + vP.z / 0.84, 0.5 + (vP.x + 2.326) / 0.118); cell = word; } }
             else if (vNo.y > 0.3) { t = vec2(0.5 - vP.z / 0.84, 0.5 + (vP.x + 2.09) / 0.125); cell = word; }
           }
           if (t.x > 0.004 && t.x < 0.996 && t.y > 0.01 && t.y < 0.99) {
             vec2 k = textureLod(uText, (cell + t * size) / ATLAS, log2(px * 1050.0)).rg;
-            float lum = dot(ink, vec3(0.3, 0.6, 0.1));
+            // lettering turns dark or light where its own colour would vanish into the paint
+            float lum = dot(ink, vec3(0.3, 0.6, 0.1)), under = dot(pc, vec3(0.3, 0.6, 0.1));
+            ink = mix(ink, under > 0.25 ? vec3(0.012) : vec3(0.8), smoothstep(0.3, 0.2, abs(under - lum))); lum = dot(ink, vec3(0.3, 0.6, 0.1));
             pc = mix(pc, lum > 0.3 ? vec3(0.012) : vec3(0.8), k.g * 0.85); pc = mix(pc, ink, k.r); mtl *= 1.0 - k.r;
           }
           // road film on the low rear of the car
@@ -176,8 +189,8 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
         }
         else if (zone < 11.5) { pc = vec3(0.75, 0.78, 0.8); mtl = 1.0; rgh = 0.05; cc = 0.0; }
         else if (zone < 12.5) { // race suit: dark cloth with folds and team-coloured sleeves
-          float fold = texture2D(uNoise, vP.xy * vec2(2.1, 5.3) + az * 1.7).g; float cuff = smoothstep(0.30, 0.31, vP.x);
-          pc = mix(sheet.rgb * 0.42, vec3(0.012), cuff) * (0.55 + 0.8 * fold); rgh = 0.92; cc = 0.0; bumpH = (fold - 0.5) * 0.02; }
+          float fold = 0.5 * (texture2D(uNoise, vP.xy * 1.9).g + texture2D(uNoise, vP.zy * 1.9 + 0.31).g); float cuff = smoothstep(0.30, 0.31, vP.x);
+          pc = mix(sheet.rgb * 0.42, vec3(0.012), cuff) * (0.7 + 0.6 * fold); rgh = 0.92; cc = 0.0; bumpH = (fold - 0.5) * 0.012; }
         else { pc = vec3(0.016); rgh = 0.42; cc = 0.55; }
         diffuseColor.rgb = pc;`);
   };
@@ -222,12 +235,19 @@ export function wheelMaterial(W: WorldUniforms, P: CarPaint) {
         } else if (zone < 21.5) {
           pc = vec3(0.0135); rgh = 0.62;
           if (vL.z > 0.0) {
-            vec2 t = vec2(fract(-a / 3.14159265 + 0.25), (0.3355 - r) / 0.0835);
+            // the band is broken by the compound's name; both smear along the turn as a camera shutter would show them
+            vec2 t = vec2(fract(-a / 3.14159265 + 0.25), (0.3345 - r) / 0.054); float turn = vT.w / 3.14159265;
             if (t.y > 0.0 && t.y < 1.0) {
-              vec2 cell = vec2(mod(comp, 2.0) * ${f(RW)}, ${f(ringTop)} + floor(comp * 0.5) * ${f(RH)});
-              float k = textureLod(uText, (cell + vec2(t.x, clamp(t.y, 0.03, 0.97)) * vec2(${f(RW)}, ${f(RH)})) / vec2(${f(TEXT.w)}, ${f(TEXT.h)}), log2(px * 1050.0)).r;
-              float mean = 0.62 * (smoothstep(0.07, 0.0, abs(t.y - 0.23)) + smoothstep(0.07, 0.0, abs(t.y - 0.79))) + 0.34 * smoothstep(0.16, 0.24, t.y) * smoothstep(0.86, 0.78, t.y);
-              pc = mix(pc, uInk[int(comp + 0.5)] * 1.1, mix(k, mean, blur));
+              float d = abs(t.x - 0.5), s = max(px / r * 0.25, turn * 0.5);
+              float arc = smoothstep(0.285 - s, 0.285 + s, d) * (edge(0.0115 - abs(r - 0.3125)) + 0.9 * edge(0.0016 - abs(r - 0.2945)));
+              vec2 cell = vec2(mod(comp, 2.0) * ${f(RW)}, ${f(ringTop)} + floor(comp * 0.5) * ${f(RH)}); float k = 0.0;
+              #ifdef LITE
+                const int TAPS = 1;
+              #else
+                const int TAPS = 5;
+              #endif
+              for (int i = 0; i < TAPS; i++) { float x = t.x + (float(i) + 0.5 - 0.5 * float(TAPS)) / float(TAPS) * turn; if (abs(x - 0.5) < 0.3) k += textureLod(uText, (cell + vec2(x, clamp(t.y, 0.03, 0.97)) * vec2(${f(RW)}, ${f(RH)})) / vec2(${f(TEXT.w)}, ${f(TEXT.h)}), log2(max(px * 970.0, turn * 60.0))).r; }
+              pc = mix(pc, uInk[int(comp + 0.5)] * 1.05, max(arc, k / float(TAPS)));
             }
           }
           bumpH = 0.0005 * (smoothstep(0.0012, 0.0, abs(r - 0.3395)) + smoothstep(0.0012, 0.0, abs(r - 0.2475)) + smoothstep(0.0012, 0.0, abs(r - 0.2515)));
@@ -241,7 +261,7 @@ export function wheelMaterial(W: WorldUniforms, P: CarPaint) {
           pc = vec3(0.021, 0.0215, 0.023) * mix(1.0 + 0.5 * rib, 1.1, blur); rgh = 0.32;
           pc = mix(pc, vV.rgb, edge(0.0032 - abs(r - 0.2175)));
           float slot = edge(0.0036 - abs(r - 0.2015)) * mix(edge((0.34 - abs(fract(a * 3.8197) - 0.5)) * 0.05), 0.7, blur);
-          pc *= 1.0 - 0.8 * slot; glow = hot * slot * 0.8;
+          pc *= 1.0 - 0.8 * slot; glow = hot * slot * 0.05 * smoothstep(0.5, 0.95, heat);
           pc = mix(pc, vV.rgb * 0.8, edge(0.0025 - abs(r - 0.0785)));
         }
         else if (zone < 24.5) { pc = mix(vec3(0.55), vV.rgb, 0.6); mtl = 0.8; rgh = 0.3; }

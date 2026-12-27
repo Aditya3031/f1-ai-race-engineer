@@ -80,6 +80,8 @@ export class Sky {
   elevation = 90;
   night = false;
   cloud = 0.3;
+  /** light from the whole sky, as anything white hanging in the air scatters it back */
+  readonly air = new THREE.Color();
   /** suggested exposure for the tone mapper */
   exposure = 1;
   private u: Record<string, THREE.IUniform>;
@@ -128,7 +130,7 @@ export class Sky {
     return (sunPosition(startEpoch + 1800, lat, lon).elevation * 180) / Math.PI < 1;
   }
 
-  update(t: number, cloud: number, wet: number, floodlit: boolean, force = false) {
+  update(t: number, cloud: number, { wet, rain }: { wet: number; rain: number }, floodlit: boolean, force = false) {
     const { elevation, azimuth } = sunPosition(this.startEpoch + t, this.c.file.lat, this.c.file.lon);
     const e = (elevation * 180) / Math.PI;
     this.elevation = e;
@@ -188,8 +190,9 @@ export class Sky {
     const haze = new THREE.Color().setRGB(hor2[0], hor2[1], hor2[2]);
     this.W.uHaze.value.copy(haze);
     this.W.uHazeSun.value.copy(haze).lerp(new THREE.Color().setRGB(glow[0] + hor2[0], glow[1] + hor2[1], glow[2] + hor2[2]), 0.75 * (1 - grey));
-    this.W.uHazeK.value = 0.00009 + 0.00012 * grey + 0.00024 * wet;
-    this.exposure = flood > 0.5 ? 1.12 : 1.5 - 0.42 * grey + 0.5 * (1 - smoothstep(0, 14, e));
+    this.W.uHazeK.value = 0.00009 + 0.00012 * grey + 0.00024 * wet + 0.0005 * rain;
+    this.air.setRGB(zen2[0] * 0.55 + hor2[0] * 0.45, zen2[1] * 0.55 + hor2[1] * 0.45, zen2[2] * 0.55 + hor2[2] * 0.45);
+    this.exposure = flood > 0.5 ? 1.12 : 1.5 - 0.2 * grey + 0.5 * (1 - smoothstep(0, 14, e));
 
     this.sun.shadow.intensity = flood > 0.5 ? 0.8 : 1;
     this.u.uEnv.value = 1;

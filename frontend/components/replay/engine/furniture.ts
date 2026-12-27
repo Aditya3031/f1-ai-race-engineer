@@ -152,7 +152,7 @@ function buildRails(runs: Spot[][], W: WorldUniforms) {
   out.add(rm);
   if (!posts.length) return out;
   const fm = new THREE.Mesh(fence.build(), worldify(new THREE.MeshStandardMaterial({ map: fenceTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.4 }), W, {
-    color: `${CLEAR} diffuseColor.a *= 0.92; if (diffuseColor.a < 0.02) discard;`,
+    color: `${CLEAR} diffuseColor.a *= 0.92 * mix(0.3, 1.0, smoothstep(0.03, 0.3, abs(dot(normalize(vNormal), normalize(vViewPosition))))); if (diffuseColor.a < 0.02) discard;`,
   }));
   fm.name = "fence";
   fm.renderOrder = 2;
@@ -165,7 +165,11 @@ function buildRails(runs: Spot[][], W: WorldUniforms) {
   };
   add(new THREE.BoxGeometry(0.09, 3.6, 0.07).translate(-0.17, 1.5, 0));
   add(new THREE.BoxGeometry(0.08, 0.8, 0.06).rotateZ(-0.78).translate(0.12, 3.56, 0));
-  const pm = new THREE.InstancedMesh(post.build(), worldify(new THREE.MeshStandardMaterial({ color: "#8d9398", roughness: 0.45, metalness: 0.75 }), W, { color: CLEAR }), posts.length);
+  const pm = new THREE.InstancedMesh(post.build(), worldify(new THREE.MeshStandardMaterial({ color: "#8d9398", roughness: 0.45, metalness: 0.75 }), W, {
+    color: CLEAR,
+    // looking along a fence, hundreds of posts would pile up into a grey slab
+    vertex: "{ vec3 o = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, n = normalize((instanceMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz); float seen = abs(dot(normalize((o - cameraPosition).xz), n.xz)); transformed.xz *= max(smoothstep(0.015, 0.11, seen), smoothstep(60.0, 25.0, distance(o, cameraPosition))); }",
+  }), posts.length);
   const m = new THREE.Matrix4();
   posts.forEach((s, i) => pm.setMatrixAt(i, m.makeRotationY(Math.atan2(s.ny, s.nx)).setPosition(s.x, s.z, -s.y)));
   pm.name = "posts";
@@ -330,6 +334,7 @@ export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniform
       if (Math.abs(p.k[j]) > 0.004) continue;
       const x = p.x[j] - p.ty[j] * lat, y = p.y[j] + p.tx[j] * lat, F = frame(x, y, Math.max(c.ground(x, y), p.z[j] - 0.3), [p.ty[j], -p.tx[j]], [-p.tx[j], -p.ty[j]]), w = yard.at(x, y);
       w.use("#f2f2f0", FIN.paint, 0.5).box(F, 0, 1.05, 0, 0.95, 0.85, 0.05);
+      w.use("#565b61", FIN.paint, 0.5).box(F, 0, 1.05, -0.04, 0.97, 0.87, 0.03);
       w.use("#3b3e42", FIN.paint, 0.5).box(F, 0, 0.3, 0, 0.09, 0.8, 0.05);
       signs.hang(F, signs.make(String(d), "#f2f2f0", "#101214", 1.12), -0.45, 0.65, 0.035, 0.9, 0.8);
     }

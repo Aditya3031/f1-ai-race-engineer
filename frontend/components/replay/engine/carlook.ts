@@ -17,6 +17,7 @@ function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
     .replace("#include <common>", `#include <common>\n${lite ? "#define LITE\n" : ""}${WORLD_PARS}
       float zone, rgh, mtl, cc, ccr, bumpH, selfAo, px; vec3 pc, glow;
       float selfMirror = 1.0; // 0 where a reflection would see the car itself instead of the world
+      float sheen = 1.0; // how much of a highlight the surface gives back: raw carbon weave scatters it
       vec3 bumped(vec3 n, vec3 pos, float h){ vec3 sx = dFdx(pos), sy = dFdy(pos), r1 = cross(sy, n), r2 = cross(n, sx); float d = dot(sx, r1);
         vec3 v = abs(d) * n - sign(d) * (dFdx(h) * r1 + dFdy(h) * r2); float l = dot(v, v); return l > 0.0 ? v * inversesqrt(l) : n; }
       float edge(float v){ return smoothstep(-px * 0.7, px * 0.7, v); }`)
@@ -28,7 +29,8 @@ function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
     .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
       #ifdef USE_CLEARCOAT
         material.clearcoat = cc; material.clearcoatRoughness = ccr;
-      #endif`)
+      #endif
+      material.specularColor *= sheen;`)
     .replace(
       "#include <lights_fragment_begin>",
       THREE.ShaderChunk.lights_fragment_begin.replace(
@@ -111,7 +113,7 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
             if (fade > 0.0) { vec2 k = floor(g), h = fract(g) - 0.5; float tw = step(1.5, mod(k.x + k.y, 4.0)); weave = mix(1.0, (tw > 0.5 ? 1.7 : 0.5) * (1.0 - 1.4 * (tw > 0.5 ? h.x * h.x : h.y * h.y)), fade); } }
         #endif
         vec3 carbon = vec3(0.0185, 0.019, 0.0205) * weave;
-        pc = carbon; rgh = 0.46; cc = 0.35; ccr = 0.2;
+        pc = carbon; rgh = 0.5; cc = 0.16; ccr = 0.24; sheen = 0.5;
         #ifndef LITE
           // the floor mirrors the dark flank of the sidepod above it, not the sky behind
           if (vP.y < 0.36 && vNo.y > 0.5 && az > 0.3) selfMirror = 1.0 - 0.92 * smoothstep(0.12, -0.25, reflect(normalize(vP - vEye), vNo).z * side) * smoothstep(-1.75, -1.4, vP.x) * smoothstep(0.85, 0.5, vP.x);
@@ -120,7 +122,7 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
         if (painted) {
           float paint = sheet.a;
           pc = mix(carbon, sheet.rgb, paint);
-          mtl = vA.z * paint; rgh = mix(0.4, mix(0.62, mix(0.42, 0.3, vA.z), vA.y), paint); cc = mix(0.35, mix(0.25, 1.0, vA.y), paint); ccr = mix(0.2, mix(0.35, 0.045, vA.y), paint);
+          mtl = vA.z * paint; sheen = mix(0.5, 1.0, paint); rgh = mix(0.5, mix(0.62, mix(0.42, 0.3, vA.z), vA.y), paint); cc = mix(0.16, mix(0.25, 1.0, vA.y), paint); ccr = mix(0.24, mix(0.35, 0.045, vA.y), paint);
           if (zone < 0.5) {
             vec2 d = texture2D(uDetail, vec2(bodyUv.x, vD.z)).rg;
             pc *= d.r; selfAo *= 0.4 + 0.6 * d.r; bumpH = (d.g - 0.5) * 0.007;

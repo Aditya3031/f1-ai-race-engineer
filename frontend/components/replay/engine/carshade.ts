@@ -85,8 +85,8 @@ export class CarShade {
       fragmentShader: `uniform sampler2D uPic; uniform float uLamp; varying vec2 vP; ${each((k) => `flat varying vec3 vL${k};`)}
         vec2 pic(vec2 p, float lod){ return textureLod(uPic, p / vec2(${X}, ${Z}) + 0.5, lod).rg; }
         float shadowOf(vec3 l){ // walk from the road towards the lamp and see how much of the car is in the way
-          float s = 0.0;
-          for (int i = 0; i < 6; i++) { float h = 0.07 + float(i) * 0.17; s = max(s, smoothstep(h - 0.05, h + 0.11, pic(vP + l.xy * h, h * 2.6).x * 1.2)); }
+          float s = 0.0, grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); // hides the steps
+          for (int i = 0; i < 11; i++) { float h = 0.04 + (float(i) + grain) * 0.095; s = max(s, smoothstep(h - 0.05, h + 0.12, pic(vP + l.xy * h, h * 3.0).x * 1.2)); }
           return l.z * s; }
         void main(){
           float keep = 1.0 - 0.86 * smoothstep(0.02, 0.85, pic(vP, 0.0).y);

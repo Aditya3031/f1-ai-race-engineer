@@ -61,10 +61,12 @@ export class Cameras {
   private age = 0;
   /** a close-up of one part of the car, so the car as a whole need not fit */
   private detail = false;
+  private flank = 1;
   private lift = 0.7;
   private arm = 7;
   private lean = 0;
   private lagHeading = 0;
+  private lastT = 0;
   private blend = 0;
   private from = { pos: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 40 };
 
@@ -79,12 +81,14 @@ export class Cameras {
     if (!car?.shown) { this.wide(); return; }
     if (cut) {
       this.cutCount++;
-      const near = this.camera.position.distanceTo(pose.pos) < 45;
+      // glide between two views of the same car, unless the race itself has jumped
+      const near = Math.abs(t - this.lastT) < 0.5 && this.camera.position.distanceTo(pose.pos) < 45;
       const same = prev && prev.car === shot.car && this.director.mode !== "auto" && near && prev.tower < 0 && shot.tower < 0;
       this.blend = same ? 1 : 0;
       if (same) { this.from.pos.copy(this.camera.position).sub(pose.pos); this.from.q.copy(this.camera.quaternion); this.from.fov = this.camera.fov; }
       this.lagHeading = car.heading;
     }
+    this.lastT = t;
     this.onboard = -1;
     this.dof = 0;
     this.up.set(0, 1, 0);
@@ -231,13 +235,19 @@ export class Cameras {
         const turn = shot.t0 * 0.7 + (t - shot.t0) * 0.045;
         // a real helicopter stays high and uses a long lens; at the start it drops lower to hold the whole pack
         const opening = shot.t0 < 9;
-        const a = heading(3.2) + Math.PI + Math.sin(turn) * 0.9, ca = Math.cos(a), sa = Math.sin(a);
-        // as low as the treetops along the line of sight allow, now and a second ahead; steep in the pits, to see past the garages
-        let rise = opening ? 0.58 : car.inPit ? 1.24 : 0.56;
-        for (const ahead of [0, v]) for (const s of [10, 20, 32, 46, 62]) {
-          const top = this.cover(car.px + flat.x * ahead + ca * s, car.py - flat.z * ahead + sa * s);
-          if (top) rise = Math.max(rise, Math.min(1.12, Math.atan2(top + 1.5 - pose.pos.y, s) + 0.04));
-        }
+        const back0 = heading(3.2) + Math.PI, swing = Math.sin(turn) * 0.9;
+        // as low as treetops and roofs along the line of sight allow, now and a second ahead; steep in the pits, to see past the garages
+        const climb = (a: number) => {
+          let rise = opening ? 0.58 : car.inPit ? 1.24 : 0.56;
+          for (const ahead of [0, v]) for (const s of [8, 16, 24, 33, 43, 54, 66]) {
+            const top = this.cover(car.px + flat.x * ahead + Math.cos(a) * s, car.py - flat.z * ahead + Math.sin(a) * s);
+            if (top) rise = Math.max(rise, Math.min(1.2, Math.atan2(top + 1.5 - pose.pos.y, s) + 0.1));
+          }
+          return rise;
+        };
+        // it flies on whichever side of the road has less in the way
+        if (cut) this.flank = climb(back0 + swing) <= climb(back0 - swing) + 0.04 ? 1 : -1;
+        const a = back0 + swing * this.flank, ca = Math.cos(a), sa = Math.sin(a), rise = climb(a);
         this.lift += (rise - this.lift) * (cut ? 1 : 1 - Math.exp(-dtReal * 0.9));
         const reach = opening ? 70 : 98, h = Math.sin(this.lift) * reach, back = Math.cos(this.lift) * reach;
         this.pos.set(pose.pos.x + ca * back, pose.pos.y + h, pose.pos.z - sa * back);

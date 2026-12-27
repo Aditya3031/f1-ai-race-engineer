@@ -4,6 +4,77 @@ import { BlendFunction, BloomEffect, DepthOfFieldEffect, Effect, EffectAttribute
 import type { Quality } from "./quality";
 
 const CARS = 6;
+/** exhausts that can shimmer at once */
+export const JETS = 3;
+export interface LensState { time: number; heat: number; drops: number; jets: { p: { pos: THREE.Vector3; fwd: THREE.Vector3 }; d: number; power: number }[] }
+
+/**
+ * Light bent on its way to the sensor: hot air over sunlit tarmac (seen through
+ * long lenses), hot exhaust, and rain on the glass of the cars' own cameras.
+ */
+class Lens extends Effect {
+  constructor(noise: THREE.Texture) {
+    super("Lens", /* glsl */ `
+      uniform sampler2D uNoise; uniform float uTime, uHeat, uDrops, uTan; uniform vec3 uUp; uniform vec4 uJet[${JETS}], uJetEnd[${JETS}];
+      float lensRim = 0.0;
+      vec2 shimmer(vec2 p, float t){ return texture2D(uNoise, p + vec2(0.0, -t)).gr + texture2D(uNoise, p * 2.3 + vec2(0.37, -t * 1.7)).rg - 1.0; }
+      vec3 hash3(vec2 p){ vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
+      void mainUv(inout vec2 uv){
+        vec2 o = vec2(0.0), wide = vec2(aspect, 1.0);
+        if (uHeat > 0.0 || uJet[0].w > 0.0) {
+          float z = -getViewZ(readDepth(uv));
+          vec3 ray = normalize(vec3((uv * 2.0 - 1.0) * wide * uTan, -1.0));
+          float k = uHeat * smoothstep(90.0, 700.0, z) * exp(-abs(dot(ray, uUp)) * 26.0);
+          if (k > 0.01) o += shimmer(uv * wide * uTan * 34.0, uTime * 0.22) * k * 0.00019 / uTan;
+          for (int i = 0; i < ${JETS}; i++) {
+            if (uJet[i].w <= 0.0 || z < uJetEnd[i].w) continue;
+            vec2 pa = (uv - uJet[i].xy) * wide, ba = (uJetEnd[i].xy - uJet[i].xy) * wide;
+            float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-7), 0.0, 1.0), r = mix(uJet[i].z, uJetEnd[i].z, h);
+            float m = smoothstep(r, r * 0.15, length(pa - ba * h)) * (1.0 - 0.8 * h);
+            if (m > 0.01) o += shimmer(pa / uJet[i].z * 0.035 + float(i) * 0.3, uTime * 1.9) * m * uJet[i].w * uJet[i].z * 0.3;
+          }
+        }
+        if (uDrops > 0.0) for (int l = 0; l < 2; l++) {
+          float s = l == 0 ? 7.0 : 17.0; vec2 g = uv * wide * s + float(l) * 3.7, id = floor(g), f = fract(g) - 0.5;
+          vec3 a = hash3(id + float(l) * 41.0); float age = uTime / (1.6 + 3.4 * a.x) + a.y, turn = floor(age); age -= turn;
+          vec3 b = hash3(id + turn * 7.3 + 19.0); if (b.z > 0.3 * uDrops) continue;
+          float r = (0.045 + 0.13 * a.z * b.x) * (1.0 - age * age);
+          vec2 d = f - (b.xy - 0.5) * 0.5; d.y *= 0.8; float q = length(d) / r * (1.0 + 0.16 * sin(atan(d.y, d.x) * 3.0 + b.x * 40.0) + 0.09 * sin(atan(d.y, d.x) * 5.0 + b.y * 40.0));
+          if (q < 1.0) { o -= d / s * 2.4 * smoothstep(1.0, 0.45, q) / wide; lensRim = max(lensRim, q * q * smoothstep(1.0, 0.8, q)); }
+        }
+        uv += o;
+      }
+      void mainImage(const in vec4 c, const in vec2 uv, out vec4 o){ o = vec4(c.rgb * (1.0 - 0.16 * lensRim), c.a); }`, {
+      attributes: EffectAttribute.DEPTH,
+      blendFunction: BlendFunction.NORMAL,
+      uniforms: new Map<string, THREE.Uniform>([
+        ["uNoise", new THREE.Uniform(noise)], ["uTime", new THREE.Uniform(0)], ["uHeat", new THREE.Uniform(0)], ["uDrops", new THREE.Uniform(0)], ["uTan", new THREE.Uniform(0.4)],
+        ["uUp", new THREE.Uniform(new THREE.Vector3(0, 1, 0))],
+        ["uJet", new THREE.Uniform(Array.from({ length: JETS }, () => new THREE.Vector4()))], ["uJetEnd", new THREE.Uniform(Array.from({ length: JETS }, () => new THREE.Vector4()))],
+      ]),
+    });
+  }
+  aim(cam: THREE.PerspectiveCamera, s: LensState) {
+    const u = this.uniforms, tan = Math.tan((cam.fov * Math.PI) / 360), jet = u.get("uJet")!.value as THREE.Vector4[], end = u.get("uJetEnd")!.value as THREE.Vector4[];
+    u.get("uTime")!.value = s.time % 600;
+    u.get("uHeat")!.value = s.heat;
+    u.get("uDrops")!.value = s.drops > 0.05 ? s.drops : 0;
+    u.get("uTan")!.value = tan;
+    (u.get("uUp")!.value as THREE.Vector3).set(0, 1, 0).transformDirection(cam.matrixWorldInverse);
+    for (let i = 0; i < JETS; i++) {
+      const j = s.jets[i];
+      jet[i].w = 0;
+      if (!j) continue;
+      const r = 1 / (2 * tan * Math.max(1, j.d)); // one metre at that distance, in picture heights
+      A.copy(j.p.pos).addScaledVector(j.p.fwd, -2.2).setY(j.p.pos.y + 0.52).project(cam);
+      if (A.z > 1) continue;
+      B.copy(j.p.pos).addScaledVector(j.p.fwd, -4.6).setY(j.p.pos.y + 1.15).project(cam);
+      jet[i].set(A.x * 0.5 + 0.5, A.y * 0.5 + 0.5, 0.16 * r, j.power);
+      end[i].set(B.x * 0.5 + 0.5, B.y * 0.5 + 0.5, 0.6 * r, j.d + 0.5);
+    }
+  }
+}
+const A = new THREE.Vector3(), B = new THREE.Vector3();
 
 /**
  * Motion blur from camera movement, worked out from depth. Pixels that belong to
@@ -126,6 +197,7 @@ export class Post {
   private dofPass: EffectPass | null = null;
   private dof: DepthOfFieldEffect | null = null;
   readonly film = new Film();
+  private lens: Lens | null = null;
   private prev = new THREE.Matrix4();
   private vp = new THREE.Matrix4();
   private vignette: VignetteEffect;
@@ -163,6 +235,7 @@ export class Post {
     this.vignette = new VignetteEffect({ offset: 0.28, darkness: 0.42 });
     const fx: Effect[] = [];
     if (q.bloom) fx.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 2.2, luminanceSmoothing: 1.2, intensity: 0.42, radius: 0.72 }));
+    if (q.motionBlur) fx.push((this.lens = new Lens(noise)));
     fx.push(this.film, this.vignette);
     this.composer.addPass(new EffectPass(cam, ...fx));
     if (q.smaa) this.composer.addPass(new EffectPass(cam, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
@@ -172,10 +245,11 @@ export class Post {
   private depthUsers: THREE.ShaderMaterial[] = [];
   resize(w: number, h: number) { this.composer.setSize(w, h, false); }
 
-  render(dt: number, o: { cut: boolean; exposure: number; focus: THREE.Vector3; dof: number; cars: { pos: THREE.Vector3; step: THREE.Vector3; fwd: THREE.Vector3 }[]; moving: boolean; wet: number; night: boolean }) {
+  render(dt: number, o: { cut: boolean; exposure: number; focus: THREE.Vector3; dof: number; cars: { pos: THREE.Vector3; step: THREE.Vector3; fwd: THREE.Vector3 }[]; moving: boolean; wet: number; night: boolean; lens: LensState }) {
     this.film.uniforms.get("uExposure")!.value = o.exposure;
     // shots differ in how close the lens may see; the library only reads that once
     for (const m of this.depthUsers) m.uniforms.cameraNear.value = this.cam.near;
+    this.lens?.aim(this.cam, o.lens);
     if (this.mirror && this.mirrorPass) {
       this.mirrorPass.enabled = o.wet > 0.02 || o.night;
       if (this.mirrorPass.enabled) this.mirror.aim(this.cam, o.wet > 0.02 ? 0.075 - 0.035 * o.wet : 0.12);

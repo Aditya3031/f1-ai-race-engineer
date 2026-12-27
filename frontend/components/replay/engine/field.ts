@@ -92,6 +92,12 @@ export class Field {
     return Math.min(1, h * 0.36);
   }
 
+  /** Put every car where it is now. Comes before the cameras, which look at these. */
+  place() {
+    this.motion.cars.forEach((c, i) => { if (c.shown) place(c, this.poses[i]); });
+  }
+
+  /** Choose what to draw for this camera and fill in the details of each car. */
   update(t: number, dtRace: number, cam: THREE.PerspectiveCamera, focus: THREE.Vector3, wet: number, hideHelmetOf: number) {
     for (const l of this.lods) l.n = 0;
     this.frustum.setFromProjectionMatrix(M1.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
@@ -99,7 +105,6 @@ export class Field {
     this.motion.cars.forEach((c, i) => {
       const pose = this.poses[i];
       if (!c.shown) return;
-      place(c, pose);
       const v = Math.hypot(c.vx, c.vy);
       this.spin[i] = (this.spin[i] + (v * dtRace) / WHEEL_R) % (Math.PI * 2);
       if (!c.d) return;
@@ -127,7 +132,7 @@ export class Field {
       const lap = lapAt(c.d, t).lap;
       const stint = c.d.stints.find((s) => lap >= s.from && lap <= s.to) ?? c.d.stints[c.d.stints.length - 1];
       const comp = Math.max(0, COMPOUNDS.indexOf((stint?.compound ?? "HARD") as (typeof COMPOUNDS)[number]));
-      const blur = clamp((v - 5) / 16, 0, 1);
+      const blur = clamp((v - 5) / 16, 0, 1), turn = Math.min(0.9, v / WHEEL_R / 700); // how far a wheel turns during a 1/700 s exposure
       for (let j = 0; j < 4; j++) {
         const front = j < 2, side = j % 2 ? 1 : -1, ax = front ? AXLE_F : AXLE_R, tz = side * (front ? TRACK_F : TRACK_R);
         // how far the road has pushed this wheel up into the body
@@ -138,7 +143,7 @@ export class Field {
         m.multiply(M3.makeRotationZ(side < 0 ? this.spin[i] : -this.spin[i]));
         m.setPosition(ax, WHEEL_R - 0.004, tz).premultiply(w);
         (front ? lod.wf : lod.wr).setMatrixAt(k * 2 + (j % 2), m);
-        (front ? A.tf : A.tr).setXYZW(k * 2 + (j % 2), comp, blur, this.heat[i] * (front ? 1 : 0.75), 0);
+        (front ? A.tf : A.tr).setXYZW(k * 2 + (j % 2), comp, blur, this.heat[i] * (front ? 1 : 0.75), turn);
         (front ? A.vf : A.vr).setXYZW(k * 2 + (j % 2), P.ring.r, P.ring.g, P.ring.b, 0);
       }
     });

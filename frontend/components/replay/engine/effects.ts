@@ -1,217 +1,287 @@
 /**
- * Weather and contact effects. All of these are illustrative: they are triggered
- * by recorded data (wet track, rain flag, braking, speed) but nobody measured
- * the spray or sparks themselves.
+ * Air and contact effects. Every one is a visual approximation set off by recorded
+ * data; nobody measured the spray, smoke or sparks themselves:
+ *
+ *   spray        wet road and speed, drifting with the recorded wind
+ *   rain         the feed's rain flag
+ *   sparks       top speed, compressions in the road, fuel still on board
+ *   wheelspin    throttle and speed when pulling away from the grid or the pit box
+ *   brake dust   braking and speed
+ *   dust         speed, and a recorded path that runs off the tarmac
+ *
+ * Lock-ups, punctures and contact are not in the feed, so none are shown.
  */
 import * as THREE from "three";
-import type { Motion } from "@/lib/replay/motion";
+import type { CircuitModel } from "@/lib/replay/circuit";
 import { smoothstep } from "@/lib/replay/circuit";
+import type { CarState, Motion } from "@/lib/replay/motion";
+import { airAt } from "@/lib/replay/timing";
+import type { Manifest } from "@/lib/replay/types";
 import { AXLE_F, AXLE_R, TRACK_F, TRACK_R, type CarLevel } from "./car";
 import { CarShade } from "./carshade";
-import type { Field } from "./field";
+import { place, type CarPose, type Field } from "./field";
 import type { Lamps } from "./lamps";
+import { Puffs, Streaks, TAILS, type Recipe } from "./particles";
 import type { Quality } from "./quality";
 import type { WorldUniforms } from "./shared";
 import type { Sky } from "./sky";
 
-/** Camera-facing soft particles, simulated in race time so pausing freezes them. */
-class Puffs {
-  readonly mesh: THREE.InstancedMesh;
-  private pos: Float32Array;
-  private vel: Float32Array;
-  private life: Float32Array; // age, span, size, alpha
-  private col: Float32Array;
-  private attr: THREE.InstancedBufferAttribute;
-  private cattr: THREE.InstancedBufferAttribute;
-  private vattr: THREE.InstancedBufferAttribute;
-  private next = 0;
-  private grow: Float32Array;
-  readonly light = { value: new THREE.Color(1, 1, 1) };
+const WATER: [number, number, number] = [0.8, 0.82, 0.85];
+/** thrown up by a rear tyre */
+const PLUME: Recipe = { span: 2.1, from: 0.45, to: 3.9, alpha: 0.2, drag: 1.7, lift: -0.7, stretch: 1.5, colour: WATER };
+/** lifted by the floor and rear wing */
+const TAIL: Recipe = { span: 2.7, from: 0.7, to: 5.2, alpha: 0.13, drag: 1.5, lift: -0.5, stretch: 1.2, colour: WATER };
+/** off a front tyre, sideways */
+const FAN: Recipe = { span: 0.42, from: 0.22, to: 1.3, alpha: 0.2, drag: 3, lift: -5, stretch: 1.6, colour: WATER };
+/** what stays hanging over the road */
+const MIST: Recipe = { span: 6, from: 3, to: 9.5, alpha: 0.05, drag: 0.8, lift: 0.02, stretch: 0.3, colour: WATER };
+const WHEELSPIN: Recipe = { span: 1.5, from: 0.35, to: 3, alpha: 0.24, drag: 2.2, lift: 0.7, stretch: 0.6, colour: [0.66, 0.67, 0.7] };
+const CARBON: Recipe = { span: 0.5, from: 0.14, to: 0.95, alpha: 0.13, drag: 4, lift: 0.2, stretch: 1.4, colour: [0.06, 0.055, 0.05] };
+const dust = (colour: [number, number, number], alpha: number, to: number): Recipe => ({ span: 2.4, from: 0.7, to, alpha, drag: 1.6, lift: 0.1, stretch: 1, colour });
 
-  constructor(private n: number, W: WorldUniforms, additive: boolean, streak: boolean) {
-    this.pos = new Float32Array(n * 3);
-    this.vel = new Float32Array(n * 3);
-    this.life = new Float32Array(n * 4);
-    this.col = new Float32Array(n * 3);
-    this.grow = new Float32Array(n);
-    const g = new THREE.PlaneGeometry(1, 1);
-    this.attr = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
-    this.cattr = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
-    this.vattr = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
-    g.setAttribute("iP", this.attr);
-    g.setAttribute("iC", this.cattr);
-    g.setAttribute("iV", this.vattr);
-    const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, fog: false, toneMapped: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { uNoise: W.uNoise, uLight: this.light },
-      vertexShader: `attribute vec4 iP, iC; attribute vec3 iV; varying vec2 vU; varying vec4 vC; varying float vSeed; varying float vFade;
-        void main(){ vU = uv; vC = iC; vSeed = fract(iP.w * 17.3 + iC.a * 3.1);
-          vec4 c = viewMatrix * vec4(iP.xyz, 1.0);
-          ${streak
-            ? "vec3 d = (viewMatrix * vec4(iV, 0.0)).xyz * 0.012; vec2 dir = d.xy; float l = max(length(dir), 0.0001); vec2 a = dir / l; c.xy += a * position.y * (l + iP.w) + vec2(-a.y, a.x) * position.x * iP.w;"
-            : "c.xy += position.xy * iP.w;"}
-          vFade = smoothstep(1.5, 9.0, -c.z);
-          gl_Position = projectionMatrix * c; }`,
-      fragmentShader: `varying vec2 vU; varying vec4 vC; varying float vSeed; varying float vFade; uniform sampler2D uNoise; uniform vec3 uLight;
-        void main(){ vec2 p = vU * 2.0 - 1.0; float r = dot(p, p);
-          ${streak ? "float a = (1.0 - abs(p.x)) * (1.0 - p.y * p.y);" : "float n = texture2D(uNoise, vU * 0.16 + vSeed).g; float a = smoothstep(1.0, 0.0, r + (n - 0.5) * 0.9);"}
-          if (a <= 0.003) discard; gl_FragColor = vec4(vC.rgb * uLight, vC.a * a * vFade); }`,
-    });
-    this.mesh = new THREE.InstancedMesh(g, m, n);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 5;
-    this.mesh.count = 0;
-  }
-
-  emit(p: THREE.Vector3, v: THREE.Vector3, span: number, size: number, grow: number, alpha: number, r: number, g: number, b: number) {
-    const i = this.next;
-    this.next = (i + 1) % this.n;
-    this.pos.set([p.x, p.y, p.z], i * 3);
-    this.vel.set([v.x, v.y, v.z], i * 3);
-    this.life.set([0, span, size, alpha], i * 4);
-    this.col.set([r, g, b], i * 3);
-    this.grow[i] = grow;
-  }
-
-  clear() { this.life.fill(0); }
-
-  step(dt: number, drag: number, gravity: number) {
-    let k = 0;
-    const A = this.attr.array as Float32Array, C = this.cattr.array as Float32Array, V = this.vattr.array as Float32Array;
-    const f = Math.exp(-drag * dt);
-    for (let i = 0; i < this.n; i++) {
-      const span = this.life[i * 4 + 1];
-      if (!span) continue;
-      const age = (this.life[i * 4] += dt);
-      if (age >= span || dt < 0) { this.life[i * 4 + 1] = 0; continue; }
-      for (let j = 0; j < 3; j++) {
-        this.vel[i * 3 + j] *= f;
-        this.pos[i * 3 + j] += this.vel[i * 3 + j] * dt;
-        A[k * 4 + j] = this.pos[i * 3 + j];
-        V[k * 3 + j] = this.vel[i * 3 + j];
-        C[k * 4 + j] = this.col[i * 3 + j];
-      }
-      this.vel[i * 3 + 1] -= gravity * dt;
-      const u = age / span;
-      A[k * 4 + 3] = this.life[i * 4 + 2] + this.grow[i] * Math.sqrt(u);
-      C[k * 4 + 3] = this.life[i * 4 + 3] * (1 - u) * (1 - u) * Math.min(1, u * 12);
-      k++;
-    }
-    this.mesh.count = k;
-    this.mesh.visible = k > 0;
-    this.attr.needsUpdate = this.cattr.needsUpdate = this.vattr.needsUpdate = true;
-  }
-}
+/** seconds of air played through before a shot opens */
+const LEAD = 2.6;
 
 export class Effects {
   readonly group = new THREE.Group();
-  private spray: Puffs;
-  private sparks: Puffs;
-  private rain: THREE.LineSegments;
-  private rainU = { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uA: { value: 0 }, uVel: { value: new THREE.Vector3() }, uL: { value: new THREE.Color() } };
+  /** for the lens: heat over the road (0..1), and drops on the glass (0..1) */
+  heat = 0;
+  drops = 0;
+  private puffs: Puffs;
+  private sparks: Streaks;
+  private rain: Rain;
   private shade: CarShade;
-  private carry = new Float32Array(32);
+  private carry = Array.from({ length: 32 }, () => new Float32Array(6));
   private seed = 1;
+  private thin: Recipe;
+  private thick: Recipe;
+  private wind = new THREE.Vector3();
+  private lastCam = new THREE.Vector3(1e9, 0, 0);
+  private camV = new THREE.Vector3();
+  private pose: CarPose = { m: new THREE.Matrix4(), pos: new THREE.Vector3(), q: new THREE.Quaternion(), fwd: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3() };
 
-  constructor(private q: Quality, W: WorldUniforms, model: CarLevel, private lamps: Lamps | null) {
-    this.spray = new Puffs(q.particles, W, false, false);
-    this.sparks = new Puffs(Math.min(400, q.particles), W, true, true);
-    this.group.add(this.spray.mesh, this.sparks.mesh);
-
+  constructor(private q: Quality, W: WorldUniforms, model: CarLevel, private lamps: Lamps | null, private c: CircuitModel, private manifest: Manifest) {
+    this.puffs = new Puffs(q.particles, W);
+    this.sparks = new Streaks(Math.round(q.particles * 0.5));
+    this.rain = new Rain(Math.round(q.particles * 2.2));
     this.shade = new CarShade(model, 24);
-    this.group.add(this.shade.mesh);
-
-    const N = Math.round(q.particles * 1.6), p = new Float32Array(N * 6), e = new Float32Array(N * 2);
-    for (let i = 0; i < N; i++) {
-      const x = this.rand(), y = this.rand(), z = this.rand();
-      p.set([x, y, z, x, y, z], i * 6);
-      e.set([0, 1], i * 2);
-    }
-    const rg = new THREE.BufferGeometry();
-    rg.setAttribute("position", new THREE.BufferAttribute(p, 3));
-    rg.setAttribute("aEnd", new THREE.BufferAttribute(e, 1));
-    this.rain = new THREE.LineSegments(rg, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: this.rainU,
-      vertexShader: `attribute float aEnd; uniform float uT; uniform vec3 uCam, uVel; varying float vA;
-        void main(){ vec3 box = vec3(26.0, 14.0, 26.0); vec3 fall = vec3(1.2, -9.0, 0.6);
-          vec3 w = mod(position * box + fall * uT - uCam, box) - box * 0.5;
-          vec3 rel = fall - uVel; w += uCam - rel * 0.018 * aEnd;
-          vA = (1.0 - aEnd * 0.8) * smoothstep(13.0, 5.0, length(w - uCam)) * smoothstep(0.6, 2.0, length(w - uCam));
-          gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
-      fragmentShader: `uniform float uA; uniform vec3 uL; varying float vA; void main(){ gl_FragColor = vec4(uL, vA * uA); }`,
-    }));
-    this.rain.frustumCulled = false;
-    this.rain.renderOrder = 6;
-    this.rain.visible = false;
-    this.group.add(this.rain);
+    this.group.add(this.puffs.mesh, this.sparks.mesh, this.shade.mesh, this.rain.mesh);
+    const sand = c.biome === "desert";
+    this.thin = dust(sand ? [0.62, 0.52, 0.4] : [0.42, 0.4, 0.36], sand ? 0.045 : 0.018, 3.6);
+    this.thick = dust(sand ? [0.66, 0.55, 0.42] : [0.5, 0.45, 0.36], 0.24, 5);
   }
 
   private rand() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
 
-  private lastCam = new THREE.Vector3();
-  update(t: number, dtReal: number, dtRace: number, motion: Motion, field: Field, cam: THREE.Camera, w: { wet: number; rain: number }, sky: Sky) {
-    const P = new THREE.Vector3(), V = new THREE.Vector3();
-    const jumped = dtRace <= 0 && dtRace !== 0 ? true : Math.abs(dtRace) > 2;
-    if (jumped) { this.spray.clear(); this.sparks.clear(); }
-    const amb = sky.night ? 0.5 : 0.35 + 0.75 * smoothstep(-2, 25, sky.elevation);
-    this.spray.light.value.setRGB(amb, amb * 1.01, amb * 1.04);
+  update(t: number, dtReal: number, dtRace: number, motion: Motion, field: Field, cam: THREE.PerspectiveCamera, w: { wet: number; rain: number }, sky: Sky, onboard: boolean) {
+    const air = airAt(this.manifest, t);
+    this.wind.set(air.east * 0.5, 0, -air.north * 0.5); // slower near the ground than at the weather mast
+    this.puffs.light.uAir.value.copy(sky.air);
+    this.puffs.light.uBeam.value.copy(sky.sun.color).multiplyScalar(sky.sun.intensity / Math.PI);
+
+    const cut = this.lastCam.distanceToSquared(cam.position) > 60 * 60, jumped = Math.abs(dtRace) > 2 || dtRace < 0;
+    this.camV.subVectors(cam.position, this.lastCam).divideScalar(Math.max(dtReal, 0.004));
+    if (cut || this.camV.lengthSq() > 120 * 120) this.camV.set(0, 0, 0);
+    this.lastCam.copy(cam.position);
+
     this.shade.begin(sky.night && !!this.lamps);
     motion.cars.forEach((c, i) => {
-      if (!c.shown) return;
-      const pose = field.poses[i];
-      if (pose.pos.distanceToSquared(cam.position) < 700 * 700) this.shade.add(pose, sky.night ? this.lamps : null);
-      if (dtRace <= 0 || dtRace > 0.5 || !c.d) return;
-      const v = Math.hypot(c.vx, c.vy);
-      const d = pose.pos.distanceTo(cam.position);
-      if (d > 420) return;
-      const share = d < 60 ? 1 : d < 160 ? 0.6 : 0.3;
-      if (w.wet > 0.12 && v > 14) {
-        const rate = w.wet * smoothstep(12, 70, v) * 95 * share * (this.q.particles / 2500);
-        this.carry[i] += rate * dtRace;
-        while (this.carry[i] > 1) {
-          this.carry[i]--;
-          const rear = this.rand() < 0.75, s = this.rand() < 0.5 ? 1 : -1;
-          P.copy(pose.pos).addScaledVector(pose.fwd, (rear ? AXLE_R - 0.45 : AXLE_F - 0.4) - this.rand() * v * dtRace).addScaledVector(pose.right, s * (rear ? TRACK_R : TRACK_F) * (0.4 + this.rand() * 0.8));
-          P.y += 0.15 + this.rand() * 0.45;
-          V.copy(pose.fwd).multiplyScalar(v * (0.32 + this.rand() * 0.22));
-          V.x += (this.rand() - 0.5) * 3;
-          V.z += (this.rand() - 0.5) * 3;
-          V.y = 1.6 + this.rand() * 2.6 * (v / 60);
-          const g = 0.66 + this.rand() * 0.12;
-          this.spray.emit(P, V, 0.8 + this.rand() * 1.1, 0.5, 2.6 + this.rand() * 2.4, 0.13 * w.wet + 0.03, g, g * 1.01, g * 1.03);
-        }
-      } else if (d < 160 && v > 70 && w.wet < 0.1) {
-        // Titanium skids touch where the car is fastest and lowest.
-        const compress = Math.max(0, -c.accel) * 0.02 + Math.abs(c.latAccel) * 0.012 + (Math.abs(c.grade) > 0.05 ? 0.5 : 0);
-        const chance = smoothstep(74, 92, v) * compress * 26 * dtRace;
-        if (this.rand() < chance) {
-          const n = 3 + Math.floor(this.rand() * 9);
-          for (let k = 0; k < n; k++) {
-            P.copy(pose.pos).addScaledVector(pose.fwd, -1.3 - this.rand() * 0.6).addScaledVector(pose.right, (this.rand() - 0.5) * 0.7);
-            P.y += 0.03;
-            V.copy(pose.fwd).multiplyScalar(v * (0.55 + this.rand() * 0.3)).addScaledVector(pose.right, (this.rand() - 0.5) * 5);
-            V.y = this.rand() * 3.4;
-            this.sparks.emit(P, V, 0.12 + this.rand() * 0.35, 0.018, 0, 1, 9, 4.4 + this.rand() * 2, 1.2);
-          }
-        }
-      }
+      if (c.shown && field.poses[i].pos.distanceToSquared(cam.position) < 700 * 700) this.shade.add(field.poses[i], sky.night ? this.lamps : null);
     });
     this.shade.end();
-    const step = Math.max(0, Math.min(0.1, dtRace));
-    this.spray.step(step, 1.5, 0.8);
-    this.sparks.step(step, 1.1, 9.8);
 
-    this.rain.visible = w.rain > 0.05;
-    if (this.rain.visible) {
-      const camV = V.copy(cam.position).sub(this.lastCam).divideScalar(Math.max(dtReal, 0.004));
-      if (camV.length() > 110) camV.set(0, 0, 0);
-      this.rainU.uVel.value.lerp(camV, 0.3);
-      this.rainU.uT.value = t % 500;
-      this.rainU.uCam.value.copy(cam.position);
-      this.rainU.uA.value = 0.34 * w.rain;
-      this.rainU.uL.value.setRGB(amb * 0.8, amb * 0.84, amb * 0.9);
+    if (cut || jumped) this.lead(t, motion, cam, w.wet);
+    else if (dtRace > 0) {
+      const dt = Math.min(dtRace, 0.25);
+      motion.cars.forEach((c, i) => { if (c.shown) this.emit(t, dt, c, i, field.poses[i], cam, w.wet); });
+      this.puffs.step(dt, this.wind);
+      this.sparks.step(dt);
     }
-    this.lastCam.copy(cam.position);
+    this.sparks.view.uCamV.value.copy(this.camV);
+    this.sparks.view.uPix.value = Math.tan((cam.fov * Math.PI) / 360) / 540;
+    this.tails(t, motion, field, cam, w.wet);
+
+    this.rain.update(t, cam.position, this.camV, w.rain, sky.air);
+    // hot tarmac shimmers in the dry; how hot it was is recorded
+    this.heat = smoothstep(26, 46, air.track) * (1 - smoothstep(0, 0.2, w.wet));
+    this.drops = onboard ? w.rain : 0;
+  }
+
+  /** Play the seconds before this moment through, so the air is already right when a picture starts. */
+  private lead(t: number, motion: Motion, cam: THREE.PerspectiveCamera, wet: number) {
+    this.puffs.clear();
+    this.sparks.clear();
+    for (const c of this.carry) c.fill(0);
+    const h = 0.1;
+    for (let u = t - LEAD; u < t - h / 2; u += h) {
+      motion.update(u);
+      motion.cars.forEach((c, i) => {
+        if (!c.shown) return;
+        place(c, this.pose);
+        this.emit(u, h, c, i, this.pose, cam, wet);
+      });
+      this.puffs.step(h, this.wind);
+      this.sparks.step(h);
+    }
+    motion.update(t);
+  }
+
+  /** How many puffs of one kind are due: `per` a second, carried over between pictures. */
+  private due(car: number, kind: number, per: number, dt: number) {
+    const c = this.carry[car], n = (c[kind] += Math.max(0, per) * dt), whole = Math.min(40, Math.floor(n));
+    c[kind] = n - Math.floor(n);
+    return whole;
+  }
+
+  private emit(t: number, dt: number, c: CarState, i: number, pose: CarPose, cam: THREE.PerspectiveCamera, wet: number) {
+    const d = pose.pos.distanceTo(cam.position), seen = (d * cam.fov) / 40;
+    if (d > 520) return;
+    const v = Math.hypot(c.vx, c.vy), g = c.pz, r = () => this.rand();
+    // cars that fill less of the picture get fewer, larger puffs
+    const share = (seen < 45 ? 1 : seen < 110 ? 0.6 : 0.3) * Math.min(1, this.q.particles / 2500), dense = share ** -0.6, big = share ** -0.25;
+    /** a point on the car as it was at a random moment of this step */
+    const at = (x: number, y: number, z: number) => { P.copy(pose.pos).addScaledVector(pose.fwd, x - r() * v * dt).addScaledVector(pose.right, z); P.y += y; };
+    const go = (fwd: number, up: number, side: number) => { V.copy(pose.fwd).multiplyScalar(fwd).addScaledVector(pose.right, side); V.y += up; };
+    const soak = smoothstep(0.08, 0.7, wet), quick = smoothstep(9, 62, v);
+
+    if (soak > 0) {
+      const k = soak * (0.35 + 0.65 * quick) * dense;
+      for (let n = this.due(i, 0, v * 1.5 * share * smoothstep(5, 14, v), dt); n > 0; n--) {
+        const s = r() < 0.5 ? 1 : -1;
+        at(AXLE_R - 0.35, 0.12 + r() * 0.42, s * (TRACK_R + (r() - 0.5) * 0.36));
+        go(v * (0.34 + r() * 0.26), (1.4 + r() * 3.4) * quick, s * (0.2 + r() * 1.7) + (r() - 0.5));
+        this.puffs.emit(P, V, g, PLUME, k, big, r(), r());
+      }
+      for (let n = this.due(i, 1, v * 0.6 * share * smoothstep(14, 30, v), dt); n > 0; n--) {
+        at(-2.45, 0.3 + r() * 0.5, (r() - 0.5) * 0.9);
+        go(v * (0.42 + r() * 0.22), (3 + r() * 4.4) * quick, (r() - 0.5) * 1.6);
+        this.puffs.emit(P, V, g, TAIL, k, big, r(), r());
+      }
+      if (seen < 60) for (let n = this.due(i, 2, v * 0.55 * share, dt); n > 0; n--) {
+        const s = r() < 0.5 ? 1 : -1;
+        at(AXLE_F - 0.3, 0.08 + r() * 0.2, s * (TRACK_F + 0.15));
+        go(v * (0.55 + r() * 0.25), 1.2 + r() * 2.2 * quick, s * (1.5 + r() * 2.6));
+        this.puffs.emit(P, V, g, FAN, k, 1, r(), r());
+      }
+      for (let n = this.due(i, 3, v * 0.09 * share * quick, dt); n > 0; n--) {
+        at(-4 - r() * 6, 0.9 + r() * 0.9, (r() - 0.5) * 3);
+        go(v * 0.12, 0.3, (r() - 0.5) * 1.2);
+        this.puffs.emit(P, V, g, MIST, k, big, r(), r());
+      }
+      if (wet > 0.3) return;
+    }
+
+    const dry = 1 - soak;
+    if (c.d && v > 0.8 && v < 30 && c.throttle > 25 && c.accel > 2.5) {
+      const slip = (0.45 + 0.55 * (c.throttle / 100)) * (1 - v / 30) * dry;
+      for (let n = this.due(i, 2, 70 * slip * share, dt); n > 0; n--) {
+        const s = r() < 0.5 ? 1 : -1;
+        at(AXLE_R - 0.3, 0.06 + r() * 0.12, s * (TRACK_R + (r() - 0.5) * 0.3));
+        go(v * 0.25 - 1 - r() * 2.4, 0.3 + r() * 0.8, (r() - 0.5) * 1.8);
+        this.puffs.emit(P, V, g, WHEELSPIN, slip * dense, big, r(), r());
+      }
+    }
+    if (c.d && c.brake && v > 45 && c.accel < -22 && seen < 70) {
+      for (let n = this.due(i, 4, 26 * share, dt); n > 0; n--) {
+        const s = r() < 0.5 ? 1 : -1;
+        at(AXLE_F - 0.15, 0.25 + r() * 0.2, s * (TRACK_F - 0.05));
+        go(v * 0.7, 0.4 + r() * 0.8, s * (0.5 + r()));
+        this.puffs.emit(P, V, g, CARBON, dry, 1, r(), r());
+      }
+    }
+    // the feed itself has to put a moving car well beyond the edge before it raises a cloud
+    const beyond = c.inPit ? 0 : Math.abs(c.lat) - (c.lat > 0 ? this.c.left[c.i] : this.c.right[c.i]);
+    const off = smoothstep(1.6, 3.2, beyond) * smoothstep(6, 18, v);
+    if (off > 0) for (let n = this.due(i, 5, v * 1.3 * share, dt); n > 0; n--) {
+      const s = r() < 0.5 ? 1 : -1;
+      at(AXLE_R - 0.3, 0.1 + r() * 0.3, s * TRACK_R);
+      go(v * (0.25 + r() * 0.2), 0.8 + r() * 2.2, s * r() * 1.6);
+      this.puffs.emit(P, V, g, this.thick, off * dry * dense, big, r(), r());
+    } else if (v > 30 && !c.inPit) for (let n = this.due(i, 5, v * 0.16 * share, dt); n > 0; n--) {
+      at(-2.6 - r() * 2, 0.15 + r() * 0.35, (r() - 0.5) * 1.8);
+      go(v * 0.22, 0.5 + r() * 0.8, (r() - 0.5) * 2);
+      this.puffs.emit(P, V, g, this.thin, dry * smoothstep(30, 60, v) * dense, big, r(), r());
+    }
+
+    if (c.d && v > 58 && d < 260) this.skid(t, dt, c, v, g, at, go);
+  }
+
+  /** Titanium blocks under the floor meet the road where a car is pressed down hardest: at speed, in dips, on full tanks. */
+  private skid(t: number, dt: number, c: CarState, v: number, g: number, at: (x: number, y: number, z: number) => void, go: (f: number, u: number, s: number) => void) {
+    const z = this.c.centre, h = 14, dip = (z.lerp(z.z, c.s + h) - 2 * z.lerp(z.z, c.s) + z.lerp(z.z, c.s - h)) / (h * h), push = v * v * dip;
+    const bump = smoothstep(0.62, 0.95, fract(Math.sin(Math.floor(c.s / 11) * 127.1) * 43758.5)), full = 1 - t / this.manifest.t_max;
+    const down = smoothstep(68, 90, v) * (0.5 + 0.35 * full) + 0.75 * smoothstep(6, 34, push) + 0.2 * smoothstep(15, 45, Math.max(0, -c.accel));
+    const hit = Math.max(0, down * (0.25 + 0.75 * bump) - 0.3);
+    if (hit <= 0) return;
+    const r = () => this.rand(), i = c.d!.grid ?? 0;
+    for (let n = this.due(i % 32, 4, 620 * hit * Math.min(1, this.q.particles / 2500), dt); n > 0; n--) {
+      const side = (r() < 0.5 ? 1 : -1) * (0.12 + r() * 0.2);
+      at(-0.7 - r() * 1.3, 0.02, side);
+      go(v * (0.4 + r() * 0.52), 0.4 + r() * r() * 7.5, side * 3 + (r() - 0.5) * 7);
+      this.sparks.emit(P, V, g + 0.012, 0.12 + r() * r() * 0.85);
+      if (n % 7 === 0) { P.y = g + 0.1; V.y = 0; this.sparks.emit(P, V, g, 0.18, 1); }
+    }
+  }
+
+  /** Rain lamps of the nearest cars glow in the spray behind them. */
+  private tails(t: number, motion: Motion, field: Field, cam: THREE.Camera, wet: number) {
+    const u = this.puffs.light.uTail.value;
+    for (const x of u) x.w = 0;
+    if (wet < 0.25) return;
+    const near = motion.cars.map((c, i) => ({ c, p: field.poses[i], d: c.shown && c.d ? field.poses[i].pos.distanceToSquared(cam.position) : Infinity })).filter((x) => x.d < 160 * 160).sort((a, b) => a.d - b.d).slice(0, TAILS);
+    near.forEach(({ p }, k) => {
+      P.copy(p.pos).addScaledVector(p.fwd, -2.75);
+      u[k].set(P.x, P.y + 0.36, P.z, Math.sin(t * 25) > 0 ? 0.85 : 0.03);
+    });
   }
 }
+
+/** Falling drops around the camera, drawn as long as they move while a shutter is open. */
+class Rain {
+  readonly mesh: THREE.LineSegments;
+  private u = { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uA: { value: 0 }, uVel: { value: new THREE.Vector3() }, uL: { value: new THREE.Color() } };
+
+  constructor(n: number) {
+    const p = new Float32Array(n * 6), e = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      const x = Math.random(), y = Math.random(), z = Math.random();
+      p.set([x, y, z, x, y, z], i * 6);
+      e.set([0, 1], i * 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+    g.setAttribute("aEnd", new THREE.BufferAttribute(e, 1));
+    this.mesh = new THREE.LineSegments(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: this.u,
+      vertexShader: /* glsl */ `attribute float aEnd; uniform float uT; uniform vec3 uCam, uVel; varying float vA;
+        void main(){
+          // half the drops close by, half in a larger box that fills the middle distance
+          float far = step(0.5, fract(position.x * 97.0)); vec3 box = mix(vec3(18.0, 11.0, 18.0), vec3(60.0, 26.0, 60.0), far);
+          vec3 fall = vec3(1.2, -8.6 - 1.4 * fract(position.z * 53.0), 0.6);
+          vec3 w = mod(position * box + fall * uT - uCam, box) - box * 0.5;
+          vec3 path = (fall - uVel) * 0.011; w += uCam - path * aEnd;
+          float d = length(w - uCam);
+          // the longer the line a drop is smeared over, the fainter it gets; past a few metres it is thinner than a pixel
+          vA = min(1.0, 0.13 / length(path)) * smoothstep(0.7, 2.2, d) * min(1.0, 7.0 / d) * smoothstep(box.x * 0.5, box.x * 0.33, d) * (0.6 + 0.4 * aEnd);
+          gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
+      fragmentShader: /* glsl */ `uniform float uA; uniform vec3 uL; varying float vA; void main(){ gl_FragColor = vec4(uL, vA * uA); }`,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 7;
+    this.mesh.visible = false;
+    this.mesh.name = "rain";
+  }
+
+  update(t: number, cam: THREE.Vector3, camV: THREE.Vector3, rain: number, light: THREE.Color) {
+    this.mesh.visible = rain > 0.05;
+    if (!this.mesh.visible) return;
+    this.u.uT.value = t % 500;
+    this.u.uCam.value.copy(cam);
+    this.u.uVel.value.lerp(camV, 0.3);
+    this.u.uA.value = 0.5 * rain;
+    this.u.uL.value.copy(light).multiplyScalar(1.5);
+  }
+}
+
+const P = new THREE.Vector3(), V = new THREE.Vector3();
+const fract = (v: number) => v - Math.floor(v);

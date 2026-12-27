@@ -238,7 +238,7 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const fronts = garageFronts(c);
   const buildings = buildBuildings(c, W, blockers, dark, fronts);
   const before = blockers.length;
-  buildStands(c, yard, rows, signs, boards, blockers, q.crowd, night);
+  const tops = buildStands(c, yard, rows, signs, boards, blockers, q.crowd, night);
   const stands = blockers.slice(before);
   buildPits(c, m, fronts, yard, signs, figures, night, pitHeight(c.file.key));
   const lights = buildGantry(c, yard, signs, `${event} ${m.year}`, place[0]) as THREE.InstancedMesh;
@@ -249,6 +249,7 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const trees = new Trees(c, W, q, blockers, sheets);
   group.add(buildings, works, side.group, extras, lights, trees.group);
   figures.each((x, y, z) => trees.block(x, y, z + 1.9)); // trackside cameras look past people, not through them
+  for (const [x, y, z] of tops) trees.block(x, y, z);
   if (crowd) group.add(crowd);
   if (lettering) group.add(lettering);
   if (night) group.add(buildLamps(c, W, lamps));

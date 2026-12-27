@@ -100,6 +100,19 @@ export function wetnessAt(m: Manifest, t: number): { wet: number; rain: number }
   return { wet: Math.max(a[1] + (b[1] - a[1]) * u, (a[2] + (b[2] - a[2]) * u) * 0.45), rain: a[2] + (b[2] - a[2]) * u };
 }
 
+/** Recorded track temperature and wind (m/s towards east and north), blended between the feed's one-minute rows. */
+export function airAt(m: Manifest, t: number): { track: number; east: number; north: number } {
+  const w = m.weather;
+  if (!w.length) return { track: 25, east: 0, north: 0 };
+  let i = 0;
+  while (i + 1 < w.length && w[i + 1][0] <= t) i++;
+  const a = w[i], b = w[Math.min(i + 1, w.length - 1)], u = b[0] > a[0] ? Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))) : 0;
+  // the feed gives the direction the wind comes from
+  const at = (r: typeof a, f: (x: number) => number) => -r[5] * f((r[6] * Math.PI) / 180);
+  const mix = (x: number, y: number) => x + (y - x) * u;
+  return { track: mix(a[2], b[2]), east: mix(at(a, Math.sin), at(b, Math.sin)), north: mix(at(a, Math.cos), at(b, Math.cos)) };
+}
+
 export function fmtTime(t: number): string {
   const s = Math.max(0, Math.floor(Math.abs(t)));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);

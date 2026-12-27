@@ -17,7 +17,7 @@ import { Field } from "./field";
 import { buildGround, buildWater, classMap, groundMaterial } from "./ground";
 import { Lamps } from "./lamps";
 import { loadPaint } from "./paint";
-import { Post } from "./post";
+import { JETS, Post, type LensState } from "./post";
 import type { Quality } from "./quality";
 import { buildScenery, type Scenery } from "./scenery";
 import { setTier, worldUniforms, type WorldUniforms } from "./shared";
@@ -101,7 +101,7 @@ export class Stage {
     const field = new Field(data.manifest, data, motion, q, W, model, paint);
     const director = new Director(data, circuit, motion, placeTowers(circuit, scenery.blockers, scenery.trees.canopy));
     if (wall) scenery.casters.push(wall);
-    const stage = new Stage(r, data, clock, q, circuit, W, world, scenery, motion, field, director, new Effects(q, W, model[2], lamps), lamps);
+    const stage = new Stage(r, data, clock, q, circuit, W, world, scenery, motion, field, director, new Effects(q, W, model[2], lamps, circuit, data.manifest), lamps);
     stage.post = await Post.create(r, stage.scene, stage.cameras.camera, q, W.uNoise.value);
     onStage("Compiling shaders", 0.9);
     await breathe();
@@ -166,7 +166,7 @@ export class Stage {
     const cut = this.cameras.cutCount !== this.cut;
     this.cut = this.cameras.cutCount;
     this.post.render(Math.min(dt, 0.1), {
-      cut, moving: clock.playing && !clock.waiting, exposure: this.sky.exposure, focus: this.cameras.focus, dof: this.cameras.dof, cars: this.nearCars(), wet: this.W.uWet.value, night: this.sky.night,
+      cut, moving: clock.playing && !clock.waiting, exposure: this.sky.exposure, focus: this.cameras.focus, dof: this.cameras.dof, cars: this.nearCars(), wet: this.W.uWet.value, night: this.sky.night, lens: this.lens(),
     });
     this.onFrame?.(dt, dtRace);
     this.governor(dt);
@@ -181,8 +181,8 @@ export class Stage {
     if (Math.abs(t - this.lightAt) > 4) {
       const cloud = cloudAt(this.data.manifest, t, this.sky.elevation);
       const lit = !!this.lamps;
-      this.sky.update(t, cloud, w.wet, lit, this.lightAt < -1e8);
-      if (this.lightAt < -1e8) this.sky.update(t, cloudAt(this.data.manifest, t, this.sky.elevation), w.wet, lit, true);
+      this.sky.update(t, cloud, w, lit, this.lightAt < -1e8);
+      if (this.lightAt < -1e8) this.sky.update(t, cloudAt(this.data.manifest, t, this.sky.elevation), w, lit, true);
       this.post?.film.uniforms.get("uTint")!.value.set(...(this.sky.night ? [1, 1, 1] : [1.03, 1, 0.96]) as [number, number, number]);
       this.lightAt = t;
     }
@@ -194,12 +194,13 @@ export class Stage {
     while (f + 1 < flags.length && flags[f + 1][0] <= t) f++;
     this.scenery.update(t, flags[f][1], t - flags[f][0]);
     motion.update(t);
-    field.update(t, dtRace, cameras.camera, cameras.focus, w.wet, cameras.shot?.kind === "cockpit" ? cameras.onboard : -1);
+    field.place();
     cameras.update(t, dt, dtRace, this.clock.speed);
+    field.update(t, dtRace, cameras.camera, cameras.focus, w.wet, cameras.shot?.kind === "cockpit" ? cameras.onboard : -1);
     this.scenery.trees.update(cameras.camera.position, this.q.name === "ultra" ? 260 : this.q.name === "high" ? 170 : 90);
     const sh = cameras.shot;
     W.uClear.value = sh && sh.tower >= 0 ? cameras.camera.position.distanceTo(cameras.focus) - 5 : cameras.onboard >= 0 ? 0 : 6;
-    this.effects.update(t, dt, dtRace, motion, field, cameras.camera, w, this.sky);
+    this.effects.update(t, dt, dtRace, motion, field, cameras.camera, w, this.sky, cameras.onboard >= 0);
     if (this.lamps && this.sky.night) this.sky.keyDir.copy(this.lamps.update(cameras.focus, this.sky.sun.intensity));
     this.sky.aim(cameras.focus, cameras.focusRadius);
   }
@@ -211,6 +212,21 @@ export class Stage {
     for (const b of this.scenery.stands) d = Math.min(d, Math.hypot(b.x - p.x, -b.y - p.z) - b.r);
     return Math.min(1, Math.max(0, 1 - d / 220));
   }
+
+  /** What the glass and the hot air in front of it do: drops, shimmer over the road, exhaust heat. */
+  private lens(): LensState {
+    const s = this.lensState, cam = this.cameras.camera, zoom = 40 / cam.fov;
+    s.time = this.clock.t;
+    s.heat = this.effects.heat;
+    s.drops = this.effects.drops;
+    s.jets.length = 0;
+    if (this.cameras.onboard >= 0) return s;
+    this.motion.cars.map((c, i) => ({ c, p: this.field.poses[i], d: c.shown && c.d ? this.field.poses[i].pos.distanceTo(cam.position) : Infinity }))
+      .filter((x) => x.d < 45 * zoom && x.c.throttle > 20).sort((a, b) => a.d - b.d).slice(0, JETS)
+      .forEach(({ c, p, d }) => s.jets.push({ p, d, power: (c.throttle / 100) * (1 - 0.6 * this.W.uWet.value) }));
+    return s;
+  }
+  private lensState: LensState = { time: 0, heat: 0, drops: 0, jets: [] };
 
   private near = Array.from({ length: 6 }, () => ({ pos: new THREE.Vector3(), step: new THREE.Vector3(), fwd: new THREE.Vector3() }));
   /** where each car was in the last picture */

@@ -183,8 +183,13 @@ export class Trees {
     this.count = placed.length;
     this.canopy = new Float32Array(c.grid.n * c.grid.m);
     for (const t of placed) {
-      const i = Math.round((t.x - c.grid.x0) / c.grid.step), j = Math.round((t.y - c.grid.y0) / c.grid.step);
-      if (i >= 0 && j >= 0 && i < c.grid.n && j < c.grid.m) this.canopy[j * c.grid.n + i] = Math.max(this.canopy[j * c.grid.n + i], t.z + t.h);
+      // every cell the crown reaches into, not just the one the trunk stands in
+      const at = (v: number, o: number) => Math.round((v - o) / c.grid.step), r = t.h * t.w * 0.45;
+      for (let j = Math.max(0, at(t.y - r, c.grid.y0)); j <= Math.min(c.grid.m - 1, at(t.y + r, c.grid.y0)); j++) {
+        for (let i = Math.max(0, at(t.x - r, c.grid.x0)); i <= Math.min(c.grid.n - 1, at(t.x + r, c.grid.x0)); i++) {
+          this.canopy[j * c.grid.n + i] = Math.max(this.canopy[j * c.grid.n + i], t.z + t.h);
+        }
+      }
     }
     this.cover = (x, y) => {
       const i = Math.round((x - c.grid.x0) / c.grid.step), j = Math.round((y - c.grid.y0) / c.grid.step);

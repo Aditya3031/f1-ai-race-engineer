@@ -17,6 +17,7 @@ const ROOF: Record<number, (name: string) => "flat" | "tent" | null> = {
 const SEATS: Record<number, string[]> = { 7: ["#23406f", "#c8322a", "#d9b53a"], 14: ["#1e6b3a", "#d8b62c", "#2c56a0"], 63: ["#a5242c", "#d9d4c8", "#8e8a80"] };
 
 export function buildStands(c: CircuitModel, yard: Yard, rows: Rows, signs: Signs, boards: string[], blockers: Scenery["blockers"], crowd: boolean, night: boolean) {
+  const tops: [number, number, number][] = []; // how high it stands, every few metres, for camera sightlines
   const rand = rng(c.file.key + 17);
   const seats = SEATS[c.file.key] ?? ["#23406f", "#c8322a", "#8d949b"];
   for (const item of c.file.buildings) {
@@ -55,6 +56,10 @@ export function buildStands(c: CircuitModel, yard: Yard, rows: Rows, signs: Sign
     const z0 = g0 + 1.6, zTop = z0 + (n - 1) * rise;
     const roof = depth > 9 ? (ROOF[c.file.key] ?? (() => (depth > 14 ? "flat" : null)))(item.n ?? "") : null;
     blockers.push({ x: cx, y: cy, r: Math.hypot(depth, len) / 2, top: zTop + (roof ? 9 : 2) });
+    for (let v = f0 - (roof ? 4 : 0); v <= f1 + (roof ? 6 : 0); v += 5) {
+      const [a, b] = wide(v);
+      for (let u = a; u <= b + 4.9; u += 5) tops.push([cx - fy * Math.min(u, b) + fx * v, cy + fx * Math.min(u, b) + fy * v, zTop + (roof ? 11 : 2)]);
+    }
     const seat = seats[Math.floor(rand() * seats.length)], tint = seat.match(/\w\w/g)!.map((h) => (parseInt(h, 16) / 255) ** 2.2);
     const lean = [fx * 0.6, 0.8, -fy * 0.6];
     const w = yard.at(cx, cy);
@@ -141,4 +146,5 @@ export function buildStands(c: CircuitModel, yard: Yard, rows: Rows, signs: Sign
       }
     }
   }
+  return tops;
 }

@@ -15,6 +15,7 @@ import { loadCar } from "./car";
 import { Effects } from "./effects";
 import { Field } from "./field";
 import { buildGround, buildWater, classMap, groundMaterial } from "./ground";
+import { Lamps } from "./lamps";
 import { loadPaint } from "./paint";
 import { Post } from "./post";
 import type { Quality } from "./quality";
@@ -88,15 +89,20 @@ export class Stage {
     const night = Sky.isNight(data.manifest.start_epoch, data.circuit.lat, data.circuit.lon);
     const scenery = buildScenery(circuit, W, q, night, sheets, data.manifest, info);
     world.add(scenery.group);
-    if (night) W.uFloodMap.value = floodMap(circuit, scenery.lamps);
+    let lamps: Lamps | null = null;
+    if (night) {
+      const f = floodMap(circuit, scenery.lamps);
+      W.uFloodMap.value = f.map;
+      lamps = new Lamps(scenery.lamps, f.gain, W);
+    }
     onStage("Rolling out the cars", 0.8);
     await breathe();
     const motion = new Motion(data, circuit, info);
     const field = new Field(data.manifest, data, motion, q, W, model, paint);
     const director = new Director(data, circuit, motion, placeTowers(circuit, scenery.blockers, scenery.trees.canopy));
     if (wall) scenery.casters.push(wall);
-    const stage = new Stage(r, data, clock, q, circuit, W, world, scenery, motion, field, director, night);
-    stage.post = await Post.create(r, stage.scene, stage.cameras.camera, q);
+    const stage = new Stage(r, data, clock, q, circuit, W, world, scenery, motion, field, director, new Effects(q, W, model[2], lamps), lamps);
+    stage.post = await Post.create(r, stage.scene, stage.cameras.camera, q, W.uNoise.value);
     onStage("Compiling shaders", 0.9);
     await breathe();
     stage.step(clock.t, 0, 0);
@@ -106,16 +112,14 @@ export class Stage {
 
   private sky: Sky;
   private post!: Post;
-  readonly effects: Effects;
 
-  private constructor(readonly renderer: THREE.WebGLRenderer, private data: ReplayData, private clock: RaceClock, readonly q: Quality, circuit: CircuitModel, private W: WorldUniforms, world: THREE.Group, private scenery: Scenery, motion: Motion, field: Field, director: Director, private floodlit: boolean) {
+  private constructor(readonly renderer: THREE.WebGLRenderer, private data: ReplayData, private clock: RaceClock, readonly q: Quality, circuit: CircuitModel, private W: WorldUniforms, world: THREE.Group, private scenery: Scenery, motion: Motion, field: Field, director: Director, readonly effects: Effects, private lamps: Lamps | null) {
     this.circuit = circuit;
     this.motion = motion;
     this.field = field;
     this.director = director;
     this.scene.add(world, field.group);
-    this.effects = new Effects(q, W);
-    this.scene.add(this.effects.group);
+    this.scene.add(effects.group);
     this.sky = new Sky(renderer, this.scene, circuit, W, q, data.manifest.start_epoch, scenery.casters);
     this.cameras = new Cameras(circuit, motion, field, director);
   }
@@ -162,7 +166,7 @@ export class Stage {
     const cut = this.cameras.cutCount !== this.cut;
     this.cut = this.cameras.cutCount;
     this.post.render(Math.min(dt, 0.1), {
-      cut, moving: clock.playing && !clock.waiting, exposure: this.sky.exposure, focus: this.cameras.focus, dof: this.cameras.dof, cars: this.nearCars(),
+      cut, moving: clock.playing && !clock.waiting, exposure: this.sky.exposure, focus: this.cameras.focus, dof: this.cameras.dof, cars: this.nearCars(), wet: this.W.uWet.value, night: this.sky.night,
     });
     this.onFrame?.(dt, dtRace);
     this.governor(dt);
@@ -176,8 +180,10 @@ export class Stage {
     const w = wetnessAt(this.data.manifest, t);
     if (Math.abs(t - this.lightAt) > 4) {
       const cloud = cloudAt(this.data.manifest, t, this.sky.elevation);
-      this.sky.update(t, cloud, w.wet, this.floodlit, this.lightAt < -1e8);
-      if (this.lightAt < -1e8) this.sky.update(t, cloudAt(this.data.manifest, t, this.sky.elevation), w.wet, this.floodlit, true);
+      const lit = !!this.lamps;
+      this.sky.update(t, cloud, w.wet, lit, this.lightAt < -1e8);
+      if (this.lightAt < -1e8) this.sky.update(t, cloudAt(this.data.manifest, t, this.sky.elevation), w.wet, lit, true);
+      this.post?.film.uniforms.get("uTint")!.value.set(...(this.sky.night ? [1, 1, 1] : [1.03, 1, 0.96]) as [number, number, number]);
       this.lightAt = t;
     }
     W.uWet.value = w.wet;
@@ -194,6 +200,7 @@ export class Stage {
     const sh = cameras.shot;
     W.uClear.value = sh && sh.tower >= 0 ? cameras.camera.position.distanceTo(cameras.focus) - 5 : cameras.onboard >= 0 ? 0 : 6;
     this.effects.update(t, dt, dtRace, motion, field, cameras.camera, w, this.sky);
+    if (this.lamps && this.sky.night) this.sky.keyDir.copy(this.lamps.update(cameras.focus, this.sky.sun.intensity));
     this.sky.aim(cameras.focus, cameras.focusRadius);
   }
 

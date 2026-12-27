@@ -60,7 +60,8 @@ export const WEAR_W = 18, WEAR_L = 170;
 /**
  * Wear on the road, drawn once and repeated along the lap. Illustrative: nobody
  * surveyed the marks, but the shader only shows skids where the field brakes.
- *   R skid strokes   G fine lengthwise streaks   B paving strips and patches   A sealed cracks
+ *   R skid strokes   G the rubbered groove (dark = rubber)   B paving strips, patches, stains   A joints and sealed cracks
+ * R and G are read along the racing line, B and A across the road's own width.
  */
 export function wearTexture(seed: number, low: boolean): THREE.DataTexture {
   const w = low ? 512 : 1024, h = low ? 1024 : 2048;
@@ -77,60 +78,83 @@ export function wearTexture(seed: number, low: boolean): THREE.DataTexture {
   };
   const wrapY = (g: CanvasRenderingContext2D, f: () => void) => { for (const o of [-h, 0, h]) { g.save(); g.translate(0, o); f(); g.restore(); } };
 
+  // one tyre mark: fades in, bites, stops
+  const mark = (g: CanvasRenderingContext2D, x: number, y: number, L: number, bend: number, width: number, rgb: string, a: number) => {
+    const grad = g.createLinearGradient(0, y, 0, y + L);
+    grad.addColorStop(0, `rgba(${rgb},0)`);
+    grad.addColorStop(0.3, `rgba(${rgb},${a})`);
+    grad.addColorStop(0.85, `rgba(${rgb},${a * 0.9})`);
+    grad.addColorStop(1, `rgba(${rgb},0)`);
+    g.strokeStyle = grad;
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + bend * 0.2, y + L * 0.6, x + bend, y + L);
+    g.stroke();
+  };
+  const spread = () => rand() + rand() + rand() - 1.5; // roughly bell-shaped, -1.5..1.5
+
   const skids = sheet((g) => {
-    for (let i = 0; i < 74; i++) {
-      const x = (WEAR_W / 2 + (rand() + rand() - 1) * 4.2) * px, y = rand() * h, L = (6 + rand() ** 2 * 52) * py;
-      const pair = rand() < 0.45, bend = (rand() - 0.5) * 1.6 * px, a = 0.16 + rand() * 0.5, wide = (0.16 + rand() * 0.16) * px;
+    for (let i = 0; i < 96; i++) {
+      const x = (WEAR_W / 2 + spread() * 2.6) * px, y = rand() * h, L = (5 + rand() ** 2 * 60) * py;
+      const pair = rand() < 0.45, bend = spread() * 0.9 * px, a = 0.2 + rand() * 0.6, wide = (0.18 + rand() * 0.16) * px;
       wrapY(g, () => {
-        for (const o of pair ? [0, 1.6 * px] : [0]) {
-          const grad = g.createLinearGradient(0, y, 0, y + L);
-          grad.addColorStop(0, "rgba(255,255,255,0)");
-          grad.addColorStop(0.25, `rgba(255,255,255,${a})`);
-          grad.addColorStop(0.92, `rgba(255,255,255,${a * 0.9})`);
-          grad.addColorStop(1, "rgba(255,255,255,0)");
-          g.strokeStyle = grad;
-          // two ribs with a paler middle, the way a loaded tyre marks the road
-          for (const k of [-0.32, 0.32]) {
-            g.lineWidth = wide * 0.42;
-            g.beginPath();
-            g.moveTo(x + o + k * wide, y);
-            g.quadraticCurveTo(x + o + k * wide + bend * 0.2, y + L * 0.6, x + o + k * wide + bend, y + L);
-            g.stroke();
-          }
-        }
+        // two ribs with a paler middle, the way a loaded tyre marks the road
+        for (const o of pair ? [0, 1.6 * px] : [0]) for (const k of [-0.32, 0.32]) mark(g, x + o + k * wide, y, L, bend, wide * 0.42, "255,255,255", a);
       });
     }
   }, "#000");
 
-  const streaks = sheet((g) => {
-    for (let i = 0; i < 2600; i++) {
-      const x = rand() * w, y = rand() * h, L = (2 + rand() * 26) * py, v = rand() < 0.5 ? 0 : 255;
-      g.strokeStyle = `rgba(${v},${v},${v},${0.03 + rand() * 0.1})`;
-      g.lineWidth = 1 + rand() * 0.14 * px;
-      wrapY(g, () => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rand() - 0.5) * 2, y + L); g.stroke(); });
+  // the groove: rubber laid by hundreds of passes that never quite overlap
+  const groove = sheet((g) => {
+    for (let i = 0; i < 1500; i++) {
+      const wander = rand() < 0.8 ? 0.62 : 1.7;
+      const x = (WEAR_W / 2 + (rand() < 0.5 ? -0.8 : 0.8) + spread() * wander) * px, y = rand() * h, L = (10 + rand() * 60) * py;
+      wrapY(g, () => mark(g, x, y, L, spread() * 0.35 * px, (0.05 + rand() ** 2 * 0.3) * px, "0,0,0", 0.05 + rand() * 0.13));
     }
-  }, "#808080");
+    for (let i = 0; i < 420; i++) {
+      const x = rand() * w, y = rand() * h;
+      wrapY(g, () => mark(g, x, y, (4 + rand() * 30) * py, spread() * 0.3 * px, (0.03 + rand() * 0.12) * px, "0,0,0", 0.03 + rand() * 0.07));
+    }
+  }, "#fff");
 
   const paving = sheet((g) => {
     // laid in lanes about 4 m wide, each lorry-load a slightly different shade
     for (let k = 0; k < 5; k++) {
       let y = 0;
       while (y < h) {
-        const L = (40 + rand() * 90) * py, v = 128 + (rand() - 0.5) * 20;
+        const L = (40 + rand() * 90) * py, v = 128 + (rand() - 0.5) * 38;
         g.fillStyle = `rgb(${v},${v},${v})`;
         g.fillRect((k * 3.9 - 0.7) * px, y, 3.9 * px, Math.min(L, h - y));
         y += L;
       }
     }
-    for (let i = 0; i < 4; i++) {
-      const v = 92 + rand() * 20;
+    for (let i = 0; i < 5; i++) {
+      const v = 78 + rand() * 40;
       g.fillStyle = `rgb(${v},${v},${v})`;
       g.fillRect(rand() * w, rand() * h * 0.92, (0.5 + rand() * 1.4) * px, (3 + rand() * 11) * py);
+    }
+    // oil, water and dust stains
+    for (let i = 0; i < 150; i++) {
+      const x = rand() * w, y = rand() * h, r = (0.1 + rand() ** 2 * 0.9) * px, v = rand() < 0.75 ? 0 : 255;
+      wrapY(g, () => {
+        const grad = g.createRadialGradient(x, y, 0, x, y, r);
+        grad.addColorStop(0, `rgba(${v},${v},${v},${0.07 + rand() * 0.16})`);
+        grad.addColorStop(1, `rgba(${v},${v},${v},0)`);
+        g.fillStyle = grad;
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+      });
     }
   }, "#808080");
 
   const cracks = sheet((g) => {
     g.strokeStyle = "#fff";
+    // joints between the paving lanes and where one day's work stopped
+    g.lineWidth = Math.max(1, 0.03 * px);
+    for (let k = 1; k < 5; k++) { g.globalAlpha = 0.16 + rand() * 0.2; g.beginPath(); g.moveTo((k * 3.9 - 0.7) * px, 0); g.lineTo((k * 3.9 - 0.7) * px, h); g.stroke(); }
+    g.globalAlpha = 0.3;
+    g.lineWidth = Math.max(1, 0.06 * py);
+    for (let k = 0; k < 2; k++) { const y = rand() * h; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
     for (let i = 0; i < 7; i++) {
       const along = rand() < 0.7;
       let x = rand() * w, y = rand() * h;
@@ -144,7 +168,7 @@ export function wearTexture(seed: number, low: boolean): THREE.DataTexture {
   }, "#000");
 
   const out = new Uint8Array(w * h * 4);
-  for (let i = 0; i < out.length; i += 4) { out[i] = skids[i]; out[i + 1] = streaks[i]; out[i + 2] = paving[i]; out[i + 3] = cracks[i]; }
+  for (let i = 0; i < out.length; i += 4) { out[i] = skids[i]; out[i + 1] = groove[i]; out[i + 2] = paving[i]; out[i + 3] = cracks[i]; }
   const t = new THREE.DataTexture(out, w, h, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
@@ -162,7 +186,7 @@ export interface Lamp { p: THREE.Vector3; aim: THREE.Vector3 }
  * b = brightness (1 = the usual level on the road), a = steepness.
  * Lamp positions are modelled (they are not on the map), so the pools are too.
  */
-export function floodMap(c: CircuitModel, lamps: Lamp[]): THREE.DataTexture {
+export function floodMap(c: CircuitModel, lamps: Lamp[]): { map: THREE.DataTexture; gain: number } {
   const { n, m, step, x0, y0 } = c.grid;
   const w = (n - 1) * step, h = (m - 1) * step;
   const S = 6, W = Math.ceil(w / S), H = Math.ceil(h / S);
@@ -200,5 +224,5 @@ export function floodMap(c: CircuitModel, lamps: Lamp[]): THREE.DataTexture {
   const t = new THREE.DataTexture(out, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
-  return t;
+  return { map: t, gain: norm * 1000 };
 }

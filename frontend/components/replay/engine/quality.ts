@@ -11,6 +11,8 @@ export interface Quality {
   msaa: number;
   smaa: boolean;
   bloom: boolean;
+  /** reflections of cars, walls and lamps in the road surface */
+  mirror: boolean;
   motionBlur: number;
   trees: number;
   /** ground mesh cell, m */
@@ -24,10 +26,10 @@ export interface Quality {
 }
 
 export const QUALITY: Record<QualityName, Quality> = {
-  low: { name: "low", label: "Low", maxDpr: 1, shadow: 1024, farShadow: 1024, ao: "off", msaa: 0, smaa: true, bloom: false, motionBlur: 0, trees: 5000, ground: 14, classMap: 1024, crowd: true, carLod: [0, 22], particles: 500, dof: false },
-  medium: { name: "medium", label: "Medium", maxDpr: 1.25, shadow: 2048, farShadow: 2048, ao: "half", msaa: 0, smaa: true, bloom: true, motionBlur: 0, trees: 14000, ground: 10, classMap: 2048, crowd: true, carLod: [9, 60], particles: 1200, dof: false },
-  high: { name: "high", label: "High", maxDpr: 1.5, shadow: 2048, farShadow: 4096, ao: "half", msaa: 4, smaa: false, bloom: true, motionBlur: 0.5, trees: 30000, ground: 8, classMap: 4096, crowd: true, carLod: [22, 130], particles: 2500, dof: true },
-  ultra: { name: "ultra", label: "Ultra", maxDpr: 2, shadow: 4096, farShadow: 4096, ao: "full", msaa: 4, smaa: false, bloom: true, motionBlur: 0.5, trees: 50000, ground: 7, classMap: 4096, crowd: true, carLod: [40, 260], particles: 4000, dof: true },
+  low: { name: "low", label: "Low", maxDpr: 1, shadow: 1024, farShadow: 1024, ao: "off", msaa: 0, smaa: true, bloom: false, mirror: false, motionBlur: 0, trees: 5000, ground: 14, classMap: 1024, crowd: true, carLod: [0, 22], particles: 500, dof: false },
+  medium: { name: "medium", label: "Medium", maxDpr: 1.25, shadow: 2048, farShadow: 2048, ao: "half", msaa: 0, smaa: true, bloom: true, mirror: false, motionBlur: 0, trees: 14000, ground: 10, classMap: 2048, crowd: true, carLod: [9, 60], particles: 1200, dof: false },
+  high: { name: "high", label: "High", maxDpr: 1.5, shadow: 2048, farShadow: 4096, ao: "half", msaa: 4, smaa: false, bloom: true, mirror: true, motionBlur: 0.5, trees: 30000, ground: 8, classMap: 4096, crowd: true, carLod: [22, 130], particles: 2500, dof: true },
+  ultra: { name: "ultra", label: "Ultra", maxDpr: 2, shadow: 4096, farShadow: 4096, ao: "full", msaa: 4, smaa: false, bloom: true, mirror: true, motionBlur: 0.5, trees: 50000, ground: 7, classMap: 4096, crowd: true, carLod: [40, 260], particles: 4000, dof: true },
 };
 
 /** A first guess from what the browser reveals; the governor corrects it. */

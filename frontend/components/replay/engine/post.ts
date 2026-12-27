@@ -1,6 +1,6 @@
 /** Image chain: ambient occlusion, motion blur, focus, bloom, film tone curve, edge smoothing. */
 import * as THREE from "three";
-import { BlendFunction, BloomEffect, DepthOfFieldEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from "postprocessing";
+import { BlendFunction, BloomEffect, DepthOfFieldEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, VignetteEffect } from "postprocessing";
 import type { Quality } from "./quality";
 
 const CARS = 6;
@@ -43,24 +43,103 @@ class MotionBlur extends Effect {
   }
 }
 
+/**
+ * Reflections in the road, traced through the picture's own depth. The road writes
+ * how mirror-like it is into the alpha channel (see `mirror` in shared.ts); only
+ * those pixels pay for the search. What is off screen falls back to the sky
+ * reflection the surface already has.
+ */
+class Mirror extends Effect {
+  constructor(noise: THREE.Texture) {
+    super("Mirror", /* glsl */ `
+      uniform mat4 uProj, uInvP, uCamW; uniform vec3 uUp, uEast, uSouth; uniform sampler2D uNoise; uniform float uRough;
+      vec3 viewAt(vec2 uv, float d){ vec4 p = uInvP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+      void mainImage(const in vec4 ic, const in vec2 uv, const in float depth, out vec4 oc){
+        float k = 1.0 - ic.a;
+        oc = vec4(ic.rgb, 1.0);
+        if (k < 0.012 || depth > 0.99999) return;
+        vec3 P = viewAt(uv, depth), V = normalize(P);
+        vec3 W = (uCamW * vec4(P, 1.0)).xyz;
+        float near = 1.0 - smoothstep(20.0, 90.0, -P.z);
+        vec2 rip = (texture2D(uNoise, W.xz * 0.23).rg + texture2D(uNoise, W.zx * 0.91 + 0.3).gr - 1.0) * uRough * (0.3 + 0.7 * near);
+        vec3 R = reflect(V, normalize(uUp + uEast * rip.x + uSouth * rip.y));
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float t = 0.12 + 0.3 * jitter, step0 = 0.3, prev = 0.0, got = 0.0;
+        vec2 s = uv;
+        for (int i = 0; i < 26; i++) {
+          vec3 q = P + R * t;
+          vec4 c = uProj * vec4(q, 1.0);
+          if (c.w <= 0.05) break;
+          s = c.xy / c.w * 0.5 + 0.5;
+          if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
+          float gap = getViewZ(readDepth(s)) - q.z;
+          if (gap > 0.0 && gap < max(1.1, step0 * 1.7)) { got = 1.0; break; }
+          prev = t; t += step0; step0 *= 1.24;
+        }
+        if (got < 0.5) return;
+        float a = prev, b = t;
+        for (int i = 0; i < 4; i++) {
+          float m = (a + b) * 0.5; vec3 q = P + R * m; vec4 c = uProj * vec4(q, 1.0);
+          s = c.xy / c.w * 0.5 + 0.5;
+          if (getViewZ(readDepth(s)) - q.z > 0.0) b = m; else a = m;
+        }
+        // a rough film smears the image, mostly up and down, more the farther it has travelled
+        float smear = clamp(uRough * 0.55 * b / -P.z, 0.0015, 0.05);
+        vec3 sum = vec3(0.0); float all = 0.0;
+        for (int i = -3; i <= 3; i++) {
+          float o = (float(i) + jitter - 0.5) / 3.0, w = 1.0 - 0.7 * abs(o);
+          vec4 c = texture2D(inputBuffer, s + vec2(o * smear * 0.22, o * smear));
+          w *= smoothstep(0.6, 1.0, c.a) + 0.02; // the road does not mirror itself
+          sum += min(c.rgb, vec3(9.0)) * w; all += w;
+        }
+        float edge = smoothstep(0.0, 0.07, s.x) * smoothstep(1.0, 0.93, s.x) * smoothstep(1.0, 0.9, s.y) * smoothstep(0.0, 0.03, s.y);
+        oc.rgb = mix(ic.rgb, sum / all, k * edge * smoothstep(0.05, 0.6, all / 4.0));
+      }`, {
+      attributes: EffectAttribute.DEPTH | EffectAttribute.CONVOLUTION,
+      blendFunction: BlendFunction.NORMAL,
+      uniforms: new Map<string, THREE.Uniform>([
+        ["uProj", new THREE.Uniform(new THREE.Matrix4())], ["uInvP", new THREE.Uniform(new THREE.Matrix4())], ["uCamW", new THREE.Uniform(new THREE.Matrix4())],
+        ["uUp", new THREE.Uniform(new THREE.Vector3(0, 1, 0))], ["uEast", new THREE.Uniform(new THREE.Vector3(1, 0, 0))], ["uSouth", new THREE.Uniform(new THREE.Vector3(0, 0, 1))],
+        ["uNoise", new THREE.Uniform(noise)], ["uRough", new THREE.Uniform(0.03)],
+      ]),
+    });
+  }
+  aim(cam: THREE.PerspectiveCamera, rough: number) {
+    const u = this.uniforms, v = cam.matrixWorldInverse;
+    (u.get("uProj")!.value as THREE.Matrix4).copy(cam.projectionMatrix);
+    (u.get("uInvP")!.value as THREE.Matrix4).copy(cam.projectionMatrixInverse);
+    (u.get("uCamW")!.value as THREE.Matrix4).copy(cam.matrixWorld);
+    (u.get("uUp")!.value as THREE.Vector3).set(0, 1, 0).transformDirection(v);
+    (u.get("uEast")!.value as THREE.Vector3).set(1, 0, 0).transformDirection(v);
+    (u.get("uSouth")!.value as THREE.Vector3).set(0, 0, 1).transformDirection(v);
+    u.get("uRough")!.value = rough;
+  }
+}
+
 export class Post {
   readonly composer: EffectComposer;
   private blur: MotionBlur | null = null;
+  private mirror: Mirror | null = null;
+  private mirrorPass: EffectPass | null = null;
   private dofPass: EffectPass | null = null;
   private dof: DepthOfFieldEffect | null = null;
-  private tone: ToneMappingEffect;
+  readonly film = new Film();
   private prev = new THREE.Matrix4();
   private vp = new THREE.Matrix4();
   private vignette: VignetteEffect;
 
-  static async create(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, q: Quality) {
+  static async create(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, q: Quality, noise: THREE.Texture) {
     const n8 = q.ao === "off" ? null : await import("n8ao");
-    return new Post(r, scene, cam, q, n8);
+    return new Post(r, scene, cam, q, noise, n8);
   }
 
-  private constructor(private r: THREE.WebGLRenderer, scene: THREE.Scene, private cam: THREE.PerspectiveCamera, private q: Quality, n8: typeof import("n8ao") | null) {
+  private constructor(private r: THREE.WebGLRenderer, scene: THREE.Scene, private cam: THREE.PerspectiveCamera, private q: Quality, noise: THREE.Texture, n8: typeof import("n8ao") | null) {
     this.composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: q.msaa });
     this.composer.addPass(new RenderPass(scene, cam));
+    if (q.mirror) {
+      this.mirror = new Mirror(noise);
+      this.composer.addPass((this.mirrorPass = new EffectPass(cam, this.mirror)));
+    }
     if (n8) {
       const size = r.getDrawingBufferSize(new THREE.Vector2());
       const ao = new n8.N8AOPostPass(scene, cam, size.x, size.y);
@@ -79,19 +158,22 @@ export class Post {
       this.dofPass.enabled = false;
       this.composer.addPass(this.dofPass);
     }
-    this.tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
     this.vignette = new VignetteEffect({ offset: 0.28, darkness: 0.42 });
     const fx: Effect[] = [];
     if (q.bloom) fx.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 2.2, luminanceSmoothing: 1.2, intensity: 0.42, radius: 0.72 }));
-    fx.push(this.tone, new Grade(), this.vignette);
+    fx.push(this.film, this.vignette);
     this.composer.addPass(new EffectPass(cam, ...fx));
     if (q.smaa) this.composer.addPass(new EffectPass(cam, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
   }
 
   resize(w: number, h: number) { this.composer.setSize(w, h, false); }
 
-  render(dt: number, o: { cut: boolean; exposure: number; focus: THREE.Vector3; dof: number; cars: { pos: THREE.Vector3; vel: THREE.Vector3 }[]; moving: boolean }) {
-    this.r.toneMappingExposure = o.exposure;
+  render(dt: number, o: { cut: boolean; exposure: number; focus: THREE.Vector3; dof: number; cars: { pos: THREE.Vector3; vel: THREE.Vector3 }[]; moving: boolean; wet: number; night: boolean }) {
+    this.film.uniforms.get("uExposure")!.value = o.exposure;
+    if (this.mirror && this.mirrorPass) {
+      this.mirrorPass.enabled = o.wet > 0.02 || o.night;
+      if (this.mirrorPass.enabled) this.mirror.aim(this.cam, o.wet > 0.02 ? 0.075 - 0.035 * o.wet : 0.12);
+    }
     if (this.dofPass && this.dof) {
       this.dofPass.enabled = o.dof > 0;
       if (o.dof > 0) {
@@ -119,16 +201,33 @@ export class Post {
   dispose() { this.composer.dispose(); }
 }
 
-/** A light broadcast grade after the tone curve: a little contrast and colour. */
-class Grade extends Effect {
+/**
+ * The film stage: exposure, a filmic tone curve (AgX, after Troy Sobotka) and a
+ * broadcast grade applied inside its log encoding, where contrast and colour can
+ * be pushed without clipping bright paint or lamps to flat patches.
+ */
+export class Film extends Effect {
   constructor() {
-    super("Grade", /* glsl */ `
+    super("Film", /* glsl */ `
+      uniform float uExposure; uniform vec4 uLook; uniform vec3 uTint;
+      const mat3 IN = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+      const mat3 OUT = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
       void mainImage(const in vec4 c, const in vec2 uv, out vec4 o){
-        vec3 x = clamp(c.rgb, 0.0, 1.0);
-        float l = dot(x, vec3(0.2126, 0.7152, 0.0722));
-        x = mix(vec3(l), x, 1.26);
-        x = mix(x, x * x * (3.0 - 2.0 * x), 0.55);
-        o = vec4(clamp(x, 0.0, 1.0), c.a);
-      }`);
+        vec3 v = IN * max(c.rgb * uExposure * uTint, 0.0);
+        v = clamp((log2(max(v, 1e-10)) + 12.47393) / 16.5, 0.0, 1.0);
+        vec3 a = v * v, b = a * a;
+        v = 15.5 * b * a - 40.14 * b * v + 31.96 * b - 6.868 * a * v + 0.4298 * a + 0.1191 * v - 0.00232;
+        v = pow(max(v * uLook.x, 0.0), vec3(uLook.y));                    // slope, contrast
+        float l = dot(v, vec3(0.2126, 0.7152, 0.0722));
+        v = l + (v - l) * uLook.z;                                        // colour
+        v = mix(v, v * v * (3.0 - 2.0 * v), uLook.w);                     // shoulder and toe
+        o = vec4(pow(clamp(OUT * v, 0.0, 1.0), vec3(2.2)), c.a);
+      }`, {
+      uniforms: new Map<string, THREE.Uniform>([
+        ["uExposure", new THREE.Uniform(1)],
+        ["uLook", new THREE.Uniform(new THREE.Vector4(1.04, 1.2, 1.28, 0.24))],
+        ["uTint", new THREE.Uniform(new THREE.Vector3(1, 1, 1))],
+      ]),
+    });
   }
 }

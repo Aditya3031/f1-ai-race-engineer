@@ -6,8 +6,10 @@
 import * as THREE from "three";
 import type { Motion } from "@/lib/replay/motion";
 import { smoothstep } from "@/lib/replay/circuit";
-import { AXLE_F, AXLE_R, TRACK_F, TRACK_R, WHEEL_R } from "./car";
+import { AXLE_F, AXLE_R, TRACK_F, TRACK_R, type CarLevel } from "./car";
+import { CarShade } from "./carshade";
 import type { Field } from "./field";
+import type { Lamps } from "./lamps";
 import type { Quality } from "./quality";
 import type { WorldUniforms } from "./shared";
 import type { Sky } from "./sky";
@@ -108,26 +110,17 @@ export class Effects {
   private sparks: Puffs;
   private rain: THREE.LineSegments;
   private rainU = { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uA: { value: 0 }, uVel: { value: new THREE.Vector3() }, uL: { value: new THREE.Color() } };
-  private blobs: THREE.InstancedMesh;
+  private shade: CarShade;
   private carry = new Float32Array(32);
   private seed = 1;
 
-  constructor(private q: Quality, W: WorldUniforms) {
+  constructor(private q: Quality, W: WorldUniforms, model: CarLevel, private lamps: Lamps | null) {
     this.spray = new Puffs(q.particles, W, false, false);
     this.sparks = new Puffs(Math.min(400, q.particles), W, true, true);
     this.group.add(this.spray.mesh, this.sparks.mesh);
 
-    // soft contact shadow under each car, so it sits on the road in any light
-    const g = new THREE.PlaneGeometry(6.2, 2.7).rotateX(-Math.PI / 2);
-    const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-      vertexShader: `varying vec2 vU; void main(){ vU = uv * 2.0 - 1.0; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `varying vec2 vU; void main(){ vec2 d = max(abs(vU) - vec2(0.56, 0.42), 0.0) / vec2(0.44, 0.58); float a = 1.0 - smoothstep(0.0, 1.0, length(d)); gl_FragColor = vec4(0.0, 0.0, 0.0, a * a * 0.72); }`,
-    });
-    this.blobs = new THREE.InstancedMesh(g, m, 24);
-    this.blobs.frustumCulled = false;
-    this.blobs.renderOrder = 1;
-    this.group.add(this.blobs);
+    this.shade = new CarShade(model, 24);
+    this.group.add(this.shade.mesh);
 
     const N = Math.round(q.particles * 1.6), p = new Float32Array(N * 6), e = new Float32Array(N * 2);
     for (let i = 0; i < N; i++) {
@@ -158,17 +151,16 @@ export class Effects {
 
   private lastCam = new THREE.Vector3();
   update(t: number, dtReal: number, dtRace: number, motion: Motion, field: Field, cam: THREE.Camera, w: { wet: number; rain: number }, sky: Sky) {
-    const P = new THREE.Vector3(), V = new THREE.Vector3(), I = M;
+    const P = new THREE.Vector3(), V = new THREE.Vector3();
     const jumped = dtRace <= 0 && dtRace !== 0 ? true : Math.abs(dtRace) > 2;
     if (jumped) { this.spray.clear(); this.sparks.clear(); }
     const amb = sky.night ? 0.5 : 0.35 + 0.75 * smoothstep(-2, 25, sky.elevation);
     this.spray.light.value.setRGB(amb, amb * 1.01, amb * 1.04);
-    let blob = 0;
+    this.shade.begin(sky.night && !!this.lamps);
     motion.cars.forEach((c, i) => {
       if (!c.shown) return;
       const pose = field.poses[i];
-      I.compose(P.copy(pose.pos).addScaledVector(pose.up, 0.03), pose.q, S1);
-      this.blobs.setMatrixAt(blob++, I);
+      if (pose.pos.distanceToSquared(cam.position) < 700 * 700) this.shade.add(pose, sky.night ? this.lamps : null);
       if (dtRace <= 0 || dtRace > 0.5 || !c.d) return;
       const v = Math.hypot(c.vx, c.vy);
       const d = pose.pos.distanceTo(cam.position);
@@ -205,8 +197,7 @@ export class Effects {
         }
       }
     });
-    this.blobs.count = blob;
-    this.blobs.instanceMatrix.needsUpdate = true;
+    this.shade.end();
     const step = Math.max(0, Math.min(0.1, dtRace));
     this.spray.step(step, 1.5, 0.8);
     this.sparks.step(step, 1.1, 9.8);
@@ -222,7 +213,5 @@ export class Effects {
       this.rainU.uL.value.setRGB(amb * 0.8, amb * 0.84, amb * 0.9);
     }
     this.lastCam.copy(cam.position);
-    void WHEEL_R;
   }
 }
-const M = new THREE.Matrix4(), S1 = new THREE.Vector3(1, 1, 1);

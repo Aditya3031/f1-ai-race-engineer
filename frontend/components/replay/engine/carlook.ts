@@ -1,6 +1,7 @@
 /** What the cars are made of: paint and bare carbon, lettering, tyres, wheel covers, hot brakes. */
 import * as THREE from "three";
 import { TEXT, type CarPaint } from "./paint";
+import { lampLight } from "./lamps";
 import { liteTier, WORLD_PARS, type WorldUniforms } from "./shared";
 
 type Shader = { fragmentShader: string; vertexShader: string; uniforms: Record<string, THREE.IUniform> };
@@ -31,8 +32,8 @@ function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
       "#include <lights_fragment_begin>",
       THREE.ShaderChunk.lights_fragment_begin.replace(
         "getDirectionalLightInfo( directionalLight, directLight );",
-        "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= farShadow(vW + vec3(0.0, 0.4, 0.0)) * smoothstep(0.0, 0.45, selfAo); floodLight(vW, directLight.color, directLight.direction);",
-      ),
+        `getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= farShadow(vW + vec3(0.0, 0.4, 0.0)) * smoothstep(0.0, 0.45, selfAo); floodLight(vW, directLight.color, directLight.direction);${lite ? "" : " directLight.color *= 1.0 - 0.45 * uFlood;"}`,
+      ) + `\nfloat lampShade = smoothstep(0.05, 0.6, selfAo);\n` + lampLight(true),
     )
     .replace("#include <aomap_fragment>", `{
       float dv = saturate(dot(normal, normalize(vViewPosition)));

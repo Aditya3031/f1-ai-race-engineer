@@ -60,10 +60,11 @@ export function classMap(c: CircuitModel, size: number, W: WorldUniforms): THREE
   const px = g.getImageData(0, 0, pw, ph).data;
   const nr = g2.getImageData(0, 0, pw, ph).data;
   const out = new Uint8Array(px.length);
-  for (let i = 0; i < px.length; i += 4) {
-    out[i] = px[i];
-    out[i + 1] = px[i + 1];
-    out[i + 2] = px[i + 2];
+  // a light blur turns the stair-steps of the raster into smooth outlines
+  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+    const i = (y * pw + x) * 4, l = x ? -4 : 0, r = x < pw - 1 ? 4 : 0, u = y ? -pw * 4 : 0, d = y < ph - 1 ? pw * 4 : 0;
+    for (let k = i; k < i + 3; k++)
+      out[k] = (px[k] * 4 + (px[k + l] + px[k + r] + px[k + u] + px[k + d]) * 2 + px[k + l + u] + px[k + r + u] + px[k + l + d] + px[k + r + d]) >> 4;
     out[i + 3] = nr[i];
   }
   const t = new THREE.DataTexture(out, pw, ph, THREE.RGBAFormat);
@@ -81,7 +82,7 @@ const BASE: Record<string, { a: string; b: string; dry: string; wood: string; bu
   temperate: { a: "#37452a", b: "#465533", dry: "#6b6845", wood: "#282e1e", bump: 1 },
   tropical: { a: "#3b4b2b", b: "#4d5e36", dry: "#746c48", wood: "#2f3a20", bump: 1 },
   mediterranean: { a: "#6b7038", b: "#83823f", dry: "#a3925a", wood: "#474a26", bump: 1 },
-  desert: { a: "#b39b77", b: "#c4ad88", dry: "#a58c69", wood: "#7d7a50", bump: 0.5 },
+  desert: { a: "#a5957c", b: "#b6a68d", dry: "#96836a", wood: "#7d7a50", bump: 0.5 },
 };
 
 export function groundMaterial(c: CircuitModel, W: WorldUniforms) {

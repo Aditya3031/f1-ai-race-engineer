@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import { rng } from "@/lib/replay/circuit";
+import { LAMPS, lampLight } from "./lamps";
 import type { Surfaces } from "./surfaces";
 
 /** Shader detail: 0 for built-in graphics chips and phones, 1 normal. Set before materials are made. */
@@ -25,6 +26,9 @@ export interface WorldUniforms {
   /** 0 = daylight, 1 = the key light is floodlighting */
   uFlood: { value: number };
   uFloodMap: { value: THREE.Texture | null };
+  /** the floodlights that matter most here: position and strength, direction */
+  uLamps: { value: THREE.Vector4[] };
+  uLampDir: { value: THREE.Vector4[] };
   uSurfC: { value: THREE.DataArrayTexture };
   uSurfN: { value: THREE.DataArrayTexture };
   uMean: { value: THREE.Vector3[] };
@@ -42,6 +46,8 @@ export interface WorldUniforms {
 export function worldUniforms(s: Surfaces): WorldUniforms {
   return {
     uFloodMap: { value: null },
+    uLamps: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) },
+    uLampDir: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4(0, -1, 0, 0)) },
     uSurfC: { value: s.colour },
     uSurfN: { value: s.normal },
     uMean: { value: s.mean },
@@ -124,7 +130,7 @@ varying vec3 vW;
 uniform sampler2D uNoise; uniform sampler2D uClass; uniform vec4 uClassRect;
 uniform sampler2D uFarShadow; uniform mat4 uFarMat; uniform float uFarOn;
 uniform float uFlood, uWet, uRain, uTime, uHazeK, uClear;
-uniform vec3 uSunDir, uHaze, uHazeSun;
+uniform vec3 uSunDir, uHaze, uHazeSun; uniform vec4 uLamps[${LAMPS}]; uniform vec4 uLampDir[${LAMPS}];
 uniform sampler2D uFloodMap; uniform highp sampler2DArray uSurfC; uniform highp sampler2DArray uSurfN; uniform vec3 uMean[5];
 /** grain of a photo surface, averaging 1 */
 vec3 grain(int l, vec2 uv){ return texture(uSurfC, vec3(uv, float(l))).rgb / uMean[l]; }
@@ -186,6 +192,12 @@ export interface WorldPatch {
   /** may edit normal (view space) */
   normal?: string;
   emissive?: string;
+  /** a highlight for each nearby floodlight */
+  lamps?: boolean;
+  /** level ground: ripples and grain never tip a reflection below the skyline */
+  flat?: boolean;
+  /** how much of this surface is a mirror, 0..1 (GLSL), for the reflection pass */
+  mirror?: string;
   /** where to look up the distant shadow, if not at the surface itself */
   shadowAt?: string;
   uniforms?: Record<string, THREE.IUniform>;
@@ -210,7 +222,7 @@ export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldU
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>\n${litePars()}${WORLD_PARS}\n${p.fragmentPars ?? ""}`)
       .replace("#include <color_fragment>", `#include <color_fragment>\n${p.color ?? ""}`)
-      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${""}`)
+      .replace("#include <envmap_physical_pars_fragment>", p.flat ? THREE.ShaderChunk.envmap_physical_pars_fragment.replace("reflectVec = inverseTransformDirection( reflectVec, viewMatrix );", "reflectVec = inverseTransformDirection( reflectVec, viewMatrix ); reflectVec.y = max(abs(reflectVec.y), 0.16);") : "#include <envmap_physical_pars_fragment>")
       .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\n${p.rough ?? ""}`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${p.normal ?? ""}`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${p.emissive ?? ""}`)
@@ -219,11 +231,12 @@ export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldU
         THREE.ShaderChunk.lights_fragment_begin.replace(
           "getDirectionalLightInfo( directionalLight, directLight );",
           "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= keyMask(" + (p.shadowAt ?? "vW") + "); floodLight(vW, directLight.color, directLight.direction);",
-        ),
+        // under floodlights the soft shadows of carshade.ts take over from the single sharp one
+        ).replace("getShadow( directionalShadowMap", "uFlood > 0.5 ? 1.0 : getShadow( directionalShadowMap") + (p.lamps ? lampLight(false) : ""),
       )
-      .replace("#include <fog_fragment>", "gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);");
+      .replace("#include <fog_fragment>", `gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);${p.mirror ? `\ngl_FragColor.a = 1.0 - clamp(${p.mirror}, 0.0, 1.0);` : ""}`);
   };
-  const key = JSON.stringify([p.vertexPars, p.vertex, p.fragmentPars, p.color, p.rough, p.normal, p.emissive, p.shadowAt, tier]);
+  const key = JSON.stringify([p.vertexPars, p.vertex, p.fragmentPars, p.color, p.rough, p.normal, p.emissive, p.shadowAt, p.lamps, p.mirror, p.flat, tier]);
   mat.customProgramCacheKey = () => key;
   return mat;
 }

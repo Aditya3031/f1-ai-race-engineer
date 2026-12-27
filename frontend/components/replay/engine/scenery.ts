@@ -146,7 +146,7 @@ function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["bl
           col = mix(col, vec3(0.42, 0.42, 0.41), clamp(frameK - win, 0.0, 1.0) * 0.55);
           // glass is dark by day; blinds and curtains here and there; shade under the lintel
           float r = h21(id + floor(seed * 91.0));
-          vec3 glass = mix(vec3(0.02, 0.026, 0.031), vec3(0.15, 0.145, 0.13), step(0.74, r) * step(0.52, f.y) * 0.8);
+          vec3 glass = mix(vec3(0.02, 0.026, 0.031), vec3(0.1, 0.104, 0.106), step(0.8, r) * step(0.5, f.y) * 0.8);
           glass *= 1.0 - 0.6 * smoothstep(0.7, 0.78, f.y);
           col = mix(col, glass, win);
           bGlass = win * (1.0 - far * 0.6);

@@ -18,10 +18,10 @@ import { WEAR_L, WEAR_W, wearTexture } from "./surfaces";
  * how patched it is. Judged by eye; Interlagos was resurfaced for 2024, so dark and even.
  */
 const SURFACE: Record<number, { tone: number; grain: number; wear: number }> = {
-  0: { tone: 0.1, grain: 0.8, wear: 0.8 },
-  7: { tone: 0.104, grain: 0.8, wear: 0.9 },
-  14: { tone: 0.066, grain: 0.75, wear: 0.35 },
-  63: { tone: 0.128, grain: 0.95, wear: 0.6 },
+  0: { tone: 0.088, grain: 0.8, wear: 0.8 },
+  7: { tone: 0.09, grain: 0.85, wear: 0.95 },
+  14: { tone: 0.056, grain: 0.75, wear: 0.4 },
+  63: { tone: 0.112, grain: 0.95, wear: 0.7 },
 };
 
 export interface TrackInfo {
@@ -137,26 +137,35 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, lo
       vec4 n1 = texture2D(uNoise, q * 0.011), n2 = texture2D(uNoise, q * 0.11);
       vec4 wr = texture2D(uWear, vec2(lat / ${WEAR_W}.0 + 0.5, s * uRep));
       // stone and binder: one photo at two scales so its repeat never lines up
-      vec3 agg = mix(vec3(1.0), grain(0, q * 0.5), uLook.y * mix(0.35, 1.0, 1.0 - smoothstep(18.0, 90.0, rDist)));
-      agg *= mix(vec3(1.0), grain(0, q.yx * 0.137 + 0.31), 0.4 * uLook.y);
-      float tone = uLook.x * (1.0 + (wr.b - 0.5) * 1.1 * uLook.z) * (0.92 + 0.16 * n1.r) * (1.0 + (wr.g - 0.5) * 0.55);
-      vec3 col = tone * agg * vec3(1.0, 0.99, 0.965);
+      vec3 agg = mix(vec3(1.0), grain(0, q * 0.5), uLook.y);
+      agg *= mix(vec3(1.0), grain(0, q.yx * 0.137 + 0.31), 0.55 * uLook.y);
+      float mottle = texture2D(uNoise, q * 0.043).g * 0.6 + texture2D(uNoise, q.yx * 0.19 + 0.4).g * 0.4 - 0.5;
+      float tone = uLook.x * (1.0 + (wr.b - 0.5) * 1.15 * uLook.z) * (0.9 + 0.2 * n1.r) * (1.0 + 0.55 * mottle);
+      vec3 col = tone * agg * vec3(1.0, 0.98, 0.945);
       // rubber follows the recorded line, heavier where the field brakes or turns
       float off = lat - vUse.x;
       float load = 0.42 + 0.58 * clamp(vUse.y * 1.2 + vUse.z * 0.15 + vUse.w * 45.0, 0.0, 1.0);
-      rRubber = (exp(-off * off / 2.6) * 0.62 + 0.38 * exp(-pow(abs(off) - 0.82, 2.0) / 0.09)) * load;
-      rRubber = clamp(rRubber * (0.62 + 0.76 * wr.g), 0.0, 1.0);
-      float skid = wr.r * (0.06 + 0.94 * smoothstep(0.12, 0.6, vUse.y)) * smoothstep(4.6, 2.2, abs(off));
-      col *= 1.0 - 0.7 * rRubber;
-      col *= 1.0 - 0.72 * skid;
+      // the groove is made of separate tyre marks; two sheets of different length keep it from repeating
+      vec4 g1 = texture2D(uWear, vec2(off / ${WEAR_W}.0 + 0.5, s * uRep));
+      #ifdef LITE
+        vec2 mk = vec2(1.0 - g1.g, g1.r);
+      #else
+        vec4 g2 = texture2D(uWear, vec2(0.5 - off / 16.0, s * uRep * 0.5 + 0.23));
+        vec2 mk = vec2(1.0 - g1.g * mix(1.0, g2.g, 0.5), max(g1.r, g2.r * 0.8));
+      #endif
+      float fringe = smoothstep(8.5, 5.5, abs(off));
+      rRubber = clamp(mk.x * load * 1.25 * fringe, 0.0, 1.0);
+      float skid = mk.y * (0.12 + 0.88 * smoothstep(0.08, 0.5, max(vUse.y, vUse.w * 9.0))) * fringe;
+      col *= 1.0 - 0.76 * rRubber;
+      col *= 1.0 - 0.78 * skid;
       // dust and rubber crumbs collect off line
       float loose = smoothstep(2.4, 5.2, abs(off)) * (0.35 + 0.65 * n2.r);
-      col = mix(col, col * 1.16 + uLook.x * 0.09, loose);
+      col = mix(col, col * 1.2 + uLook.x * vec3(0.17, 0.155, 0.13), loose);
       #ifndef LITE
         float crumb = smoothstep(0.76, 0.84, texture2D(uNoise, q * 4.7).g) * n2.g * 1.4 * smoothstep(1.8, 3.0, abs(off)) * smoothstep(6.5, 3.6, abs(off)) * clamp(vUse.w * 90.0, 0.0, 1.0) * (1.0 - smoothstep(8.0, 28.0, rDist));
         col *= 1.0 - 0.45 * min(crumb, 1.0);
       #endif
-      rTar = wr.a * uLook.z * (1.0 - 0.6 * rRubber);
+      rTar = wr.a * (0.25 + 0.75 * uLook.z) * (1.0 - 0.6 * rRubber);
       col = mix(col, vec3(0.012), 0.8 * rTar);
       float worn = smoothstep(0.15, 0.6, n2.g * 0.6 + dot(agg, vec3(0.13)));
       rPaint = band(vRoad.z - lat, 0.05, 0.2) + band(lat + vRoad.w, 0.05, 0.2);
@@ -179,14 +188,21 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, lo
       // water: it stands in the low spots, and the driven line sheds it first
       float line = exp(-off * off / 2.8);
       rDamp = clamp(uWet * 1.25 - 0.42 * line * (1.0 - uRain) - 0.12 * n2.g * (1.0 - uRain), 0.0, 1.0);
-      rPuddle = rDamp * smoothstep(0.44, 0.66, n1.g * 0.55 + n2.r * 0.27 + (0.5 - wr.b) * 0.5 + 0.16 * smoothstep(3.5, 6.5, abs(lat)) - 0.13 * line + rDamp * 0.16);
-      col *= mix(1.0, 0.42, rDamp);
+      vec4 sheet = texture2D(uNoise, vec2(s * 0.0062, lat * 0.075)), fine = texture2D(uNoise, vec2(s * 0.031, lat * 0.21));
+      float tracks = exp(-pow(abs(off) - 0.8, 2.0) / 0.11);
+      rPuddle = rDamp * smoothstep(0.4, 0.78, sheet.g * 0.5 + fine.r * 0.34 + (0.5 - wr.b) * 0.45 + 0.16 * smoothstep(3.0, 6.5, abs(lat)) - 0.16 * line - 0.12 * tracks + rDamp * 0.14);
+      rDamp *= 1.0 - 0.22 * tracks;
+      col *= mix(1.0, 0.36, rDamp);
       diffuseColor.rgb = col;`,
+    lamps: true,
+    flat: true,
+    // wet film mirrors at a glance and standing water always; dry tarmac shows a trace of it far off under lamps
+    mirror: `(0.03 + 0.97 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0)) * max(mix(0.72 * rDamp, 1.0, rPuddle), 0.3 * uFlood * (0.4 + 0.6 * rRubber))`,
     rough: `
       { rRelief = relief(0, vW.xz * 0.5);
         roughnessFactor = mix(0.84, rRelief.z, 0.6) - 0.2 * rRubber - 0.16 * rPaint;
         roughnessFactor = mix(roughnessFactor, 0.34, rTar);
-        roughnessFactor = mix(roughnessFactor, 0.27 + 0.1 * rRelief.z, rDamp);
+        roughnessFactor = mix(roughnessFactor, 0.2 + 0.1 * rRelief.z, rDamp);
         roughnessFactor = mix(roughnessFactor, 0.045, rPuddle); }`,
     normal: `
       { float fade = (1.0 - smoothstep(5.0, 60.0, rDist)) * (1.0 - rPuddle) * mix(1.0, 0.55, rDamp) * (1.0 - 0.5 * rPaint);
@@ -198,7 +214,7 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, lo
             vec2 id = floor(cell), f = fract(cell) - 0.5;
             float r = fract(sin(dot(id, vec2(127.1, 311.7)) + tick * 1.7 + float(k) * 9.1) * 43758.5);
             float ph = fract(uTime * 9.0) * 0.5, d = length(f - (r - 0.5) * 0.5);
-            wn.xz += normalize(f + 1e-3) * sin((d - ph) * 38.0) * exp(-abs(d - ph) * 16.0) * step(0.55, r) * 0.22 * uRain * rPuddle * (1.0 - smoothstep(20.0, 60.0, rDist));
+            wn.xz += normalize(f + 1e-3) * sin((d - ph) * 38.0) * exp(-abs(d - ph) * 16.0) * step(0.55, r) * 0.09 * uRain * max(rPuddle, 0.35 * rDamp) * (1.0 - smoothstep(20.0, 60.0, rDist));
             cell = cell * 1.37 + 4.2;
           }
         }

@@ -13,7 +13,7 @@ import type { WorldUniforms } from "./shared";
 const SKY_FRAG = /* glsl */ `
 varying vec3 vDir;
 uniform vec3 uSun, uSunCol, uZen, uHor, uGlow, uGround, uCityGlow;
-uniform float uCloud, uTime, uStars, uDisc;
+uniform float uCloud, uTime, uStars, uDisc, uEnv, uBandH, uLampK, uDusk; uniform vec3 uBand;
 uniform sampler2D uNoise;
 float fbm(vec2 p){ return texture2D(uNoise, p).r * 0.62 + texture2D(uNoise, p * 3.1 + 0.3).g * 0.26 + texture2D(uNoise, p * 9.7).g * 0.12; }
 void main(){
@@ -22,7 +22,8 @@ void main(){
   float mu = max(dot(d, uSun), 0.0);
   vec3 col = mix(uHor, uZen, pow(up, 0.42));
   float low = 1.0 - smoothstep(0.0, 0.55, up);
-  col += uGlow * (pow(mu, 5.0) * 0.55 * (0.35 + low) + pow(mu, 48.0) * 0.8);
+  // once the sun is down its glow keeps to the horizon
+  col += uGlow * (pow(mu, 5.0) * 0.55 * (0.35 + low) + pow(mu, 48.0) * 0.8) * mix(1.0, exp(-up * 6.5), uDusk);
   col += uCityGlow * exp(-up * 7.0);
   if (d.y > 0.0) {
     float st = step(0.9975, fract(sin(dot(floor(d.xz / (d.y + 0.4) * 260.0), vec2(12.9, 78.2))) * 43758.5));
@@ -44,15 +45,27 @@ void main(){
   } else {
     col = mix(uHor, uGround, smoothstep(0.0, 0.12, -d.y));
   }
+  if (uEnv > 0.5) {
+    col = mix(vec3(dot(col, vec3(0.25, 0.6, 0.15))), col, 0.72);
+    // Reflections only: what surrounds the road. A ragged skyline, the road itself below, lamp banks at night.
+    float az = atan(d.z, d.x) / 6.28318;
+    float sky = uBandH * (0.4 + 1.1 * texture2D(uNoise, vec2(az * 2.0, 0.37)).r + 0.25 * (texture2D(uNoise, vec2(az * 9.0, 0.61)).g - 0.5));
+    float w = smoothstep(sky + 0.02, sky - 0.02, d.y);
+    col = mix(col, uBand * (0.7 + 0.7 * texture2D(uNoise, vec2(az * 14.0, d.y * 2.5)).g), w);
+    col = mix(col, uGround, smoothstep(0.0, -0.05, d.y));
+    vec2 cell = vec2(fract(az * 13.0) - 0.5, d.y - 0.3 - 0.12 * fract(sin(floor(az * 13.0) * 12.9) * 43.7));
+    col += uLampK * vec3(1.0, 0.98, 0.93) * smoothstep(0.13, 0.09, abs(cell.x)) * smoothstep(0.035, 0.022, abs(cell.y));
+  }
   gl_FragColor = vec4(col, 1.0);
 }`;
 
 const L = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
 /** colours by sun elevation in degrees */
 const KEYS: { e: number; zen: number[]; hor: number[]; glow: number[]; sun: number[]; power: number }[] = [
-  { e: -18, zen: [0.0035, 0.005, 0.011], hor: [0.011, 0.013, 0.02], glow: [0, 0, 0], sun: [0.6, 0.7, 1], power: 0 },
-  { e: -8, zen: [0.012, 0.02, 0.05], hor: [0.07, 0.065, 0.085], glow: [0.08, 0.03, 0.012], sun: [0.6, 0.7, 1], power: 0 },
-  { e: -2, zen: [0.05, 0.085, 0.19], hor: [0.4, 0.27, 0.23], glow: [0.62, 0.23, 0.07], sun: [1, 0.42, 0.16], power: 0 },
+  { e: -18, zen: [0.0016, 0.0024, 0.0056], hor: [0.0052, 0.0058, 0.0084], glow: [0, 0, 0], sun: [0.6, 0.7, 1], power: 0 },
+  { e: -10, zen: [0.0028, 0.0054, 0.0142], hor: [0.0125, 0.0128, 0.019], glow: [0.018, 0.007, 0.002], sun: [0.6, 0.7, 1], power: 0 },
+  { e: -6, zen: [0.0062, 0.0135, 0.038], hor: [0.046, 0.036, 0.042], glow: [0.13, 0.045, 0.012], sun: [0.7, 0.6, 0.8], power: 0 },
+  { e: -2, zen: [0.026, 0.052, 0.135], hor: [0.22, 0.142, 0.115], glow: [0.52, 0.185, 0.05], sun: [1, 0.42, 0.16], power: 0 },
   { e: 3, zen: [0.1, 0.18, 0.38], hor: [0.62, 0.5, 0.42], glow: [0.95, 0.46, 0.16], sun: [1, 0.55, 0.26], power: 2.6 },
   { e: 12, zen: [0.11, 0.24, 0.55], hor: [0.55, 0.62, 0.7], glow: [0.62, 0.43, 0.24], sun: [1, 0.79, 0.55], power: 5 },
   { e: 30, zen: [0.09, 0.225, 0.56], hor: [0.44, 0.58, 0.76], glow: [0.34, 0.3, 0.24], sun: [1, 0.92, 0.79], power: 6.4 },
@@ -76,13 +89,16 @@ export class Sky {
   private far: FarShadow;
   private lastSun = new THREE.Vector3();
   private lastCloud = -1;
-  private keyDir = new THREE.Vector3(0, 1, 0);
+  /** where the main light comes from; under floodlights it follows the lamps nearest the action */
+  readonly keyDir = new THREE.Vector3(0, 1, 0);
+  private farDir = new THREE.Vector3(0, 1, 0);
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private c: CircuitModel, private W: WorldUniforms, private q: Quality, private startEpoch: number, private casters: THREE.Object3D[]) {
     this.u = {
       uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() },
       uGlow: { value: new THREE.Color() }, uGround: { value: new THREE.Color() }, uCityGlow: { value: new THREE.Color() },
       uCloud: { value: 0.3 }, uTime: W.uTime, uStars: { value: 0 }, uDisc: { value: 1 }, uNoise: W.uNoise,
+      uEnv: { value: 0 }, uBandH: { value: c.biome === "desert" ? 0.07 : c.biome === "temperate" ? 0.2 : 0.12 }, uLampK: { value: 0 }, uDusk: { value: 0 }, uBand: { value: new THREE.Color() },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false,
@@ -127,7 +143,8 @@ export class Sky {
     const grey = smoothstep(0.55, 1, cloud);
     const lum = (v: number[]) => v[0] * 0.25 + v[1] * 0.55 + v[2] * 0.2;
     const zen = L(a.zen, b.zen, f), hor = L(a.hor, b.hor, f), glow = L(a.glow, b.glow, f), sc = L(a.sun, b.sun, f);
-    const lz = lum(zen) * 1.02, lh = lum(hor) * 0.72;
+    // an overcast sky is brightest overhead and darkest at the horizon
+    const lz = lum(zen) * 1.5, lh = lum(hor) * 0.46;
     const zen2 = L(zen, [lz * 0.95, lz, lz * 1.08], grey * 0.9), hor2 = L(hor, [lh * 0.96, lh, lh * 1.05], grey * 0.85);
     const power = (a.power + (b.power - a.power) * f) * (1 - 0.93 * grey) * (1 - 0.12 * cloud);
     const set = (k: string, v: number[], s = 1) => (this.u[k].value as THREE.Color).setRGB(v[0] * s, v[1] * s, v[2] * s);
@@ -135,8 +152,14 @@ export class Sky {
     set("uHor", hor2);
     set("uGlow", glow, 1 - grey);
     set("uSunCol", sc, a.power + (b.power - a.power) * f);
-    set("uGround", this.c.biome === "desert" ? [0.5, 0.42, 0.32] : [0.2, 0.22, 0.13], 0.06 + lum(hor) * 0.75);
-    set("uCityGlow", [0.32, 0.27, 0.2], floodlit ? 0.16 * (1 - smoothstep(-6, 4, e)) : 0);
+    const dusk = floodlit ? 1 - smoothstep(-3, 5, e) : 0;
+    // ground seen in reflections: half road, half verge, lit by sun or lamps
+    const lit = (0.05 + lum(hor) * 0.75) * (1 - dusk) + 0.42 * dusk;
+    set("uGround", this.c.biome === "desert" ? [0.27, 0.235, 0.19] : [0.15, 0.158, 0.115], lit);
+    set("uBand", this.c.biome === "desert" ? [0.3, 0.26, 0.21] : [0.1, 0.13, 0.07], (0.05 + lum(hor) * 0.6) * (1 - dusk) + 0.12 * dusk);
+    this.u.uLampK.value = dusk * 9;
+    this.u.uDusk.value = 1 - smoothstep(-2, 7, e);
+    set("uCityGlow", [0.3, 0.28, 0.25], 0.055 * dusk);
     this.u.uSun.value.copy(sun);
     this.u.uCloud.value = cloud;
     this.u.uStars.value = 1 - smoothstep(-14, -5, e);
@@ -146,15 +169,17 @@ export class Sky {
     this.W.uFlood.value = flood;
     if (flood > 0.5) {
       // Banks of lights on both sides add up to a high, soft, cool key.
-      this.keyDir.set(0.32, 0.9, 0.28).normalize();
-      this.sun.color.setRGB(1, 0.985, 0.94);
-      this.sun.intensity = 2.7;
-      this.fill.color.setRGB(0.75, 0.85, 1);
-      this.fill.groundColor.setRGB(0.32, 0.28, 0.22);
-      this.fill.intensity = 0.42;
+      this.farDir.set(0.32, 0.9, 0.28).normalize();
+      this.keyDir.copy(this.farDir);
+      this.sun.color.setRGB(1, 0.985, 0.965);
+      this.sun.intensity = 3.1;
+      this.fill.color.setRGB(0.8, 0.88, 1);
+      this.fill.groundColor.setRGB(0.34, 0.3, 0.24);
+      this.fill.intensity = 0.2;
     } else {
       this.keyDir.copy(sun);
       if (this.keyDir.y < 0.05) { this.keyDir.y = 0.05; this.keyDir.normalize(); }
+      this.farDir.copy(this.keyDir);
       this.sun.color.setRGB(sc[0], sc[1], sc[2]);
       this.sun.intensity = power + flood * 1.4;
       this.fill.intensity = 0;
@@ -164,21 +189,24 @@ export class Sky {
     this.W.uHaze.value.copy(haze);
     this.W.uHazeSun.value.copy(haze).lerp(new THREE.Color().setRGB(glow[0] + hor2[0], glow[1] + hor2[1], glow[2] + hor2[2]), 0.75 * (1 - grey));
     this.W.uHazeK.value = 0.00009 + 0.00012 * grey + 0.00024 * wet;
-    this.exposure = flood > 0.5 ? 1.12 : 1.3 + 0.02 * grey + 0.5 * (1 - smoothstep(0, 14, e));
+    this.exposure = flood > 0.5 ? 1.12 : 1.5 - 0.42 * grey + 0.5 * (1 - smoothstep(0, 14, e));
 
+    this.sun.shadow.intensity = flood > 0.5 ? 0.8 : 1;
+    this.u.uEnv.value = 1;
     this.u.uDisc.value = 0; // the light itself carries the sun, so keep the disc out of reflections
     const old = this.env;
     this.env = this.pmrem.fromScene(this.envScene, 0, 0.1, 10);
     this.u.uDisc.value = 1;
+    this.u.uEnv.value = 0;
     this.scene.environment = this.env.texture;
-    this.scene.environmentIntensity = flood > 0.5 ? 2.2 : 0.95 - 0.2 * grey;
+    this.scene.environmentIntensity = flood > 0.5 ? 1.15 : 0.95 - 0.2 * grey;
     old?.dispose();
     this.renderFar();
     return true;
   }
 
   renderFar() {
-    this.far.render(this.renderer, this.casters, this.keyDir);
+    this.far.render(this.renderer, this.casters, this.farDir);
     this.W.uFarOn.value = 1;
   }
 

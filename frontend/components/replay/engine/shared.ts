@@ -1,0 +1,229 @@
+/**
+ * Pieces every world material shares: tiling noise, the distant shadow map,
+ * floodlight falloff at night, and air haze. All textures are generated here,
+ * so the scene downloads no images.
+ */
+import * as THREE from "three";
+import { rng } from "@/lib/replay/circuit";
+
+/** Uniforms shared by reference: set once, seen by every world material. */
+export interface WorldUniforms {
+  uNoise: { value: THREE.Texture };
+  uClass: { value: THREE.Texture | null };
+  /** x0, z0, 1/width, 1/depth of the ground class map in world metres */
+  uClassRect: { value: THREE.Vector4 };
+  uFarShadow: { value: THREE.Texture | null };
+  uFarMat: { value: THREE.Matrix4 };
+  uFarOn: { value: number };
+  /** 0 = daylight, 1 = the key light is floodlighting that hugs the track */
+  uFlood: { value: number };
+  uWet: { value: number };
+  uRain: { value: number };
+  uTime: { value: number };
+  uSunDir: { value: THREE.Vector3 };
+  uHaze: { value: THREE.Color };
+  uHazeSun: { value: THREE.Color };
+  uHazeK: { value: number };
+  /** fencing closer to the camera than this is hidden */
+  uClear: { value: number };
+}
+
+export function worldUniforms(): WorldUniforms {
+  return {
+    uNoise: { value: noiseTexture() },
+    uClass: { value: null },
+    uClassRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uFarShadow: { value: null },
+    uFarMat: { value: new THREE.Matrix4() },
+    uFarOn: { value: 0 },
+    uFlood: { value: 0 },
+    uWet: { value: 0 },
+    uRain: { value: 0 },
+    uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) },
+    uHazeSun: { value: new THREE.Color(1, 0.9, 0.7) },
+    uHazeK: { value: 0.00012 },
+    uClear: { value: 0 },
+  };
+}
+
+/** Tiling noise. R: broad fBm, G: mid fBm, B: fine grain, A: cell cracks. */
+export function noiseTexture(size = 512): THREE.DataTexture {
+  const rand = rng(7);
+  const lattice = (n: number) => Float32Array.from({ length: n * n }, () => rand());
+  const layer = (n: number) => {
+    const g = lattice(n);
+    return (u: number, v: number) => {
+      const x = u * n, y = v * n;
+      const i = Math.floor(x), j = Math.floor(y);
+      let a = x - i, b = y - j;
+      a = a * a * (3 - 2 * a);
+      b = b * b * (3 - 2 * b);
+      const i1 = (i + 1) % n, j1 = (j + 1) % n;
+      return (g[j * n + i] * (1 - a) + g[j * n + i1] * a) * (1 - b) + (g[j1 * n + i] * (1 - a) + g[j1 * n + i1] * a) * b;
+    };
+  };
+  const fbm = (start: number, oct: number) => {
+    const ls = Array.from({ length: oct }, (_, k) => layer(start * 2 ** k));
+    return (u: number, v: number) => {
+      let s = 0, w = 0.5, tot = 0;
+      for (const l of ls) { s += l(u, v) * w; tot += w; w *= 0.55; }
+      return s / tot;
+    };
+  };
+  const r = fbm(4, 5), g = fbm(16, 4);
+  const cells = 14;
+  const px = lattice(cells), py = lattice(cells);
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const u = x / size, v = y / size, q = (y * size + x) * 4;
+      data[q] = clamp8((r(u, v) - 0.5) * 1.9 + 0.5);
+      data[q + 1] = clamp8((g(u, v) - 0.5) * 1.9 + 0.5);
+      data[q + 2] = rand() * 255;
+      const cu = u * cells, cv = v * cells, ci = Math.floor(cu), cj = Math.floor(cv);
+      let d1 = 9, d2 = 9;
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++) {
+          const k = ((cj + b + cells) % cells) * cells + ((ci + a + cells) % cells);
+          const d = Math.hypot(ci + a + px[k] - cu, cj + b + py[k] - cv);
+          if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+        }
+      data[q + 3] = clamp8((d2 - d1) * 4);
+    }
+  const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
+
+export const WORLD_PARS = /* glsl */ `
+varying vec3 vW;
+uniform sampler2D uNoise; uniform sampler2D uClass; uniform vec4 uClassRect;
+uniform sampler2D uFarShadow; uniform mat4 uFarMat; uniform float uFarOn;
+uniform float uFlood, uWet, uRain, uTime, uHazeK, uClear;
+uniform vec3 uSunDir, uHaze, uHazeSun;
+vec4 classAt(vec3 w){ return texture2D(uClass, (w.xz - uClassRect.xy) * uClassRect.zw); }
+float farShadow(vec3 w){
+  if (uFarOn < 0.5) return 1.0;
+  vec4 p = uFarMat * vec4(w, 1.0);
+  if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
+  vec2 sz = vec2(textureSize(uFarShadow, 0));
+  vec2 c = p.xy * sz - 0.5, f = fract(c); c = floor(c);
+  float z = p.z - 0.0009;
+  float s = 0.0;
+  for (int j = -1; j <= 2; j++) for (int i = -1; i <= 2; i++) {
+    float w1 = (i == -1 ? 1.0 - f.x : i == 2 ? f.x : 1.0) * (j == -1 ? 1.0 - f.y : j == 2 ? f.y : 1.0);
+    s += w1 * step(z, texelFetch(uFarShadow, ivec2(c) + ivec2(i, j), 0).r);
+  }
+  return s / 9.0;
+}
+float keyMask(vec3 w){
+  float m = farShadow(w);
+  if (uFlood > 0.0) {
+    vec2 uv = (w.xz - uClassRect.xy) * uClassRect.zw;
+    float near = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture2D(uClass, uv).a;
+    m *= mix(1.0, near, uFlood);
+  }
+  return m;
+}
+vec3 airHaze(vec3 col, vec3 w){
+  vec3 v = w - cameraPosition; float d = length(v);
+  float f = 1.0 - exp(-d * uHazeK);
+  float sun = pow(max(dot(v / max(d, 0.001), uSunDir), 0.0), 6.0);
+  return mix(col, mix(uHaze, uHazeSun, sun * 0.7), f);
+}
+`;
+
+export interface WorldPatch {
+  vertexPars?: string;
+  /** runs after the local position is known */
+  vertex?: string;
+  fragmentPars?: string;
+  /** may edit diffuseColor; runs before lighting */
+  color?: string;
+  /** may edit roughnessFactor / metalnessFactor */
+  rough?: string;
+  /** may edit normal (view space) */
+  normal?: string;
+  emissive?: string;
+  uniforms?: Record<string, THREE.IUniform>;
+}
+
+/** Give a standard material the shared world treatment plus its own snippets. */
+export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldUniforms, p: WorldPatch = {}): M {
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, W, p.uniforms);
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", `#include <common>\nvarying vec3 vW;\n${p.vertexPars ?? ""}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${p.vertex ?? ""}`)
+      .replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+        { vec4 wp4 = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          wp4 = instanceMatrix * wp4;
+        #endif
+        vW = (modelMatrix * wp4).xyz; }`,
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", `#include <common>\n${WORLD_PARS}\n${p.fragmentPars ?? ""}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${p.color ?? ""}`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${""}`)
+      .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\n${p.rough ?? ""}`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${p.normal ?? ""}`)
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${p.emissive ?? ""}`)
+      .replace(
+        "#include <lights_fragment_begin>",
+        THREE.ShaderChunk.lights_fragment_begin.replace(
+          "getDirectionalLightInfo( directionalLight, directLight );",
+          "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= keyMask(vW);",
+        ),
+      )
+      .replace("#include <fog_fragment>", "gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);");
+  };
+  const key = JSON.stringify([p.vertexPars, p.vertex, p.fragmentPars, p.color, p.rough, p.normal, p.emissive]);
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+/** Growable indexed mesh builder. */
+export class Builder {
+  pos: number[] = [];
+  nor: number[] = [];
+  uv: number[] = [];
+  extra: Record<string, { size: number; data: number[] }> = {};
+  idx: number[] = [];
+  constructor(attrs: Record<string, number> = {}) {
+    for (const [k, size] of Object.entries(attrs)) this.extra[k] = { size, data: [] };
+  }
+  get count() { return this.pos.length / 3; }
+  vert(p: ArrayLike<number>, n: ArrayLike<number>, u = 0, v = 0, extra: Record<string, number[]> = {}) {
+    this.pos.push(p[0], p[1], p[2]);
+    this.nor.push(n[0], n[1], n[2]);
+    this.uv.push(u, v);
+    for (const k in this.extra) this.extra[k].data.push(...(extra[k] ?? new Array(this.extra[k].size).fill(0)));
+    return this.count - 1;
+  }
+  /** a b c d counter-clockwise */
+  quad(a: number, b: number, c: number, d: number) { this.idx.push(a, b, c, a, c, d); }
+  tri(a: number, b: number, c: number) { this.idx.push(a, b, c); }
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
+    for (const [k, e] of Object.entries(this.extra)) g.setAttribute(k, new THREE.Float32BufferAttribute(e.data, e.size));
+    g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    return g;
+  }
+}
+
+export const srgb = (hex: string) => new THREE.Color(hex);

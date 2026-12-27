@@ -1,0 +1,227 @@
+/**
+ * Where every car is, and how it sits, at race time t.
+ *
+ * recorded       position along the track, speed, throttle, brake, gear, rpm, DRS
+ * reconstructed  smooth path and heading between position samples (backend fusion)
+ * illustrative   sideways placement next to another car, on the grid and in the
+ *                pit box (F1's feed snaps every car to one line, so where a car sat
+ *                across the road was never published), and body pitch / roll / steer
+ *
+ * `illustrate = false` switches the sideways placement off and shows raw positions.
+ */
+import type { CircuitModel, LinePoint } from "./circuit";
+import { smoothstep } from "./circuit";
+import { emptySample, type CarSample, type ReplayData } from "./data";
+import { pitAt, retiredAt } from "./timing";
+import type { ReplayDriver } from "./types";
+
+export interface CarState extends CarSample {
+  number: number;
+  d: ReplayDriver | null; // null: safety car
+  shown: boolean;
+  /** position drawn, circuit metres */
+  px: number;
+  py: number;
+  pz: number;
+  heading: number;
+  /** slope of the road under the car, radians, + = uphill */
+  grade: number;
+  pitch: number;
+  roll: number;
+  steer: number;
+  heave: number;
+  /** metres round the lap, and laps + s for ordering */
+  s: number;
+  progress: number;
+  i: number;
+  lat: number;
+  /** illustrative sideways shift included in px/py */
+  shift: number;
+  inPit: boolean;
+  stopped: boolean;
+  accel: number;
+  latAccel: number;
+  /** metres to the next car ahead on the road */
+  aheadM: number;
+}
+
+const G = 9.81;
+
+export class Motion {
+  readonly cars: CarState[];
+  readonly byNumber = new Map<number, CarState>();
+  illustrate = true;
+  private centreHint = new Map<number, number>();
+  private a = emptySample();
+  private b = emptySample();
+  private p: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
+  private q: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
+  private order: CarState[] = [];
+  private lastT = NaN;
+
+  constructor(private data: ReplayData, private c: CircuitModel, private grid: { poleSide: 1 | -1 }) {
+    const mk = (number: number, d: ReplayDriver | null): CarState => ({
+      ...emptySample(), number, d, shown: false, px: 0, py: 0, pz: 0, heading: 0, grade: 0, pitch: 0, roll: 0, steer: 0, heave: 0,
+      s: 0, progress: 0, i: 0, lat: 0, shift: 0, inPit: false, stopped: false, accel: 0, latAccel: 0, aheadM: Infinity,
+    });
+    this.cars = data.manifest.drivers.map((d) => mk(d.number, d));
+    this.cars.push(mk(241, null));
+    for (const c2 of this.cars) this.byNumber.set(c2.number, c2);
+  }
+
+  update(t: number) {
+    const { c, data } = this;
+    const jumped = !(Math.abs(t - this.lastT) < 2);
+    this.lastT = t;
+    this.order.length = 0;
+    for (const car of this.cars) {
+      data.sample(car.number, t, car);
+      car.shown = car.ok;
+      if (!car.ok) continue;
+      if (jumped) this.centreHint.delete(car.number);
+      const p = c.centre.project(car.x, car.y, this.p, this.centreHint.get(car.number) ?? -1);
+      this.centreHint.set(car.number, p.i);
+      car.i = p.i;
+      car.s = p.s;
+      car.lat = p.lat;
+      const v = Math.hypot(car.vx, car.vy);
+      car.stopped = v < 0.8;
+
+      // pit lane or road?
+      const half = p.lat > 0 ? c.left[p.i] : c.right[p.i];
+      let pitW = 0, pitH = 0, pz = 0;
+      if (c.pit) {
+        const q = c.pit.project(car.x, car.y, this.q);
+        const offRoad = Math.abs(p.lat) - half;
+        const lane = car.d ? !!pitAt(car.d, t) : false;
+        if (q.dist < 9 && (offRoad > -1.5 || p.dist > 40) && (lane || offRoad > 1.5 || p.dist > 40)) {
+          pitW = p.dist > 40 ? 1 : smoothstep(-1.5, 3, offRoad);
+          pitH = Math.atan2(c.pit.ty[q.i], c.pit.tx[q.i]);
+          pz = c.pit.lerp(c.pit.z, q.s);
+        }
+      }
+      car.inPit = pitW > 0.5;
+      const roadZ = p.dist < 60 ? c.centre.lerp(c.centre.z, p.s) : c.ground(car.x, car.y);
+      car.pz = roadZ * (1 - pitW) + (pitW ? pz * pitW : 0) + 0.02;
+
+      // heading: the way it moves; when almost still, the way the road runs
+      const track = pitW > 0.5 ? pitH : Math.atan2(c.centre.ty[p.i], c.centre.tx[p.i]);
+      const w = smoothstep(1.5, 7, v);
+      const move = Math.atan2(car.vy, car.vx);
+      const base = Math.abs(wrap(move - track)) > 2 && v < 7 ? track : move;
+      car.heading = track + wrap(base - track) * w;
+      const ds = 6;
+      car.grade = pitW > 0.5 ? 0 : Math.atan2(c.centre.lerp(c.centre.z, p.s + ds) - c.centre.lerp(c.centre.z, p.s - ds), 2 * ds) * Math.cos(car.heading - track);
+
+      // forces, from the recorded speed trace and the line's curvature
+      const s0 = data.sample(car.number, t - 0.3, this.a), v0 = s0.ok ? s0.speed / 3.6 : v;
+      const s1 = data.sample(car.number, t + 0.3, this.b), v1 = s1.ok ? s1.speed / 3.6 : v;
+      car.accel = Math.max(-55, Math.min(18, (v1 - v0) / 0.6));
+      const li = c.line.nearest(car.x, car.y, 24);
+      const k = pitW > 0.5 || li < 0 ? 0 : c.line.k[li];
+      car.latAccel = Math.max(-55, Math.min(55, v * v * k));
+      car.steer = Math.atan(3.6 * k) * 1.15 * smoothstep(1, 8, v) - (car.latAccel / G) * 0.002;
+      const vib = smoothstep(20, 85, v);
+      car.pitch = (car.accel / G) * 0.0021;
+      car.roll = (car.latAccel / G) * 0.0016;
+      car.heave = -0.012 * vib + (Math.sin(t * 61 + car.number) * 0.0011 + Math.sin(t * 97 + car.number * 2.1) * 0.0008) * vib;
+
+      car.shift = 0;
+      car.aheadM = Infinity;
+      if (!car.inPit && p.dist < 40) this.order.push(car);
+      const out = car.d ? t - retiredAt(car.d) : -1;
+      if (out > 20 && (car.inPit || out > 260) && v < 2) car.shown = false;
+      if (!car.d) car.shown = this.safetyCarOut(t) && (v > 3 || !car.inPit);
+    }
+    this.neighbours(t);
+    this.place(t);
+  }
+
+  private safetyCarOut(t: number) {
+    const st = this.data.manifest.status;
+    for (let i = 0; i < st.length; i++) {
+      if (st[i][1] !== "SC") continue;
+      const end = st[i + 1]?.[0] ?? Infinity;
+      if (t >= st[i][0] && t < end + 40) return true;
+    }
+    return false;
+  }
+
+  private neighbours(t: number) {
+    const o = this.order, L = this.c.centre.length;
+    for (const a of o) {
+      if (!a.shown) continue;
+      for (const b of o) {
+        if (a === b || !b.shown) continue;
+        const gap = ((((b.s - a.s) % L) + L * 1.5) % L) - L / 2; // + = b ahead
+        if (gap > 0 && gap < a.aheadM) a.aheadM = gap;
+        if (!this.illustrate || a.stopped || b.stopped) continue;
+        const d = Math.abs(gap);
+        if (d < 15) a.shift += (a.number < b.number ? 1 : -1) * 1.15 * (1 - smoothstep(5.8, 15, d));
+      }
+      void t;
+    }
+  }
+
+  private place(t: number) {
+    const c = this.c.centre;
+    for (const car of this.cars) {
+      car.px = car.x;
+      car.py = car.y;
+      if (!car.shown || !this.illustrate) continue;
+      const v = Math.hypot(car.vx, car.vy);
+      if (car.inPit) {
+        // Stopping at the box means pulling over towards the garages.
+        if (!this.c.pit || !car.d) continue;
+        const pit = pitAt(car.d, t);
+        if (!pit) continue;
+        const q = this.c.pit.project(car.x, car.y, this.q);
+        const side = this.garageSide;
+        car.shift = side * 3.4 * (1 - smoothstep(3, 13, v));
+        car.px -= this.c.pit.ty[q.i] * car.shift;
+        car.py += this.c.pit.tx[q.i] * car.shift;
+        continue;
+      }
+      const i = car.i;
+      let lat = car.lat + car.shift;
+      const maxL = this.c.left[i] - 1.15, maxR = this.c.right[i] - 1.15;
+      if (Math.abs(car.lat) < 14) lat = Math.min(maxL, Math.max(-maxR, lat));
+      if (car.d?.grid && t < 14) {
+        const slot = (car.d.grid % 2 ? 1 : -1) * this.grid.poleSide * 3.2;
+        const g = t < 0 ? 1 - smoothstep(6, 22, v) : 1 - smoothstep(3, 13, t);
+        lat += (slot - lat) * g;
+      } else if (car.stopped && t > 20) {
+        // A car that has parked would otherwise stand on the racing line.
+        const side = this.c.left[i] - car.lat < this.c.right[i] + car.lat ? 1 : -1;
+        const edge = side > 0 ? this.c.left[i] : this.c.right[i];
+        lat += (side * (edge + 2.2) - lat) * (1 - smoothstep(0.1, 0.8, v));
+      }
+      car.shift = lat - car.lat;
+      car.px -= c.ty[i] * car.shift;
+      car.py += c.tx[i] * car.shift;
+    }
+  }
+
+  private side: number | null = null;
+  /** Which side of the pit lane the mapped pit building stands on (+1 left). */
+  get garageSide(): number {
+    if (this.side !== null) return this.side;
+    const pit = this.c.pit;
+    let vote = 0;
+    if (pit) {
+      const b = this.c.file.buildings.find((x) => x.k === "pit");
+      if (b) for (let i = 0; i < b.p.length; i += 2) {
+        const q = pit.project(b.p[i] / 10, b.p[i + 1] / 10, this.q);
+        if (q.dist < 40) vote += Math.sign(q.lat);
+      }
+      if (!vote) {
+        const m = pit.n >> 1;
+        const r = this.c.centre.project(pit.x[m], pit.y[m], this.q);
+        vote = Math.sign(r.lat) || 1;
+      }
+    }
+    return (this.side = vote >= 0 ? 1 : -1);
+  }
+}
+
+export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

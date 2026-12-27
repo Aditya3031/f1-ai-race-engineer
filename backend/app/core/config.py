@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     # Last-resort fallback: saved API responses (written by
     # scripts/export_snapshot.py) served when a live computation fails.
     snapshot_dir: Path = _asset("frontend/public/snapshot", "snapshot")
+    # Race replay assets (3D circuits, pre-built races) served from the frontend.
+    replay_dir: Path = _asset("frontend/public/replay", "replay")
     # Per-client request budget (requests per minute); 0 disables.
     rate_limit_per_minute: int = 120
     # Pre-fetch season results in the background at startup. Off on Vercel:

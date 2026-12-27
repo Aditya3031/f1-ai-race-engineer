@@ -90,6 +90,16 @@ def test_dead_transmitter_is_told_apart_from_a_pit_stop():
     assert not build._frozen(t, np.cumsum(stopped) * 0.25, np.zeros(len(t)), t, stopped).any()
 
 
+def test_a_short_freeze_lasts_until_the_feed_has_caught_up():
+    t = np.arange(0, 60, 0.25)
+    true = t * 70.0
+    x = np.where((t >= 20) & (t < 30), 20 * 70.0, true)            # stuck for ten seconds
+    x = np.where((t >= 30) & (t < 40), 20 * 70.0 + (t - 30) * 70.0, x)    # then ten seconds late, until it leaps
+    lost = build._frozen(t, x, np.zeros(len(t)), t, np.full(len(t), 70.0))
+    assert lost[(t >= 20.5) & (t < 40)].all()
+    assert not lost[(t < 19.5) | (t > 40.5)].any()
+
+
 def test_pit_entry_is_the_feed_time_minus_the_lane_time():
     feeds = Feeds(pit=[{"driver_number": 4, "date": 1000.0, "lap_number": 12, "lane_duration": 24.0, "stop_duration": 2.4}])
     assert build.pit_windows(feeds) == {4: [{"t": 976.0, "lap": 12, "lane_s": 24.0, "stop_s": 2.4}]}

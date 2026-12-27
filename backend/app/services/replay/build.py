@@ -209,6 +209,9 @@ def race_end(feeds: RaceFeeds, cross: dict[int, dict[int, float]]) -> float:
 def manifest(feeds: RaceFeeds, year: int, rnd: int, event_name: str) -> dict:
     cross = crossings(feeds)
     end = race_end(feeds, cross)
+    pos, _ = feeds.window(end - 2 * LEAD_OUT_S, end)
+    if pos is not None and len(pos.t):
+        end = min(end, float(pos.t[-1]))        # some feeds stop before the slowing-down lap is over
     pits, status = pit_windows(feeds), track_status(feeds)
     positions = timing.step_series(feeds.tables["position"], feeds.clock, "position")
     intervals = _interval_series(feeds)
@@ -424,7 +427,9 @@ def _frozen(t: np.ndarray, x: np.ndarray, y: np.ndarray, t_speed: np.ndarray, sp
     """Samples where a car's transmitter has died: position stuck while its speed reads as moving.
 
     Russell's car did this for the last 14 laps of Bahrain 2025. Such a car must
-    not be shown parked on the road; its true position is simply unknown.
+    not be shown parked on the road; its true position is simply unknown. Norris's
+    froze for 17 s in the same race, and the feed then delivered the missed part
+    late, in leaps: until the last leap the car is not where the feed says either.
     """
     out = np.zeros(len(t), bool)
     has = np.isfinite(x) & np.isfinite(y)
@@ -438,6 +443,18 @@ def _frozen(t: np.ndarray, x: np.ndarray, y: np.ndarray, t_speed: np.ndarray, sp
     for i, j in zip(edges[::2], edges[1::2]):
         if tt[j - 1] - tt[i] >= 20.0:   # longer than any normal pit stop
             out |= (t >= tt[i] - 2.0) & (t <= tt[j - 1] + 2.0)
+    # shorter spells count only if the very same reading is repeated at speed
+    step = np.hypot(np.diff(xx), np.diff(yy))
+    same = np.concatenate([[False], (step == 0) & (np.interp(tt[1:], t_speed[ok], speed[ok]) > 8.0)])
+    leaps = tt[1:][(step > 45.0) & (step > 120.0 * (np.diff(tt) + 0.35))]
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], same.astype(int), [0]])))
+    for i, j in zip(edges[::2], edges[1::2]):
+        if tt[j - 1] - tt[i] >= 3.0:
+            end = tt[j - 1]
+            for leap in leaps:
+                if end < leap < end + 15.0:
+                    end = leap
+            out |= (t >= tt[max(i - 1, 0)]) & (t < end + 0.01)
     return out
 
 

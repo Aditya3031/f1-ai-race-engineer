@@ -41,6 +41,8 @@ export class Cameras {
   readonly focus = new THREE.Vector3();
   focusRadius = 40;
   dof = 0;
+  /** metres to what is sharp: on some shots the operator finds the car only after the cut */
+  focusAt = 10;
   shot: Shot | null = null;
   /** car the camera is mounted on, or -1 */
   onboard = -1;
@@ -57,6 +59,9 @@ export class Cameras {
   private pan = new Hand(1);
   private tilt = new Hand();
   private zoom = new Hand();
+  private pull = new Hand();
+  /** 0..1, how rough the ride is: kerbs and what lies beyond them, building and dying away */
+  private rough = 0;
   /** real seconds since the cut */
   private age = 0;
   /** a close-up of one part of the car, so the car as a whole need not fit */
@@ -130,15 +135,32 @@ export class Cameras {
       cam.quaternion.slerp(this.from.q, u);
       cam.fov += (this.from.fov - cam.fov) * u;
     }
+    if (this.onboard >= 0 || shot.kind === "chase") this.shake(car, t, dtReal, cut);
     const near = this.onboard >= 0 ? 0.12 : shot.kind === "heli" ? 8 : shot.tower >= 0 ? (shot.kind === "trackside" ? 0.5 : 1.8) : 0.35;
     cam.near = near;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     this.focus.copy(pose.pos);
     const d = cam.position.distanceTo(pose.pos);
+    if (cut) this.pull.snap(Math.log(d));
+    const low = shot.kind === "trackside" || (shot.kind === "cinematic" && !this.detail), late = low ? (fract(shot.t0 * 0.37) < 0.5 ? 1.1 : -0.9) * Math.exp(-(Math.max(0, this.age - 0.25) ** 1.5) * 5) : 0;
+    this.focusAt = Math.exp(this.pull.step(Math.log(d), 5, dtReal) + late);
     const seen = d * Math.tan((cam.fov * Math.PI) / 360) * Math.max(1, cam.aspect);
     this.focusRadius = this.onboard >= 0 ? 34 : Math.min(150, Math.max(14, seen * 1.6 + 8));
     if (this.onboard >= 0) this.focus.addScaledVector(pose.fwd, 24);
+  }
+
+  /** What the ride does to a camera that travels with the car: a buzz that grows with speed, a rattle over kerbs. */
+  private shake(car: CarState, t: number, dt: number, cut: boolean) {
+    const v = Math.hypot(car.vx, car.vy), over = car.inPit ? -9 : Math.abs(car.lat) - (car.lat > 0 ? this.c.left[car.i] : this.c.right[car.i]);
+    const want = (0.75 * smoothstep(-1.1, -0.5, over) + 0.25 * smoothstep(0.6, 1.6, over)) * smoothstep(8, 45, v);
+    this.rough = cut ? want : this.rough + (want - this.rough) * (1 - Math.exp(-dt * (want > this.rough ? 16 : 5)));
+    const fast = smoothstep(25, 90, v), on = this.onboard >= 0, k = (on ? 0.00055 : 0.0008) * fast * fast + (on ? 0.0032 : 0.0042) * this.rough;
+    if (k < 1e-5) return;
+    // the same moment of the race always shakes the same way
+    TURN.set(wob(t * 21, 31) * k, wob(t * 17, 32) * k * 0.5, wob(t * 14, 33) * k * 0.8);
+    this.camera.quaternion.multiply(SHAKE.setFromEuler(TURN));
+    this.camera.position.y += wob(t * 19, 34) * (on ? 0.0015 : 0.012) * this.rough;
   }
 
   /** Begin free look from wherever the camera is now. */
@@ -322,7 +344,7 @@ export class Cameras {
         const dir = new THREE.Vector3(look[0] * Math.cos(yaw), look[1] - off[1] + 0.4, -Math.sin(yaw) * Math.abs(look[0]));
         this.aim.copy(this.pos).add(dir.applyQuaternion(pose.q));
         this.up.copy(pose.up).lerp(new THREE.Vector3(0, 1, 0), 0.4).normalize();
-        this.fov = shot.kind === "cockpit" ? 62 + 6 * fast : 56 + 7 * fast;
+        this.fov = (shot.kind === "cockpit" ? 61 + 9 * fast : 55 + 11 * fast) + clamp(car.accel, -50, 14) * 0.035;
         this.onboard = this.motion.cars.indexOf(car);
         return;
       }
@@ -335,7 +357,8 @@ export class Cameras {
         this.aim.copy(pose.pos).addScaledVector(flat, 5).setY(pose.pos.y + 0.72 + Math.tan(car.grade) * 5);
         this.aim.y += wob(t * 7, 8) * 0.014 * fast;
         this.up.addScaledVector(side, -this.lean);
-        this.fov = 45 + 12 * fast;
+        // the lens opens up with speed and closes in under braking
+        this.fov = 44 + 17 * fast + clamp(car.accel, -50, 14) * 0.06;
       }
     }
   }
@@ -344,5 +367,6 @@ export class Cameras {
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const fract = (v: number) => v - Math.floor(v);
 const V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3(), V4 = new THREE.Vector3();
+const TURN = new THREE.Euler(), SHAKE = new THREE.Quaternion();
 const deg = (r: number) => (r * 180) / Math.PI;
 const rad = (d: number) => (d * Math.PI) / 180;

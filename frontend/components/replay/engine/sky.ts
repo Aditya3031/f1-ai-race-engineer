@@ -84,6 +84,7 @@ export class Sky {
   mist = 0;
   private lastSun = new THREE.Vector3();
   private lastCloud = -1;
+  private lastRain = 0;
   /** where the main light comes from; under floodlights it follows the lamps nearest the action */
   readonly keyDir = new THREE.Vector3(0, 1, 0);
   private farDir = new THREE.Vector3(0, 1, 0);
@@ -145,9 +146,10 @@ export class Sky {
     this.elevation = e;
     this.cloud = cloud;
     const sun = new THREE.Vector3(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), -Math.cos(azimuth) * Math.cos(elevation));
-    if (!force && sun.distanceTo(this.lastSun) < 0.006 && Math.abs(cloud - this.lastCloud) < 0.05) return false;
+    if (!force && sun.distanceTo(this.lastSun) < 0.006 && Math.abs(cloud - this.lastCloud) < 0.05 && Math.abs(rain - this.lastRain) < 0.2) return false;
     this.lastSun.copy(sun);
     this.lastCloud = cloud;
+    this.lastRain = rain;
     const { air0 } = this, set = (k: string, v: number[], s = 1) => (this.u[k].value as THREE.Color).setRGB(v[0] * s, v[1] * s, v[2] * s);
     const grey = smoothstep(0.6, 1, cloud), dark = 1 - smoothstep(-13, -5, e);
     air0.sky(elevation);
@@ -158,7 +160,7 @@ export class Sky {
     const warm = 0.4 * (1 - smoothstep(2, 16, e)), l0 = lum(t0), direct = mix(t0, [l0 * 1.5, l0 * 0.95, l0 * 0.45], warm), up = k ** 0.7 * SUN;
     const power = lum(direct) * up;
     // a closed layer of cloud passes on about a sixth of the light, evenly; the camera opens up for it too
-    const deck = 0.3 * smoothstep(-6, 12, e) + 0.004, raw = ((power * Math.max(0, Math.sin(elevation)) * 0.95 + lum(m.all) * 3.1) / Math.PI) * 0.17;
+    const deck = (0.3 * smoothstep(-6, 12, e) + 0.004) * (1 - 0.42 * smoothstep(0.1, 0.8, Math.max(rain, wet * 0.75))), raw = ((power * Math.max(0, Math.sin(elevation)) * 0.95 + lum(m.all) * 3.1) / Math.PI) * 0.17;
     const lift = 1 + (Math.min(6, deck / Math.max(raw, 0.003)) - 1) * grey;
     const flat = [deck * 0.97, deck, deck * 1.05];
     const haze = mix(m.low, flat, grey), all = mix(m.all, flat, grey);
@@ -207,7 +209,7 @@ export class Sky {
     this.W.uCloudK.value = floodlit ? 0 : 0.85 * (1 - grey);
     if (!floodlit) this.W.uFloodMap.value = this.clouds.ground.texture;
     this.air.setRGB(...all);
-    this.exposure = flood > 0.5 ? 1.12 : 1.45 - 0.2 * grey + 0.5 * (1 - smoothstep(0, 14, e));
+    this.exposure = flood > 0.5 ? 1.12 : 1.45 - 0.12 * grey + 0.5 * (1 - smoothstep(0, 14, e));
     if (force || !this.clouds.done) this.clouds.all(t);
 
     this.sun.shadow.intensity = flood > 0.5 ? 0.8 : 1;
@@ -261,8 +263,8 @@ export class Sky {
 
   /** What hangs in the air right now. */
   weather(wet: number, rain: number) {
-    this.airDensity = 0.00007 + 0.00006 * this.cloud + 0.0003 * wet + 0.0006 * rain + (this.night ? 0.00006 : 0);
-    this.mist = 0.0016 * wet * (0.4 + 0.6 * rain);
+    this.airDensity = 0.00007 + 0.00006 * this.cloud + 0.0002 * wet + 0.0006 * rain + (this.night ? 0.00006 : 0);
+    this.mist = 0.0012 * wet * (0.25 + 0.75 * rain);
   }
 
   /** Fit the sharp shadow map around what the camera is looking at. */

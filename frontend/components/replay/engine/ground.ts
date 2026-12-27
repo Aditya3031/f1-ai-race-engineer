@@ -108,8 +108,10 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
       if (ruv.x < 0.0 || ruv.y < 0.0 || ruv.x > 1.0 || ruv.y > 1.0) cls = vec4(0.0);
       vec4 n1 = texture2D(uNoise, q * 0.0021), n2 = texture2D(uNoise, q * 0.023), n3 = texture2D(uNoise, q * 0.27);
       float edge = (n3.g - 0.5) * 0.5;
-      gPave = smoothstep(0.44, 0.56, cls.g + edge * 0.18);
-      gGrav = smoothstep(0.44, 0.56, cls.r + edge * 0.34);
+      // where tarmac and gravel meet, one ends where the other begins: nothing grows in between
+      float both = cls.r + cls.g, seam = smoothstep(0.5, 0.75, both);
+      gPave = smoothstep(0.44, 0.56, mix(cls.g, cls.g / max(both, 0.01), seam) + edge * 0.18);
+      gGrav = mix(smoothstep(0.44, 0.56, cls.r + edge * 0.34), 1.0 - gPave, seam);
       float open = (1.0 - gPave) * (1.0 - gGrav);
       vec3 col = vec3(0.0);
       if (open > 0.0) {

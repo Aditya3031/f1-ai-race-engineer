@@ -3,7 +3,7 @@
  * effects in a fixed order each frame. React is told about it a few times a
  * second through `onTick`, never per frame.
  */
-import { CircuitModel } from "@/lib/replay/circuit";
+import { CircuitModel, smoothstep } from "@/lib/replay/circuit";
 import { RaceClock } from "@/lib/replay/clock";
 import { emptySample, type ReplayData } from "@/lib/replay/data";
 import { Director, placeTowers } from "@/lib/replay/director";
@@ -96,7 +96,7 @@ export class Stage extends BaseStage {
     this.cut = this.cameras.cutCount;
     this.shine?.update(this.field.watched >= 0 ? this.field.poses[this.field.watched] : null, cut || this.field.changed);
     this.post.render(Math.min(dt, 0.1), {
-      cut, moving: clock.playing && !clock.waiting, sky: this.sky, focus: this.cameras.focus, dof: this.cameras.dof, cars: this.nearCars(this.motion.cars, this.field), wet: W.uWet.value, rain: W.uRain.value,
+      cut, moving: clock.playing && !clock.waiting, sky: this.sky, focus: this.cameras.focus, focusAt: this.cameras.focusAt, dof: this.cameras.dof, cars: this.nearCars(this.motion.cars, this.field), wet: W.uWet.value, rain: W.uRain.value,
       lens: this.lens(t, this.motion.cars, this.field, this.effects, this.cameras.onboard >= 0),
     });
     this.onFrame?.(dt, dtRace);
@@ -113,7 +113,9 @@ export class Stage extends BaseStage {
       const lit = !!lamps;
       this.sky.update(t, cloud, w, lit, this.lightAt < -1e8);
       if (this.lightAt < -1e8) this.sky.update(t, cloudAt(m, t, this.sky.elevation), w, lit, true);
-      if (this.sky.night) this.post?.tint.set(1, 1, 1); else this.post?.tint.set(1.03, 1, 0.96);
+      const sunny = this.sky.night ? 0 : 1 - smoothstep(0.55, 0.95, cloud); // a warm grade suits sunshine only
+      this.post?.tint.set(1 + 0.03 * sunny, 1, 1 - 0.04 * sunny);
+      if (this.post) this.post.look.w = 0.45 + 0.2 * smoothstep(0.3, 0.95, cloud) * (this.sky.night ? 0 : 1); // flat light needs more contrast
       this.lightAt = t;
     }
     W.uWet.value = w.wet;
@@ -132,7 +134,7 @@ export class Stage extends BaseStage {
     scenery.trees.update(cameras.camera.position, this.q.name === "ultra" ? 260 : this.q.name === "high" ? 170 : 90);
     const sh = cameras.shot;
     W.uClear.value = sh && sh.tower >= 0 ? cameras.camera.position.distanceTo(cameras.focus) - 5 : cameras.onboard >= 0 ? 0 : 6;
-    this.effects.update(t, dt, dtRace, motion, field, cameras.camera, w, this.sky, cameras.onboard >= 0);
+    this.effects.update(t, dt, dtRace, motion, field, cameras.camera, w, this.sky, cameras.onboard >= 0, cameras.focus);
     if (lamps && this.sky.night) this.sky.keyDir.copy(lamps.update(cameras.focus, this.sky.sun.intensity));
     this.sky.aim(cameras.focus, cameras.focusRadius);
     this.sky.near(cameras.focus);

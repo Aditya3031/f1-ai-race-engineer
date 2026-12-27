@@ -21,7 +21,7 @@ import { place, type CarPose, type Field } from "./field";
 import type { Lamps } from "./lamps";
 import { BEHIND, Puffs, Streaks, TAILS, type Recipe } from "./particles";
 import type { Quality } from "./quality";
-import type { WorldUniforms } from "./shared";
+import { TRAILS, type WorldUniforms } from "./shared";
 import type { Sky } from "./sky";
 
 const WATER: [number, number, number] = [0.8, 0.82, 0.85];
@@ -60,10 +60,10 @@ export class Effects {
   private camV = new THREE.Vector3();
   private pose: CarPose = { m: new THREE.Matrix4(), pos: new THREE.Vector3(), q: new THREE.Quaternion(), fwd: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3() };
 
-  constructor(private q: Quality, W: WorldUniforms, model: CarLevel, private lamps: Lamps | null, private c: CircuitModel, private race: { air: (t: number) => { track: number; east: number; north: number }; length: number }) {
+  constructor(private q: Quality, private W: WorldUniforms, model: CarLevel, private lamps: Lamps | null, private c: CircuitModel, private race: { air: (t: number) => { track: number; east: number; north: number }; length: number }) {
     this.puffs = new Puffs(q.particles, W);
     this.sparks = new Streaks(Math.round(q.particles * 0.5), W);
-    this.rain = new Rain(Math.round(q.particles * 0.9), W);
+    this.rain = new Rain(Math.round(q.particles * 1.6), q.name === "low" ? 0 : Math.round(q.particles * 1.4), W);
     this.shade = new CarShade(model, 24);
     this.group.add(this.puffs.mesh, this.shade.mesh);
     this.late.add(this.sparks.mesh, this.rain.mesh);
@@ -74,7 +74,7 @@ export class Effects {
 
   private rand() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
 
-  update(t: number, dtReal: number, dtRace: number, motion: Motion, field: Field, cam: THREE.PerspectiveCamera, w: { wet: number; rain: number }, sky: Sky, onboard: boolean) {
+  update(t: number, dtReal: number, dtRace: number, motion: Motion, field: Field, cam: THREE.PerspectiveCamera, w: { wet: number; rain: number }, sky: Sky, onboard: boolean, focus: THREE.Vector3) {
     const air = this.race.air(t);
     this.wind.set(air.east * 0.5, 0, -air.north * 0.5); // slower near the ground than at the weather mast
     this.puffs.light.uAir.value.copy(sky.air);
@@ -101,6 +101,7 @@ export class Effects {
     this.sparks.view.uCamV.value.copy(this.camV);
     this.sparks.view.uPix.value = Math.tan((cam.fov * Math.PI) / 360) / 540;
     this.tails(t, motion, field, cam, w.wet);
+    this.tracks(motion, field, focus, w.wet);
 
     this.rain.update(t, cam.position, this.camV, w.rain, sky.air, Math.min(0.1, Math.max(0, dtRace)));
     // hot tarmac shimmers in the dry; how hot it was is recorded
@@ -224,6 +225,19 @@ export class Effects {
     }
   }
 
+  /** Which cars have just parted the water on the road, for the road's own material. */
+  private tracks(motion: Motion, field: Field, focus: THREE.Vector3, wet: number) {
+    const { uTrail: { value: at }, uTrailK: { value: how } } = this.W;
+    for (const x of how) x.y = 0;
+    if (wet < 0.05) return;
+    motion.cars.map((c, i) => ({ c, p: field.poses[i], d: c.shown ? field.poses[i].pos.distanceToSquared(focus) : Infinity })).filter((x) => x.d < 180 * 180).sort((a, b) => a.d - b.d).slice(0, TRAILS)
+      .forEach(({ c, p }, k) => {
+        const v = Math.hypot(c.vx, c.vy);
+        at[k].set(p.pos.x, p.pos.z, Math.cos(c.heading), -Math.sin(c.heading));
+        how[k].set(c.latAccel / Math.max(64, v * v), smoothstep(2, 14, v) * (4 + 0.32 * v));
+      });
+  }
+
   /** Rain lamps of the nearest cars glow in the spray behind them. */
   private tails(t: number, motion: Motion, field: Field, cam: THREE.Camera, wet: number) {
     const u = this.puffs.light.uTail.value;
@@ -263,8 +277,8 @@ class Rain {
   private u: Record<string, THREE.IUniform> = { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uA: { value: 0 }, uVel: { value: new THREE.Vector3() }, uL: { value: new THREE.Color() }, uSheet: { value: null }, uFall: { value: 0 } };
   private fall = 0;
 
-  constructor(n: number, W: WorldUniforms) {
-    Object.assign(this.u, { uSolid: W.uSolid, uSolidK: W.uSolidK });
+  constructor(n: number, splashes: number, W: WorldUniforms) {
+    Object.assign(this.u, { uSolid: W.uSolid, uSolidK: W.uSolidK, uNoise: W.uNoise });
     const p = new Float32Array(n * 6), e = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
       const x = Math.random(), y = Math.random(), z = Math.random();
@@ -280,10 +294,10 @@ class Rain {
         void main(){
           vec3 box = vec3(14.0, 9.0, 14.0), fall = vec3(1.2, -8.6 - 1.4 * fract(position.z * 53.0), 0.6);
           vec3 w = mod(position * box + fall * uT - uCam, box) - box * 0.5;
-          vec3 path = (fall - uVel) * 0.008; w += uCam - path * aEnd;
+          vec3 path = (fall - uVel) * 0.012; w += uCam - path * aEnd;
           float d = length(w - uCam);
           // the longer the line a drop is smeared over, the fainter it gets
-          vA = min(1.0, 0.1 / length(path)) * smoothstep(0.7, 2.0, d) * min(1.0, 3.5 / d) * smoothstep(7.0, 4.5, d) * (0.5 + 0.5 * aEnd);
+          vA = min(1.0, 0.16 / length(path)) * smoothstep(0.7, 2.0, d) * min(1.0, 3.5 / d) * smoothstep(7.0, 4.5, d) * (0.5 + 0.5 * aEnd);
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
       fragmentShader: /* glsl */ `${BEHIND} uniform float uA; uniform vec3 uL; varying float vA; void main(){ if (behind()) discard; gl_FragColor = vec4(uL, vA * uA); }`,
     }));
@@ -297,19 +311,54 @@ class Rain {
           vec3 fall = normalize(vec3(1.2, -9.3, 0.6) - uVel * 0.55), up = -fall, side = normalize(cross(abs(up.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), up)), out_ = cross(up, side);
           vD = side * position.x + out_ * position.z + up * position.y * 6.0; vS = vec2(uv.x, position.y * 6.0);
           gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * vD, 1.0); gl_Position.z = 0.0; }`,
-      fragmentShader: /* glsl */ `uniform sampler2D uSheet, uSolid; uniform vec4 uSolidK; uniform float uA, uFall; uniform vec3 uL, uVel; varying vec3 vD; varying vec2 vS;
+      fragmentShader: /* glsl */ `uniform sampler2D uSheet, uSolid, uNoise; uniform vec4 uSolidK; uniform float uA, uFall; uniform vec3 uL, uVel; varying vec3 vD; varying vec2 vS;
         void main(){
           float raw = texture2D(uSolid, gl_FragCoord.xy * uSolidK.zw).r, z = uSolidK.x * uSolidK.y / (uSolidK.y - raw * (uSolidK.y - uSolidK.x)), a = 0.0, r = 3.0;
           // every sheet twice as far as the one before, with streaks half as big
           for (int i = 0; i < 4; i++) {
             float k = float(i); vec2 q = vec2(vS.x * (5.0 + 5.0 * k) + k * 0.37, vS.y * r / 9.0 * (0.35 + 0.1 * k) + uFall / (9.0 + 5.0 * k) + k * 0.21);
-            float s = texture2D(uSheet, q).r; a += s * s * smoothstep(r * 0.8, r * 1.3, z) * (0.34 - 0.05 * k); r *= 2.2;
+            float s = texture2D(uSheet, q).r; a += s * s * smoothstep(r * 0.8, r * 1.3, z) * (0.5 - 0.06 * k); r *= 2.2;
           }
-          gl_FragColor = vec4(uL, a * uA * smoothstep(5.6, 2.0, abs(vS.y)) * 0.62); }`,
+          // it comes down in gusts: curtains of it drift past
+          a *= 0.55 + 0.9 * texture2D(uNoise, vec2(vS.x * 2.0 + uFall * 0.004, vS.y * 0.03 + uFall * 0.011)).r;
+          gl_FragColor = vec4(uL, min(0.6, a * uA * smoothstep(5.6, 2.0, abs(vS.y)))); }`,
     }));
-    for (const [m, o] of [[sheets, 7], [drops, 8]] as const) { m.frustumCulled = false; m.renderOrder = o; this.mesh.add(m); }
+    for (const [m, o] of [[sheets, 7], [drops, 8], [this.splashes(splashes), 6]] as const) { m.frustumCulled = false; m.renderOrder = o; this.mesh.add(m); }
     this.mesh.visible = false;
     this.mesh.name = "rain";
+  }
+
+  /**
+   * Drops bursting on whatever they hit. Each one takes a random spot of the picture, reads
+   * from its depth where that is, and shows for a twentieth of a second if it faces the sky.
+   */
+  private splashes(n: number) {
+    const g = new THREE.InstancedBufferGeometry(), quad = new THREE.PlaneGeometry(2, 2), r = new Float32Array(n * 4);
+    for (let i = 0; i < r.length; i++) r[i] = Math.random();
+    g.setIndex(quad.getIndex());
+    g.setAttribute("position", quad.getAttribute("position"));
+    g.setAttribute("iR", new THREE.InstancedBufferAttribute(r, 4));
+    g.instanceCount = n;
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, depthTest: false, uniforms: this.u,
+      vertexShader: /* glsl */ `attribute vec4 iR; uniform float uT; uniform sampler2D uSolid; uniform vec4 uSolidK; uniform vec3 uVel; varying vec2 vQ; varying float vA, vLife;
+        vec3 at(vec2 u){ float d = textureLod(uSolid, u, 0.0).r; return vec3((u * 2.0 - 1.0) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0) * uSolidK.x * uSolidK.y / (uSolidK.y - d * (uSolidK.y - uSolidK.x)); }
+        void main(){
+          float beat = uT * 19.0 + iR.z, n = floor(beat); vLife = fract(beat);
+          vec2 u = fract(iR.xy + vec2(n * 0.7548777, n * 0.5698403)), o = uSolidK.zw * 2.0;
+          vec3 p = at(u), side = normalize(cross(at(u + vec2(o.x, 0.0)) - p, at(u + vec2(0.0, o.y)) - p)), up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+          float z = -p.z, big = (0.006 + 0.016 * iR.w * iR.w) * (0.45 + 0.9 * vLife), px = uSolidK.w * z / projectionMatrix[1][1] * 1.2, w = max(big, px);
+          vQ = position.xy; vA = step(0.78, dot(side, up)) * smoothstep(0.8, 4.5, z) * smoothstep(42.0, 22.0, z) * (0.35 + 0.65 * iR.z) * min(1.0, big / w) / (1.0 + 0.09 * length(uVel) / 0.3);
+          vec3 v = p + (vec3(1.0, 0.0, 0.0) * position.x + up * (position.y * 0.75 + 0.6)) * w;
+          gl_Position = vA > 0.004 ? projectionMatrix * vec4(v, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }`,
+      fragmentShader: /* glsl */ `uniform float uA; uniform vec3 uL; varying vec2 vQ; varying float vA, vLife;
+        void main(){
+          // a spray of fine drops over a small ring of light on the water
+          float ring = exp(-pow((length(vec2(vQ.x, (vQ.y + 0.75) * 3.2)) - 0.3 - 0.5 * vLife) * 4.0, 2.0)), mist = exp(-(vQ.x * vQ.x * (3.4 - 1.6 * vLife) + (vQ.y + 0.35) * (vQ.y + 0.35) * 2.6));
+          gl_FragColor = vec4(uL * 1.05, min(1.0, ring * 0.35 + mist * 0.55) * vA * uA * (1.0 - vLife * vLife) * smoothstep(1.0, 0.75, max(abs(vQ.x), abs(vQ.y)))); }`,
+    }));
+    m.name = "splashes";
+    return m;
   }
 
   update(t: number, cam: THREE.Vector3, camV: THREE.Vector3, rain: number, light: THREE.Color, dt: number) {
@@ -320,8 +369,8 @@ class Rain {
     this.u.uVel.value.lerp(camV, 0.3);
     this.fall = (this.fall + dt * (9.3 + 0.55 * this.u.uVel.value.length())) % 1260;
     this.u.uFall.value = this.fall;
-    this.u.uA.value = 0.35 + 0.4 * rain;
-    this.u.uL.value.copy(light).multiplyScalar(1.7);
+    this.u.uA.value = 0.45 + 0.55 * rain;
+    this.u.uL.value.copy(light).multiplyScalar(2.1);
   }
 }
 

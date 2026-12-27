@@ -10,7 +10,7 @@ import * as THREE from "three";
 import type { ReplayData } from "@/lib/replay/data";
 import { emptySample } from "@/lib/replay/data";
 import { smoothLoop, type CircuitModel, type LinePoint } from "@/lib/replay/circuit";
-import { Builder, worldify, type WorldUniforms } from "./shared";
+import { Builder, TRAILS, worldify, type WorldUniforms } from "./shared";
 import { WEAR_L, WEAR_W, wearTexture } from "./surfaces";
 
 /**
@@ -128,7 +128,7 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, lo
     vertex: `vRoad = aRoad; vUse = aUse;`,
     fragmentPars: `
       varying vec4 vRoad; varying vec4 vUse; uniform float uGridS, uPole, uLen, uRep; uniform vec3 uLook; uniform sampler2D uWear;
-      float rPaint, rRubber, rPuddle, rDamp, rTar, rDist; vec3 rRelief;
+      float rPaint, rRubber, rPuddle, rDamp, rTar, rDist, rFoam; vec3 rRelief; uniform vec4 uTrail[${TRAILS}]; uniform vec2 uTrailK[${TRAILS}];
       float band(float x, float a, float b){ float w = fwidth(x) * 0.75; return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }`,
     color: `
       float s = vRoad.x, lat = vRoad.y;
@@ -192,19 +192,39 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, lo
       float tracks = exp(-pow(abs(off) - 0.8, 2.0) / 0.11);
       rPuddle = rDamp * smoothstep(0.4, 0.78, sheet.g * 0.5 + fine.r * 0.34 + (0.5 - wr.b) * 0.45 + 0.16 * smoothstep(3.0, 6.5, abs(lat)) - 0.16 * line - 0.12 * tracks + rDamp * 0.14);
       rDamp *= 1.0 - 0.22 * tracks;
-      col *= mix(1.0, 0.36, rDamp);
+      rFoam = 0.0;
+      #ifndef LITE
+      // each tyre squeezes the water out to its sides; behind it the film closes again
+      if (uWet > 0.05) {
+        float swept = 0.0, ridge = 0.0;
+        for (int i = 0; i < ${TRAILS}; i++) {
+          vec2 d = q - uTrail[i].xy, f = uTrail[i].zw; float back = 1.8 - dot(d, f), len = uTrailK[i].y;
+          if (len <= 0.0 || back < 0.0 || back > 70.0) continue;
+          float y = dot(d, vec2(f.y, -f.x)) - 0.5 * uTrailK[i].x * (back - 1.8) * (back - 1.8), e = abs(abs(y) - 0.78), hold = exp(-back / len);
+          swept = max(swept, smoothstep(0.24, 0.13, e) * hold);
+          ridge = max(ridge, smoothstep(0.1, 0.02, abs(e - 0.27)) * hold);
+          rFoam = max(rFoam, smoothstep(0.34, 0.12, e) * exp(-back / (0.17 * len)) * smoothstep(0.2, 0.9, back));
+        }
+        rPuddle = clamp(rPuddle * (1.0 - 0.9 * swept) + 0.5 * ridge * rDamp, 0.0, 1.0);
+        rDamp *= 1.0 - 0.3 * swept;
+        rFoam *= uWet * smoothstep(0.3, 0.75, texture2D(uNoise, q * 1.9 + uTime * 0.37).g * 0.6 + n2.g * 0.4);
+      }
+      #endif
+      col *= mix(1.0, 0.27, rDamp);
+      col = mix(col, vec3(0.42), 0.6 * rFoam);
       diffuseColor.rgb = col;`,
     plan: "0.0",
     lamps: true,
     flat: true,
     // wet film mirrors at a glance and standing water always; dry tarmac shows a trace of it far off under lamps
-    mirror: `(0.03 + 0.97 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0)) * max(mix(0.72 * rDamp, 1.0, rPuddle), 0.13 * uFlood * (0.4 + 0.6 * rRubber))`,
+    mirror: `(0.03 + 0.97 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0)) * max(mix(0.72 * rDamp, 1.0, rPuddle) * (1.0 - rFoam), 0.13 * uFlood * (0.4 + 0.6 * rRubber))`,
     rough: `
       { rRelief = relief(0, vW.xz * 0.5);
         roughnessFactor = mix(0.84, rRelief.z, 0.6) - 0.2 * rRubber - 0.16 * rPaint;
         roughnessFactor = mix(roughnessFactor, 0.34, rTar);
         roughnessFactor = mix(roughnessFactor, 0.2 + 0.1 * rRelief.z, rDamp);
-        roughnessFactor = mix(roughnessFactor, 0.045, rPuddle); }`,
+        roughnessFactor = mix(roughnessFactor, 0.045, rPuddle);
+        roughnessFactor = mix(roughnessFactor, 0.6, rFoam); }`,
     normal: `
       { float fade = (1.0 - smoothstep(5.0, 60.0, rDist)) * (1.0 - rPuddle) * mix(1.0, 0.55, rDamp) * (1.0 - 0.5 * rPaint);
         vec3 wn = vec3(rRelief.x, 0.0, -rRelief.y) * 0.85 * fade;

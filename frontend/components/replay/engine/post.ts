@@ -23,7 +23,7 @@ export { JETS, MOVERS } from "./passes";
 export interface LensState { time: number; heat: number; drops: number; jets: { p: { pos: THREE.Vector3; fwd: THREE.Vector3 }; d: number; power: number }[] }
 /** a car's place now and in the last picture */
 export interface Mover { now: THREE.Matrix4; was: THREE.Matrix4 }
-export interface Frame { cut: boolean; moving: boolean; focus: THREE.Vector3; dof: number; cars: Mover[]; wet: number; rain: number; lens: LensState; sky: Sky }
+export interface Frame { cut: boolean; moving: boolean; focus: THREE.Vector3; /** metres to what is sharp, if not to the focus itself */ focusAt?: number; dof: number; cars: Mover[]; wet: number; rain: number; lens: LensState; sky: Sky }
 
 const u = <T>(value: T) => ({ value });
 const half = (w: number, h: number, more: THREE.RenderTargetOptions = {}) =>
@@ -102,7 +102,7 @@ export class Post {
     });
     this.m.join = pass(JOIN(q.mirrorSteps || 1), {
       ...lens, ...z, ...f, ...noise, uScene: u(this.rtScene.texture), uDepth: this.depthU, uAir: u(this.rtAir.texture), uSize: this.size, uHalf: this.halfSize, uProj: u(new THREE.Matrix4()), uCamW: u(new THREE.Matrix4()),
-      uUp: u(new THREE.Vector3()), uEast: u(new THREE.Vector3()), uSouth: u(new THREE.Vector3()), uRough: u(0.03), uMirror: u(0), uAirOn: u(0),
+      uUp: u(new THREE.Vector3()), uEast: u(new THREE.Vector3()), uSouth: u(new THREE.Vector3()), uOpen: u(new THREE.Vector3()), uRough: u(0.03), uMirror: u(0), uAirOn: u(0),
     });
     this.m.steady = pass(STEADY(q.name !== "low"), { ...hist, uCur: u(null), uDepth: this.depthU, uHist: u(null), uSize: this.size, uOut: this.out, uJit: this.jit, uJitUv: this.jitUv, uReset: u(1), uKeep: u(0.07) });
     if (q.motionBlur) this.m.smear = pass(SMEAR(q.name === "ultra" ? 15 : 10), { ...hist, ...f, uIn: u(null), uDepth: this.depthU, uOut: this.out, uJitUv: this.jitUv, uShutter: u(0) });
@@ -216,6 +216,7 @@ export class Post {
       j.uUp.value.set(0, 1, 0).transformDirection(v);
       j.uEast.value.set(1, 0, 0).transformDirection(v);
       j.uSouth.value.set(0, 0, 1).transformDirection(v);
+      (j.uOpen.value as THREE.Vector3).setFromColor(W.uHaze.value).multiplyScalar(0.9);
       j.uRough.value = o.wet > 0.02 ? 0.075 - 0.035 * o.wet : 0.12;
       this.draw(m.join, this.rtJoin);
       cur = this.rtJoin.texture;
@@ -242,7 +243,7 @@ export class Post {
       at = this.rtSmear;
     }
     if (m.focus && o.dof > 0) {
-      const d = cam.position.distanceTo(o.focus);
+      const d = o.focusAt ?? cam.position.distanceTo(o.focus);
       m.focus.uniforms.uIn.value = at.texture;
       m.focus.uniforms.uDist.value = d;
       // long lenses blur more

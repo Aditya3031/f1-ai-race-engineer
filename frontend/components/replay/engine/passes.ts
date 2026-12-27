@@ -156,7 +156,7 @@ void main(){
 
 /** Reflections on a wet or lamplit road, and the air in front of everything. */
 export const JOIN = (steps: number) => /* glsl */ `
-uniform sampler2D uScene, uDepth, uAir, uZ, uNoise; uniform vec2 uSize, uHalf; uniform mat4 uProj, uCamW; uniform vec3 uUp, uEast, uSouth; uniform float uRough, uMirror, uFrame, uAirOn; ${LENS}
+uniform sampler2D uScene, uDepth, uAir, uZ, uNoise; uniform vec2 uSize, uHalf; uniform mat4 uProj, uCamW; uniform vec3 uUp, uEast, uSouth, uOpen; uniform float uRough, uMirror, uFrame, uAirOn; ${LENS}
 void main(){
   ivec2 c = ivec2(gl_FragCoord.xy); vec4 ic = texelFetch(uScene, c, 0); vec3 col = ic.rgb; float z = linear(texelFetch(uDepth, c, 0).r), k = 1.0 - ic.a;
   if (uMirror > 0.5 && k > 0.012 && z < 900.0) {
@@ -184,7 +184,8 @@ void main(){
         sum += min(q.rgb, vec3(12.0)) * w; all += w;
       }
       float edge = smoothstep(0.0, 0.07, s.x) * smoothstep(1.0, 0.93, s.x) * smoothstep(1.0, 0.9, s.y) * smoothstep(0.0, 0.03, s.y);
-      col = mix(col, sum / all, k * edge * smoothstep(0.05, 0.6, all / 1.8));
+      // the road's own shading already holds the open sky at this spot: take that out before adding what really stands there
+      float hit = k * edge * smoothstep(0.05, 0.6, all / 1.8); col = max(col - uOpen * hit, col * 0.2) + sum / all * hit;
     }
   }
   if (uAirOn > 0.5) {

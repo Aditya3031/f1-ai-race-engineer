@@ -8,6 +8,9 @@ import { rng } from "@/lib/replay/circuit";
 import { LAMPS, lampLight } from "./lamps";
 import type { Surfaces } from "./surfaces";
 
+/** how many cars leave tracks in the water */
+export const TRAILS = 5;
+
 /** Shader detail: 0 for built-in graphics chips and phones, 1 normal. Set before materials are made. */
 let tier: 0 | 1 = 1;
 export const setTier = (t: 0 | 1) => { tier = t; };
@@ -61,6 +64,9 @@ export interface WorldUniforms {
   uSurfN: { value: THREE.DataArrayTexture };
   uMean: { value: THREE.Vector3[] };
   uWet: { value: number };
+  /** cars that have just pushed the water aside: place and direction; bend of their path, metres until it has flowed back */
+  uTrail: { value: THREE.Vector4[] };
+  uTrailK: { value: THREE.Vector2[] };
   uRain: { value: number };
   uTime: { value: number };
   uSunDir: { value: THREE.Vector3 };
@@ -108,6 +114,8 @@ export function worldUniforms(s: Surfaces): WorldUniforms {
     uSolidK: { value: new THREE.Vector4(0.1, 1000, 1, 1) },
     uFlood: { value: 0 },
     uWet: { value: 0 },
+    uTrail: { value: Array.from({ length: TRAILS }, () => new THREE.Vector4()) },
+    uTrailK: { value: Array.from({ length: TRAILS }, () => new THREE.Vector2()) },
     uRain: { value: 0 },
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },

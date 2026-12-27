@@ -136,7 +136,9 @@ Results and calendar via the Jolpica (Ergast-compatible) API and [FastF1](https:
 lap timing, stints and telemetry via FastF1's cache or, when F1's live-timing archive refuses anonymous
 access, [OpenF1](https://openf1.org); weather via Open-Meteo. The 3D replay circuits use © OpenStreetMap
 contributors (ODbL), Terrain Tiles on AWS and TUMFTM track widths (LGPL-3.0); see
-[their licence notes](frontend/public/replay/circuits/LICENSE.md). This project is unofficial and not
+[their licence notes](frontend/public/replay/circuits/LICENSE.md). Its road, grass and gravel textures and
+tree models are CC0 from Poly Haven and ambientCG ([list](frontend/public/replay/surfaces/LICENSE.md)); the
+cars are modelled and painted by the scripts in `scripts/car`. This project is unofficial and not
 associated with Formula 1 companies.
 
 ## License

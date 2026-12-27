@@ -197,7 +197,7 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, lo
     lamps: true,
     flat: true,
     // wet film mirrors at a glance and standing water always; dry tarmac shows a trace of it far off under lamps
-    mirror: `(0.03 + 0.97 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0)) * max(mix(0.72 * rDamp, 1.0, rPuddle), 0.3 * uFlood * (0.4 + 0.6 * rRubber))`,
+    mirror: `(0.03 + 0.97 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0)) * max(mix(0.72 * rDamp, 1.0, rPuddle), 0.13 * uFlood * (0.4 + 0.6 * rRubber))`,
     rough: `
       { rRelief = relief(0, vW.xz * 0.5);
         roughnessFactor = mix(0.84, rRelief.z, 0.6) - 0.2 * rRubber - 0.16 * rPaint;

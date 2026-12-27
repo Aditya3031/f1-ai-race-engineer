@@ -1,7 +1,7 @@
 /**
  * Pieces every world material shares: tiling noise, the distant shadow map,
- * floodlight falloff at night, and air haze. All textures are generated here,
- * so the scene downloads no images.
+ * floodlight falloff at night, and air haze. The noise is generated here; the
+ * photographed surfaces come from public/replay/surfaces (all CC0).
  */
 import * as THREE from "three";
 import { rng } from "@/lib/replay/circuit";

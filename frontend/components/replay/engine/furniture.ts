@@ -134,13 +134,13 @@ function buildRails(runs: Spot[][], W: WorldUniforms) {
   if (!rail.count) return out;
   const geo = rail.build();
   geo.computeVertexNormals();
-  const rm = new THREE.Mesh(geo, worldify(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3 }), W, {
+  const rm = new THREE.Mesh(geo, worldify(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.58, metalness: 0.12 }), W, {
     vertexPars: `attribute vec2 aB; varying vec2 vB;`,
     vertex: `vB = aB;`,
     fragmentPars: `varying vec2 vB;`,
     color: `{ vec4 n = texture2D(uNoise, vec2(vB.x * 0.05, vB.y * 0.4)), sc = texture2D(uNoise, vec2(vB.x * 0.013, vB.y * 1.7));
       float w = fwidth(vB.x), post = 1.0 - smoothstep(0.05, 0.05 + w, abs(fract(vB.x / 2.0) - 0.5) * 2.0);
-      vec3 col = vec3(0.60, 0.605, 0.61) * (0.74 + 0.36 * n.g);
+      vec3 col = vec3(0.62, 0.6, 0.565) * (0.74 + 0.36 * n.g);
       col = mix(col, vec3(0.055), 0.55 * smoothstep(0.62, 0.8, sc.g) * step(vB.y, 1.05)); // scrapes
       col = mix(col, vec3(0.23, 0.14, 0.09), 0.35 * smoothstep(0.66, 0.9, n.r));
       col *= 1.0 - 0.5 * post * step(vB.y, 0.99);

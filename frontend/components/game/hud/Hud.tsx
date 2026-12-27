@@ -186,6 +186,18 @@ function Lights({ stage }: { stage: GameStage }) {
   );
 }
 
+function PitStatus({ stage }: { stage: GameStage }) {
+  useBeat(stage, 8);
+  const e = stage.me;
+  if (stage.play.session.setup.mode !== "race" || (!e.pitRequested && e.pitService <= 0)) return null;
+  const service = e.pitService > 0;
+  return (
+    <div className="bg-black/85 px-3 py-1.5 font-display text-[16px] font-bold tracking-wide text-white" role="status">
+      {service ? `IN BOX · ${e.pitService.toFixed(1)} s` : `PIT CALLED · ${e.nextTyre} · LIMITER ${e.fed.limiter ? "ON" : "OFF"}`}
+    </div>
+  );
+}
+
 function Radio({ stage, name }: { stage: GameStage; name: string }) {
   const [say, setSay] = useState<Say | null>(null), eng = useRef<Engineer | null>(null), at = useRef(0);
   useEffect(() => {
@@ -223,7 +235,7 @@ export function Hud({ stage, size }: { stage: GameStage; size: { w: number; h: n
     <div className="pointer-events-none absolute inset-0 select-none">
       {!solo && <div className="absolute left-4 top-4" style={at("top left")}><Order stage={stage} tall={!small} /></div>}
       <div className={`absolute top-4 ${solo ? "left-4" : "left-1/2"}`} style={{ transform: `${solo ? "" : "translateX(-50%) "}scale(${k})`, transformOrigin: solo ? "top left" : "top center" }}><Clock stage={stage} /></div>
-      <div className="absolute left-1/2 top-[19%] flex flex-col items-center gap-3" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "top center" }}><Lights stage={stage} /><Radio stage={stage} name={stage.me.racer.name} /></div>
+      <div className="absolute left-1/2 top-[19%] flex flex-col items-center gap-3" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "top center" }}><Lights stage={stage} /><PitStatus stage={stage} /><Radio stage={stage} name={stage.me.racer.name} /></div>
       {!small && <div className="absolute right-4 top-4 flex flex-col items-end gap-1.5" style={at("top right")}><TrackMap stage={stage} car={stage.me.number} /><Air stage={stage} /></div>}
       {!small && <div className="absolute bottom-4 left-4" style={at("bottom left")}><Tyres stage={stage} /></div>}
       <div className="absolute bottom-4 right-4" style={at("bottom right")}><Dash stage={stage} /></div>

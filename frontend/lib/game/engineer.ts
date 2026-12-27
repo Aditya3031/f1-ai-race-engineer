@@ -42,6 +42,14 @@ export class Engineer {
       this.say("limits", k >= 3 ? `Track limits, number ${k}. Keep it inside the white line.` : "Track limits. All four wheels were over the line.", 2, 6);
     } else if (n.kind === "invalid" && !race) this.say("invalid", "All four wheels over the line. This lap won't count.", 2, 6);
     else if (n.kind === "finish") this.say("finish", me.pos === 1 ? "You've won it. Brilliant drive." : `P${me.pos} at the flag. Bring it home.`, 3, 60, me.pos <= 3);
+    else if (n.kind === "pit") {
+      if (n.state === "called") this.say("pit", `Box this lap. Stop in your box. ${n.tyre} tyres are ready.`, 3, 2);
+      else if (n.state === "box") this.say("pit", `Box, box. ${n.tyre} tyres going on. Hold the brakes.`, 3, 2);
+      else if (n.state === "served") this.say("pit", `Stop complete. ${n.tyre} tyres fitted, front wing repaired.`, 2, 2, true);
+      else if (n.state === "cancelled") this.say("pit", "Pit call cancelled.", 1, 2);
+      else if (n.state === "missed") this.say("pit", "You missed the box. The pit call stays open for next lap.", 3, 2);
+      else this.say("tyre", `${n.tyre} tyres selected for the stop.`, 1, 1);
+    } else if (n.kind === "penalty") this.say("penalty", `${n.seconds}-second penalty: ${n.reason.toLowerCase()}.`, 3, 2);
     else if (n.kind === "contact" && (n.v ?? 0) > 4) this.say("contact", me.car.wing < 0.75 ? "Contact. The front wing is damaged." : "Contact. The car looks fine from here.", 2, 8);
   }
 

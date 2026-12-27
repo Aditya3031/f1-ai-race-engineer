@@ -6,7 +6,7 @@
 import { ASSISTS, Car, idle, TICK, type Assists, type Controls } from "./car";
 import { pair, walls } from "./collide";
 import { Driver, HELP, profile } from "./driver";
-import { racer, teamOf, type Racer } from "./teams";
+import { racer, teamOf, TEAMS, type Racer } from "./teams";
 import type { Track } from "./track";
 import type { Compound } from "./tyres";
 import { Weather, type WeatherPlan } from "./weather";
@@ -39,6 +39,8 @@ export interface Lap { n: number; time: number; sectors: number[]; valid: boolea
 export type Note =
   | { t: number; kind: "lap"; car: number; lap: Lap; best: boolean; overall: boolean }
   | { t: number; kind: "invalid" | "limits" | "contact" | "reset" | "out" | "drs" | "finish"; car: number; v?: number; other?: number }
+  | { t: number; kind: "pit"; car: number; state: "called" | "cancelled" | "box" | "served" | "tyre" | "missed"; tyre?: Compound }
+  | { t: number; kind: "penalty"; car: number; seconds: number; reason: string }
   | { t: number; kind: "lights" | "go" | "flag" | "end"; n?: number };
 
 /** length of the pieces a lap is cut into for gaps, m */
@@ -81,6 +83,13 @@ export class Entry {
   wide = 0;
   strikes = 0;
   stuck = 0;
+  pitRequested = false;
+  pitService = 0;
+  pitStops = 0;
+  pitMissed = false;
+  nextTyre: Compound = "MEDIUM";
+  penalty = 0;
+  pitSpeeding = false;
   /** time at each piece of the lap, for gaps and for the delta to the best lap */
   readonly passed: Float64Array;
   readonly trace: Float32Array;
@@ -125,6 +134,7 @@ export class Session {
       const r = racer(s.racer) ?? racer(1)!, e = new Entry(i, r, s.human, s.human ? (s.assists ?? ASSISTS.easy) : HELP, track, this.seed, setup.level), c = e.car;
       c.wingLevel = f.wing;
       c.fit(s.tyre ?? (this.weather.wet > 0.5 ? "WET" : this.weather.wet > 0.08 ? "INTERMEDIATE" : race ? "MEDIUM" : "SOFT"), race ? 0 : 88);
+      e.nextTyre = c.tyre;
       c.pace = setup.wear;
       c.burn = setup.burn;
       c.damage = setup.damage;
@@ -188,6 +198,21 @@ export class Session {
     this.notes.push({ t: this.t, kind: "reset", car: e.id });
   }
 
+  /** Call or cancel a stop. The driver must still enter the lane and stop in their own box. */
+  requestPit(e: Entry) {
+    if (this.setup.mode !== "race" || e.finished || e.out || e.pitService > 0) return;
+    e.pitRequested = !e.pitRequested;
+    this.notes.push({ t: this.t, kind: "pit", car: e.id, state: e.pitRequested ? "called" : "cancelled", tyre: e.nextTyre });
+  }
+
+  /** Change the compound the crew will fit at the next stop. */
+  nextCompound(e: Entry) {
+    if (this.setup.mode !== "race" || e.pitService > 0) return;
+    const compounds: Compound[] = ["SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"], i = compounds.indexOf(e.nextTyre);
+    e.nextTyre = compounds[(i + 1) % compounds.length];
+    this.notes.push({ t: this.t, kind: "pit", car: e.id, state: "tyre", tyre: e.nextTyre });
+  }
+
   /** One sixtieth of a second. */
   step() {
     const { entries, track, weather } = this, race = this.setup.mode === "race";
@@ -197,17 +222,21 @@ export class Session {
     this.start();
     const held = this.phase === "grid" || this.phase === "lights";
     if (this.n % 3 === 0) this.wakes();
+    const traffic = entries.filter((e) => !e.out).map((e) => ({ id: e.id, car: e.car }));
+    if (!held) for (const e of entries) if (!e.out && !e.human) e.ai.traffic(e.car, traffic);
 
     for (const e of entries) {
       if (e.out) continue;
       const c = e.car, k = e.human && !e.finished ? this.helped(e) : e.ai.drive(c);
       if (!e.human || e.finished) { k.drs = e.drsOk && k.throttle > 0.9; if (e.finished) e.ai.cap = 45; }
       if (held) { HELD.up = k.up; HELD.down = k.down; HELD.steer = k.steer; HELD.throttle = 0; c.tick(HELD, e.assists, track, weather); c.vx = c.vy = c.yr = 0; continue; }
+      if (e.pitService > 0) { k.steer = 0; k.throttle = 0; k.brake = 1; k.drs = false; }
       const drs = k.drs;
       k.drs = drs && e.drsOk;
       c.tick(k, e.assists, track, weather);
       k.drs = drs;
       walls(c, track);
+      this.pit(e);
     }
     if (!held) for (let i = 0; i < entries.length; i++) for (let j = i + 1; j < entries.length; j++) {
       const a = entries[i], b = entries[j];
@@ -303,7 +332,54 @@ export class Session {
     if (e.finished) return;
     if (e.valid && e.timing) { e.valid = false; this.notes.push({ t: this.t, kind: "invalid", car: e.id }); }
     // only where it could have gained something
-    if (this.setup.mode === "race" && e.car.speed > 25) { e.strikes++; this.notes.push({ t: this.t, kind: "limits", car: e.id, v: e.strikes }); }
+    if (this.setup.mode === "race" && e.car.speed > 25) {
+      e.strikes++;
+      this.notes.push({ t: this.t, kind: "limits", car: e.id, v: e.strikes });
+      if (e.strikes % 3 === 0) this.penalize(e, 5, "Track limits");
+    }
+  }
+
+  private penalize(e: Entry, seconds: number, reason: string) {
+    e.penalty += seconds;
+    this.notes.push({ t: this.t, kind: "penalty", car: e.id, seconds, reason });
+  }
+
+  /** Pit speed enforcement and the player's stationary tyre change. */
+  private pit(e: Entry) {
+    const lane = this.track.c.pit;
+    if (this.setup.mode !== "race" || !lane || e.out) return;
+    const c = e.car, station = c.mid.p;
+    if (e.pitService > 0) {
+      e.pitService = Math.max(0, e.pitService - TICK);
+      if (e.pitService === 0) {
+        c.fit(e.nextTyre);
+        c.wing = c.body = 1;
+        e.pitStops++;
+        e.pitRequested = false;
+        this.notes.push({ t: this.t, kind: "pit", car: e.id, state: "served", tyre: e.nextTyre });
+      }
+      return;
+    }
+    if (station < 0) { e.pitSpeeding = false; e.pitMissed = false; return; }
+    const metres = station * lane.step, [entry, exit] = this.track.facts.pitLimit;
+    if (metres >= entry && metres <= exit) {
+      if (c.speed > 22.35 && !e.pitSpeeding) {
+        e.pitSpeeding = true;
+        this.penalize(e, 5, "Pit lane speeding");
+      }
+    } else e.pitSpeeding = false;
+    if (!e.pitRequested) return;
+    const team = Math.max(0, TEAMS.findIndex((t) => t.name === e.racer.team));
+    const box = this.track.boxS(team), delta = Math.abs(metres - box);
+    if (e.pitRequested && metres > box + 3 && !e.pitMissed) {
+      e.pitMissed = true;
+      this.notes.push({ t: this.t, kind: "pit", car: e.id, state: "missed", tyre: e.nextTyre });
+    }
+    if (delta < 1.9 && Math.abs(c.mid.pitLat) < 1.2 && c.speed < 1.45 && e.fed.limiter) {
+      e.pitService = 2.6;
+      e.pitMissed = false;
+      this.notes.push({ t: this.t, kind: "pit", car: e.id, state: "box", tyre: e.nextTyre });
+    }
   }
 
   private sector(e: Entry, k: number, time: number) {
@@ -333,7 +409,7 @@ export class Session {
     e.valid = true;
     e.mark++;
     if (race && !e.finished && (e.laps >= this.setup.laps || this.phase === "flag")) {
-      e.finished = at;
+      e.finished = at + e.penalty;
       this.notes.push({ t: this.t, kind: "finish", car: e.id });
       if (this.phase === "run") { this.phase = "flag"; this.notes.push({ t: this.t, kind: "flag" }); }
     }

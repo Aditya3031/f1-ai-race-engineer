@@ -97,6 +97,8 @@ export default function Game({ options, quality: asked, onExit }: { options: Opt
       else if (now.current !== "drive") return;
       else if (a === "view") { const i = VIEWS.findIndex(([v]) => v === stage.eye.view); stage.eye.view = VIEWS[(i + 1) % VIEWS.length][0]; }
       else if (a === "rescue") { session.rescue(stage.me); stage.rigs[solo.me].jump(stage.me.car); }
+      else if (a === "pit") session.requestPit(stage.me);
+      else if (a === "tyre") session.nextCompound(stage.me);
     };
     const watch = () => {
       stage.eye.back = input.back;

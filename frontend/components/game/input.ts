@@ -10,7 +10,7 @@ import { Hands } from "@/lib/game/hands";
 
 export const ACTIONS = [
   ["left", "Steer left"], ["right", "Steer right"], ["gas", "Accelerate"], ["brake", "Brake"], ["up", "Gear up"], ["down", "Gear down"],
-  ["drs", "Open DRS"], ["ers", "Overtake power"], ["save", "Recharge battery"], ["reverse", "Reverse"], ["limiter", "Pit speed limiter"], ["view", "Next camera"],
+  ["drs", "Open DRS"], ["ers", "Overtake power"], ["save", "Recharge battery"], ["reverse", "Reverse"], ["limiter", "Pit speed limiter"], ["pit", "Request pit stop"], ["tyre", "Select next tyre"], ["view", "Next camera"],
   ["back", "Look back"], ["rescue", "Back on the road"], ["pause", "Pause"],
 ] as const;
 export type Action = (typeof ACTIONS)[number][0];
@@ -21,16 +21,16 @@ export interface Mapping { keys: Record<Action, string[]>; pads: Record<string, 
 
 const KEYS: Record<Action, string[]> = {
   left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], gas: ["ArrowUp", "KeyW"], brake: ["ArrowDown", "KeyS"], up: ["KeyE"], down: ["KeyQ"],
-  drs: ["Space"], ers: ["ShiftLeft", "ShiftRight"], save: ["KeyX"], reverse: ["KeyZ"], limiter: ["KeyL"], view: ["KeyC"], back: ["KeyB"], rescue: ["KeyR"], pause: ["Escape", "KeyP"],
+  drs: ["Space"], ers: ["ShiftLeft", "ShiftRight"], save: ["KeyX"], reverse: ["KeyZ"], limiter: ["KeyL"], pit: ["KeyT"], tyre: ["KeyY"], view: ["KeyC"], back: ["KeyB"], rescue: ["KeyR"], pause: ["Escape", "KeyP"],
 };
 const stick = (a: number, to: number): Bind => ({ a, from: 0, to });
 /** the layout browsers call "standard": Xbox, PlayStation and most others */
 const PAD: Partial<Record<Action, Bind>> = {
-  left: stick(0, -1), right: stick(0, 1), gas: { b: 7 }, brake: { b: 6 }, up: { b: 0 }, down: { b: 2 }, drs: { b: 3 }, ers: { b: 1 }, save: { b: 13 }, reverse: { b: 14 }, limiter: { b: 12 }, view: { b: 5 }, back: { b: 4 }, rescue: { b: 8 }, pause: { b: 9 },
+  left: stick(0, -1), right: stick(0, 1), gas: { b: 7 }, brake: { b: 6 }, up: { b: 0 }, down: { b: 2 }, drs: { b: 3 }, ers: { b: 1 }, save: { b: 13 }, reverse: { b: 14 }, limiter: { b: 12 }, pit: { b: 10 }, tyre: { b: 11 }, view: { b: 5 }, back: { b: 4 }, rescue: { b: 8 }, pause: { b: 9 },
 };
 /** wheels all differ; this is the commonest order, and the settings page lets anyone change it */
 const WHEEL: Partial<Record<Action, Bind>> = {
-  left: stick(0, -1), right: stick(0, 1), gas: { a: 2, from: 1, to: -1 }, brake: { a: 5, from: 1, to: -1 }, up: { b: 4 }, down: { b: 5 }, drs: { b: 3 }, ers: { b: 1 }, view: { b: 2 }, back: { b: 0 }, rescue: { b: 8 }, pause: { b: 9 },
+  left: stick(0, -1), right: stick(0, 1), gas: { a: 2, from: 1, to: -1 }, brake: { a: 5, from: 1, to: -1 }, up: { b: 4 }, down: { b: 5 }, drs: { b: 3 }, ers: { b: 1 }, pit: { b: 8 }, tyre: { b: 9 }, view: { b: 2 }, back: { b: 0 }, rescue: { b: 10 }, pause: { b: 11 },
 };
 const STORE = "race.controls";
 export const defaults = (): Mapping => ({ keys: structuredClone(KEYS), pads: {}, curve: 1.35, dead: 0.04 });
@@ -54,7 +54,7 @@ export const value = (p: Gamepad, b: Bind | undefined) => {
 };
 export const pads = () => (typeof navigator === "undefined" || !navigator.getGamepads ? [] : [...navigator.getGamepads()].filter((p): p is Gamepad => !!p?.connected));
 
-const TAPS = new Set<Action>(["up", "down", "drs", "view", "rescue", "pause", "limiter"]);
+const TAPS = new Set<Action>(["up", "down", "drs", "view", "rescue", "pause", "limiter", "pit", "tyre"]);
 
 export class Input {
   readonly ctl: Controls = idle();

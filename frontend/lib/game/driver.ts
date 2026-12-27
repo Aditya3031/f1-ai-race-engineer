@@ -48,11 +48,61 @@ export class Driver {
   /** never faster than this (behind another car, safety car, pit lane), m/s */
   cap = Infinity;
   private mood = 0;
+  /** Current car being passed, kept until there is room to merge back. */
+  private passing = -1;
+  private passSide = 0;
   readonly can = new Limits();
 
   constructor(readonly track: Track, public skill: Skill, private seed: number) {}
 
   private rand() { this.seed = (this.seed * 48271) % 2147483647; return this.seed / 2147483647; }
+
+  /** Pick a safe side around a slower car ahead. `goal` is a lateral offset from the racing line. */
+  traffic(car: Car, others: readonly { id: number; car: Car }[]) {
+    const { track, skill } = this, t = car.mid;
+    const reach = 18 + 24 * skill.attack;
+    let target: { id: number; car: Car; gap: number } | null = null;
+    // Keep the lane while alongside and until the passed car is safely behind.
+    const previous = others.find((other) => other.id === this.passing);
+    if (previous) {
+      const gap = track.wrap(previous.car.mid.s - t.s), behind = track.length - gap;
+      if ((gap <= reach && Math.abs(previous.car.mid.lat - t.lat) <= 6) || behind < 10) target = { ...previous, gap };
+    }
+    if (!target) for (const other of others) {
+      if (other.car === car) continue;
+      const gap = track.wrap(other.car.mid.s - t.s);
+      if (gap < 4 || gap > reach || car.u < other.car.u + 0.35 || Math.abs(other.car.mid.lat - t.lat) > 5.5) continue;
+      if (!target || gap < target.gap) target = { ...other, gap };
+    }
+    if (!target) {
+      this.passing = -1;
+      this.passSide = 0;
+      this.goal = 0;
+      return;
+    }
+
+    const oi = target.car.mid.i, line = track.line.lat[oi];
+    const leftEdge = track.c.left[oi] - 1.35, rightEdge = -track.c.right[oi] + 1.35;
+    let leftRoom = leftEdge - target.car.mid.lat, rightRoom = target.car.mid.lat - rightEdge;
+    // Don't pick a gap already occupied by a nearby car, even if the track edge is clear.
+    for (const other of others) {
+      if (other.id === target.id || other.car === car) continue;
+      const gap = track.wrap(other.car.mid.s - t.s), near = gap < 11 || track.length - gap < 8;
+      if (!near || Math.abs(other.car.mid.lat - target.car.mid.lat) > 2.35) continue;
+      if (other.car.mid.lat > target.car.mid.lat) leftRoom = Math.min(leftRoom, 1.9);
+      else rightRoom = Math.min(rightRoom, 1.9);
+    }
+    // Keep a car's chosen side while approaching so it doesn't weave when the clearances are close.
+    if (this.passing !== target.id || !this.passSide || (this.passSide > 0 ? leftRoom : rightRoom) < 2.15) {
+      this.passing = target.id;
+      this.passSide = leftRoom > rightRoom ? 1 : -1;
+    }
+    const room = this.passSide > 0 ? leftRoom : rightRoom;
+    if (room < 2.15) { this.goal = 0; return; }
+    const gapToSide = Math.min(room, 2.2 + skill.attack * 0.25);
+    const wanted = target.car.mid.lat + this.passSide * gapToSide;
+    this.goal = Math.max(rightEdge - line, Math.min(leftEdge - line, wanted - line));
+  }
 
   /** Speed profile for the road ahead: how fast each piece can be taken, worked back from the slowest. */
   look(car: Car, share: number) {

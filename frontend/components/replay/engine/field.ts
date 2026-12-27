@@ -7,7 +7,7 @@ import type { Manifest } from "@/lib/replay/types";
 import { AXLE_F, AXLE_R, buildCar, FLAP, TRACK_F, TRACK_R, WHEEL_R, type CarGeometry } from "./car";
 import { buildSafetyCar } from "./safetycar";
 import type { Quality } from "./quality";
-import { WORLD_PARS, type WorldUniforms } from "./shared";
+import { litePars, WORLD_PARS, type WorldUniforms } from "./shared";
 
 /** Cars take the distant shadow map too, but not ground wetness or land cover. */
 function carLight(s: { fragmentShader: string; vertexShader: string; uniforms: Record<string, THREE.IUniform> }, W: WorldUniforms) {
@@ -17,12 +17,12 @@ function carLight(s: { fragmentShader: string; vertexShader: string; uniforms: R
     "#include <project_vertex>\nvW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;",
   );
   s.fragmentShader = s.fragmentShader
-    .replace("#include <common>", `#include <common>\n${WORLD_PARS}`)
+    .replace("#include <common>", `#include <common>\n${litePars()}${WORLD_PARS}`)
     .replace(
       "#include <lights_fragment_begin>",
       THREE.ShaderChunk.lights_fragment_begin.replace(
         "getDirectionalLightInfo( directionalLight, directLight );",
-        "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= farShadow(vW + vec3(0.0, 0.4, 0.0));",
+        "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= farShadow(vW + vec3(0.0, 0.4, 0.0)); floodLight(vW, directLight.color, directLight.direction);",
       ),
     )
     .replace("#include <fog_fragment>", "gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);");

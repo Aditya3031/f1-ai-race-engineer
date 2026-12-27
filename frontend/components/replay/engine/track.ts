@@ -11,6 +11,18 @@ import type { ReplayData } from "@/lib/replay/data";
 import { emptySample } from "@/lib/replay/data";
 import { smoothLoop, type CircuitModel, type LinePoint } from "@/lib/replay/circuit";
 import { Builder, worldify, type WorldUniforms } from "./shared";
+import { WEAR_L, WEAR_W, wearTexture } from "./surfaces";
+
+/**
+ * How each circuit's tarmac looks: lightness, strength of the stone grain, and
+ * how patched it is. Judged by eye; Interlagos was resurfaced for 2024, so dark and even.
+ */
+const SURFACE: Record<number, { tone: number; grain: number; wear: number }> = {
+  0: { tone: 0.1, grain: 0.8, wear: 0.8 },
+  7: { tone: 0.104, grain: 0.8, wear: 0.9 },
+  14: { tone: 0.066, grain: 0.75, wear: 0.35 },
+  63: { tone: 0.128, grain: 0.95, wear: 0.6 },
+};
 
 export interface TrackInfo {
   /** share of cars braking / on power at each centre station, from telemetry */
@@ -83,7 +95,7 @@ export function roadHeight(c: CircuitModel, s: number) {
 
 const ROAD_LIFT = 0.02;
 
-export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms): THREE.Mesh {
+export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, low: boolean): THREE.Mesh {
   const p = c.centre, n = p.n, CROSS = 8;
   const b = new Builder({ aRoad: 4, aUse: 4 });
   for (let i = 0; i <= n; i++) {
@@ -106,40 +118,47 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms): T
     }
   }
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+  const look = SURFACE[c.file.key] ?? SURFACE[0];
   worldify(mat, W, {
-    uniforms: { uGridS: { value: info.gridS }, uPole: { value: info.poleSide }, uLen: { value: p.length } },
+    uniforms: {
+      uGridS: { value: info.gridS }, uPole: { value: info.poleSide }, uLen: { value: p.length }, uWear: { value: wearTexture(c.file.key, low) },
+      uRep: { value: Math.round(p.length / WEAR_L) / p.length }, uLook: { value: new THREE.Vector3(look.tone, look.grain, look.wear) },
+    },
     vertexPars: `attribute vec4 aRoad; attribute vec4 aUse; varying vec4 vRoad; varying vec4 vUse;`,
     vertex: `vRoad = aRoad; vUse = aUse;`,
     fragmentPars: `
-      varying vec4 vRoad; varying vec4 vUse; uniform float uGridS, uPole, uLen;
-      float rPaint, rRubber, rPuddle, rGrain;
-      float band(float x, float a, float b){ float w = fwidth(x) * 0.75; return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
-      float h11(float x){ return fract(sin(x * 91.17) * 43758.5); }`,
+      varying vec4 vRoad; varying vec4 vUse; uniform float uGridS, uPole, uLen, uRep; uniform vec3 uLook; uniform sampler2D uWear;
+      float rPaint, rRubber, rPuddle, rDamp, rTar, rDist; vec3 rRelief;
+      float band(float x, float a, float b){ float w = fwidth(x) * 0.75; return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }`,
     color: `
       float s = vRoad.x, lat = vRoad.y;
       vec2 q = vW.xz;
-      vec4 n1 = texture2D(uNoise, q * 0.011), n2 = texture2D(uNoise, q * 0.11), n3 = texture2D(uNoise, q * 1.3);
-      vec4 st = texture2D(uNoise, vec2(s * 0.004, lat * 0.21));
-      rGrain = n3.b;
-      float seg = floor(s / 73.0);
-      float tone = mix(0.088, 0.128, n1.r) * (0.94 + 0.12 * h11(seg));
-      tone *= 0.9 + 0.2 * n2.g;
-      tone *= 0.82 + 0.36 * mix(0.5, n3.b, 1.0 - smoothstep(12.0, 70.0, length(vW - cameraPosition)));
-      vec3 col = tone * vec3(1.0, 0.995, 0.98);
-      // paving seams along and across the road
-      float seam = band(abs(lat - 0.4), 0.0, 0.012) * 0.6 + band(abs(fract(s / 73.0) * 73.0 - 0.1), 0.0, 0.05) * 0.8;
-      col *= 1.0 - 0.35 * clamp(seam, 0.0, 1.0);
+      rDist = length(vW - cameraPosition);
+      vec4 n1 = texture2D(uNoise, q * 0.011), n2 = texture2D(uNoise, q * 0.11);
+      vec4 wr = texture2D(uWear, vec2(lat / ${WEAR_W}.0 + 0.5, s * uRep));
+      // stone and binder: one photo at two scales so its repeat never lines up
+      vec3 agg = mix(vec3(1.0), grain(0, q * 0.5), uLook.y * mix(0.35, 1.0, 1.0 - smoothstep(18.0, 90.0, rDist)));
+      agg *= mix(vec3(1.0), grain(0, q.yx * 0.137 + 0.31), 0.4 * uLook.y);
+      float tone = uLook.x * (1.0 + (wr.b - 0.5) * 1.1 * uLook.z) * (0.92 + 0.16 * n1.r) * (1.0 + (wr.g - 0.5) * 0.55);
+      vec3 col = tone * agg * vec3(1.0, 0.99, 0.965);
       // rubber follows the recorded line, heavier where the field brakes or turns
       float off = lat - vUse.x;
-      float load = 0.45 + 0.55 * clamp(vUse.y * 1.2 + vUse.z * 0.15 + vUse.w * 45.0, 0.0, 1.0);
-      rRubber = (exp(-off * off / 3.4) * 0.72 + 0.28 * exp(-pow(abs(off) - 0.85, 2.0) / 0.16)) * load;
-      rRubber *= 0.72 + 0.56 * st.g;
-      float marks = smoothstep(0.62, 0.8, texture2D(uNoise, vec2(s * 0.0035, lat * 0.9 + 0.13)).g) * smoothstep(0.25, 0.7, vUse.y) * exp(-pow(abs(off) - 0.8, 2.0) / 0.3);
-      col *= 1.0 - 0.66 * clamp(rRubber, 0.0, 1.0);
-      col *= 1.0 - 0.5 * marks;
-      // marbles and dust collect off line
-      col = mix(col, col * 1.18 + 0.006, smoothstep(2.6, 5.0, abs(off)) * n2.r);
-      float wear = smoothstep(0.18, 0.5, n2.g * 0.65 + n3.g * 0.35);
+      float load = 0.42 + 0.58 * clamp(vUse.y * 1.2 + vUse.z * 0.15 + vUse.w * 45.0, 0.0, 1.0);
+      rRubber = (exp(-off * off / 2.6) * 0.62 + 0.38 * exp(-pow(abs(off) - 0.82, 2.0) / 0.09)) * load;
+      rRubber = clamp(rRubber * (0.62 + 0.76 * wr.g), 0.0, 1.0);
+      float skid = wr.r * (0.06 + 0.94 * smoothstep(0.12, 0.6, vUse.y)) * smoothstep(4.6, 2.2, abs(off));
+      col *= 1.0 - 0.7 * rRubber;
+      col *= 1.0 - 0.72 * skid;
+      // dust and rubber crumbs collect off line
+      float loose = smoothstep(2.4, 5.2, abs(off)) * (0.35 + 0.65 * n2.r);
+      col = mix(col, col * 1.16 + uLook.x * 0.09, loose);
+      #ifndef LITE
+        float crumb = smoothstep(0.76, 0.84, texture2D(uNoise, q * 4.7).g) * n2.g * 1.4 * smoothstep(1.8, 3.0, abs(off)) * smoothstep(6.5, 3.6, abs(off)) * clamp(vUse.w * 90.0, 0.0, 1.0) * (1.0 - smoothstep(8.0, 28.0, rDist));
+        col *= 1.0 - 0.45 * min(crumb, 1.0);
+      #endif
+      rTar = wr.a * uLook.z * (1.0 - 0.6 * rRubber);
+      col = mix(col, vec3(0.012), 0.8 * rTar);
+      float worn = smoothstep(0.15, 0.6, n2.g * 0.6 + dot(agg, vec3(0.13)));
       rPaint = band(vRoad.z - lat, 0.05, 0.2) + band(lat + vRoad.w, 0.05, 0.2);
       // finish line
       float sc = s > uLen * 0.5 ? s - uLen : s;
@@ -155,28 +174,36 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms): T
           rPaint += band(abs(x), 1.13, 1.25) * band(u, 0.0, 2.2);
         }
       }
-      rPaint = clamp(rPaint, 0.0, 1.0) * mix(0.55, 0.94, wear) * (1.0 - 0.45 * clamp(rRubber, 0.0, 1.0));
-      col = mix(col, vec3(0.62), rPaint);
-      // water: darker everywhere, standing in the low spots, thinner on the driven line
-      rPuddle = uWet * smoothstep(0.42, 0.72, n1.g * 0.5 + n2.r * 0.3 + n1.a * 0.12 - 0.12 * exp(-off * off / 3.0) + uWet * 0.12);
-      col *= mix(1.0, 0.46, uWet);
+      rPaint = clamp(rPaint, 0.0, 1.0) * mix(0.5, 0.95, worn) * (1.0 - 0.4 * rRubber) * (1.0 - 0.5 * skid);
+      col = mix(col, vec3(0.6) * mix(vec3(1.0), agg, 0.35), rPaint);
+      // water: it stands in the low spots, and the driven line sheds it first
+      float line = exp(-off * off / 2.8);
+      rDamp = clamp(uWet * 1.25 - 0.42 * line * (1.0 - uRain) - 0.12 * n2.g * (1.0 - uRain), 0.0, 1.0);
+      rPuddle = rDamp * smoothstep(0.44, 0.66, n1.g * 0.55 + n2.r * 0.27 + (0.5 - wr.b) * 0.5 + 0.16 * smoothstep(3.5, 6.5, abs(lat)) - 0.13 * line + rDamp * 0.16);
+      col *= mix(1.0, 0.42, rDamp);
       diffuseColor.rgb = col;`,
     rough: `
-      roughnessFactor = 0.84 - 0.14 * clamp(rRubber, 0.0, 1.0) + 0.1 * (rGrain - 0.5) - 0.2 * rPaint;
-      roughnessFactor = mix(roughnessFactor, 0.4 + 0.12 * rGrain, uWet);
-      roughnessFactor = mix(roughnessFactor, 0.13, rPuddle);`,
+      { rRelief = relief(0, vW.xz * 0.5);
+        roughnessFactor = mix(0.84, rRelief.z, 0.6) - 0.2 * rRubber - 0.16 * rPaint;
+        roughnessFactor = mix(roughnessFactor, 0.34, rTar);
+        roughnessFactor = mix(roughnessFactor, 0.27 + 0.1 * rRelief.z, rDamp);
+        roughnessFactor = mix(roughnessFactor, 0.045, rPuddle); }`,
     normal: `
-      { float dist = length(vW - cameraPosition);
-        float fade = (1.0 - smoothstep(6.0, 45.0, dist)) * (1.0 - rPuddle) * (1.0 - 0.55 * uWet);
-        if (fade > 0.0) {
-          vec2 e = vec2(1.0 / 512.0, 0.0); vec2 u = vW.xz * 2.1;
-          float h0 = texture2D(uNoise, u).b, hx = texture2D(uNoise, u + e.xy).b, hy = texture2D(uNoise, u + e.yx).b;
-          normal = normalize(normal + (viewMatrix * vec4(vec3(h0 - hx, 0.0, h0 - hy) * 0.34 * fade, 0.0)).xyz);
+      { float fade = (1.0 - smoothstep(5.0, 60.0, rDist)) * (1.0 - rPuddle) * mix(1.0, 0.55, rDamp) * (1.0 - 0.5 * rPaint);
+        vec3 wn = vec3(rRelief.x, 0.0, -rRelief.y) * 0.85 * fade;
+        #ifndef LITE
+        if (uRain > 0.0 && rDist < 60.0) {
+          vec2 cell = vW.xz * 2.6; float tick = floor(uTime * 9.0);
+          for (int k = 0; k < 2; k++) {
+            vec2 id = floor(cell), f = fract(cell) - 0.5;
+            float r = fract(sin(dot(id, vec2(127.1, 311.7)) + tick * 1.7 + float(k) * 9.1) * 43758.5);
+            float ph = fract(uTime * 9.0) * 0.5, d = length(f - (r - 0.5) * 0.5);
+            wn.xz += normalize(f + 1e-3) * sin((d - ph) * 38.0) * exp(-abs(d - ph) * 16.0) * step(0.55, r) * 0.22 * uRain * rPuddle * (1.0 - smoothstep(20.0, 60.0, rDist));
+            cell = cell * 1.37 + 4.2;
+          }
         }
-        if (uRain > 0.0) {
-          float r = texture2D(uNoise, vW.xz * 1.7 + floor(uTime * 14.0) * 0.137).b;
-          normal = normalize(normal + (viewMatrix * vec4(vec3(r - 0.5, 0.0, 0.5 - r) * 0.12 * uRain * rPuddle, 0.0)).xyz);
-        } }`,
+        #endif
+        normal = normalize(normal + (viewMatrix * vec4(wn, 0.0)).xyz); }`,
   });
   const mesh = new THREE.Mesh(b.build(), mat);
   mesh.receiveShadow = true;
@@ -216,16 +243,16 @@ export function buildVerge(c: CircuitModel, info: TrackInfo, ground: THREE.Mater
       }
       const h = kerb[k];
       const nxt = kerb[(k + 1) % n];
-      const cs = [0, 0.12, KERB_W - 0.25, KERB_W];
-      const hs = [0.0, 0.028, 0.06, -0.06];
+      const cs = [0, 0.1, KERB_W - 0.42, KERB_W - 0.12, KERB_W];
+      const hs = [0.0, 0.025, 0.055, 0.062, -0.08];
       const base = kerbs.count;
       if (h > 0.02 || nxt > 0.02 || kerb[(k - 1 + n) % n] > 0.02) {
-        for (let j = 0; j < 4; j++) {
+        for (let j = 0; j < 5; j++) {
           const lat = side * (w[k] - 0.02 + cs[j] * Math.max(0.02, h));
           kerbs.vert([p.x[k] - p.ty[k] * lat, p.z[k] + ROAD_LIFT + hs[j] * h - (1 - h) * 0.06, -(p.y[k] + p.tx[k] * lat)], [0, 1, 0], 0, 0, { aKerb: [i * p.step, cs[j]] });
-          if (i < n && j < 3 && (nxt > 0.02 || h > 0.02)) {
-            if (side > 0) kerbs.quad(base + j, base + j + 4, base + j + 5, base + j + 1);
-            else kerbs.quad(base + j, base + j + 1, base + j + 5, base + j + 4);
+          if (i < n && j < 4 && (nxt > 0.02 || h > 0.02)) {
+            if (side > 0) kerbs.quad(base + j, base + j + 5, base + j + 6, base + j + 1);
+            else kerbs.quad(base + j, base + j + 1, base + j + 6, base + j + 5);
           }
         }
         // pad so the last quad always has a partner row
@@ -255,16 +282,26 @@ export function buildVerge(c: CircuitModel, info: TrackInfo, ground: THREE.Mater
     uniforms: { uKa: { value: new THREE.Color(ca) }, uKb: { value: new THREE.Color(cb) } },
     vertexPars: `attribute vec2 aKerb; varying vec2 vKerb;`,
     vertex: `vKerb = aKerb;`,
-    fragmentPars: `varying vec2 vKerb; uniform vec3 uKa, uKb;`,
+    fragmentPars: `varying vec2 vKerb; uniform vec3 uKa, uKb; float kDirt, kDist; vec3 kRel;`,
     color: `
-      { vec4 n = texture2D(uNoise, vW.xz * 0.35);
+      { vec4 n = texture2D(uNoise, vW.xz * 0.21), st = texture2D(uNoise, vec2(vKerb.x * 0.012, vKerb.y * 0.33));
+        kDist = length(vW - cameraPosition);
         float x = vKerb.x / 1.5; float w = fwidth(x);
         float tri = abs(fract(x) - 0.5); float alt = smoothstep(0.25 - w, 0.25 + w, tri);
-        vec3 col = mix(uKa, uKb, mix(alt, 0.5, clamp(w * 1.2 - 0.3, 0.0, 1.0)));
-        col *= 0.72 + 0.36 * n.g;
-        col = mix(col, vec3(0.035), 0.5 * smoothstep(0.5, 0.85, n.r) + 0.18);
-        diffuseColor.rgb = col * mix(1.0, 0.75, uWet); }`,
-    rough: `roughnessFactor = mix(0.62, 0.22, uWet);`,
+        vec3 paint = mix(uKa, uKb, mix(alt, 0.5, clamp(w * 1.2 - 0.3, 0.0, 1.0)));
+        vec3 g = grain(4, vW.xz * 0.45);
+        vec3 col = paint * mix(vec3(1.0), g, 0.45) * (0.86 + 0.2 * n.r);
+        // paint worn to concrete on the leading edge, then blackened by tyres running along it
+        float bare = smoothstep(0.62, 0.82, n.g * 0.7 + 0.32 * g.r - 0.16 * smoothstep(0.1, 0.7, vKerb.y));
+        col = mix(col, vec3(0.2) * g, bare * 0.75);
+        kDirt = smoothstep(0.34, 0.74, st.g) * 0.62 * smoothstep(1.25, 0.25, vKerb.y) + 0.1;
+        col = mix(col, vec3(0.03), kDirt);
+        diffuseColor.rgb = col * mix(1.0, 0.62, uWet); }`,
+    rough: `kRel = relief(4, vW.xz * 0.45); roughnessFactor = mix(0.5 + 0.25 * kRel.z, 0.12, uWet);`,
+    normal: `{ float ph = fract(vKerb.x / 0.5); float ridge = (ph < 0.72 ? 0.22 : -0.55) * smoothstep(0.08, 0.3, vKerb.y) * (1.0 - smoothstep(20.0, 70.0, kDist));
+      vec3 along = normalize(dFdx(vW) * dFdy(vKerb.x) - dFdy(vW) * dFdx(vKerb.x) + 1e-6);
+      vec3 across = normalize(cross(vec3(0.0, 1.0, 0.0), along));
+      normal = normalize(normal + (viewMatrix * vec4(across * ridge * 0.7 + vec3(kRel.x, 0.0, -kRel.y) * 0.3, 0.0)).xyz); }`,
   });
   const km = new THREE.Mesh(kg, kmat);
   km.receiveShadow = true;
@@ -303,7 +340,13 @@ export function buildPitWall(c: CircuitModel, W: WorldUniforms): THREE.Mesh | nu
   }
   if (!b.count) return null;
   const mat = worldify(new THREE.MeshStandardMaterial({ color: "#c9c8c4", roughness: 0.8, side: THREE.DoubleSide }), W, {
-    color: `{ vec4 n = texture2D(uNoise, vec2(vW.x + vW.z, vW.y) * 0.08); diffuseColor.rgb *= 0.72 + 0.4 * n.g; }`,
+    vertexPars: `varying vec2 vWall;`, vertex: `vWall = uv;`, fragmentPars: `varying vec2 vWall;`,
+    color: `{ vec4 n = texture2D(uNoise, vWall * vec2(0.05, 0.3)); vec3 g = grain(4, vWall * 0.4);
+      vec3 col = vec3(0.5, 0.5, 0.49) * g * (0.66 + 0.5 * n.g);
+      col = mix(col, vec3(0.62), 0.8 * smoothstep(0.93, 0.95, vWall.y)); // painted cap
+      float joint = abs(fract(vWall.x / 4.0) - 0.5); col *= 1.0 - 0.6 * smoothstep(0.494, 0.499, joint);
+      col *= 1.0 - 0.35 * smoothstep(0.45, 0.0, vWall.y) * n.r * 1.6;
+      diffuseColor.rgb = col * mix(1.0, 0.7, uWet); }`,
   });
   const mesh = new THREE.Mesh(b.build(), mat);
   mesh.receiveShadow = true;
@@ -332,14 +375,15 @@ export function buildPitLane(c: CircuitModel, W: WorldUniforms): THREE.Mesh | nu
     vertexPars: `attribute vec2 aRoad; varying vec2 vRoad;`,
     vertex: `vRoad = aRoad;`,
     fragmentPars: `varying vec2 vRoad;`,
-    color: `{ vec4 n1 = texture2D(uNoise, vW.xz * 0.013), n3 = texture2D(uNoise, vW.xz * 1.1);
-      vec3 col = vec3(mix(0.1, 0.135, n1.r) * (0.85 + 0.3 * n3.b));
+    color: `{ vec4 n1 = texture2D(uNoise, vW.xz * 0.013), n3 = texture2D(uNoise, vec2(vRoad.x * 0.01, vRoad.y * 0.4));
+      vec3 col = mix(0.095, 0.13, n1.r) * mix(vec3(1.0), grain(1, vW.xz * 0.5), 0.75) * mix(vec3(1.0), grain(1, vW.zx * 0.13), 0.4) * (0.8 + 0.4 * n3.g);
       float w = fwidth(vRoad.y);
       float a = abs(abs(vRoad.y) - 5.0);
       col = mix(col, vec3(0.6), (1.0 - smoothstep(0.06, 0.06 + w, a)) * 0.85);
       col *= 1.0 - 0.35 * exp(-vRoad.y * vRoad.y / 1.6);
       diffuseColor.rgb = col * mix(1.0, 0.56, uWet); }`,
-    rough: `roughnessFactor = mix(0.82, 0.3, uWet);`,
+    rough: `roughnessFactor = mix(0.82, 0.2, uWet);`,
+    normal: `{ vec3 r = relief(1, vW.xz * 0.5); float f = (1.0 - smoothstep(5.0, 50.0, length(vW - cameraPosition))) * mix(0.9, 0.35, uWet); normal = normalize(normal + (viewMatrix * vec4(r.x * f, 0.0, -r.y * f, 0.0)).xyz); }`,
   });
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;

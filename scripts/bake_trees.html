@@ -1,0 +1,94 @@
+<!doctype html>
+<!--
+  Renders photo-scanned tree models into the picture sheets the replay uses.
+  Served with /three -> node_modules/three and /m -> folder with the CC0 models.
+  Sheet: 8 compass views across; two rows per tree (level view, view from 45 degrees up).
+  bake(...) returns two PNG data URLs per row strip: colour+alpha, and normal x/y + sky light.
+-->
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+const r = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true, premultipliedAlpha: false });
+r.outputColorSpace = THREE.SRGBColorSpace;
+document.body.append(r.domElement);
+window.info = async (url) => {
+  const g = (await new GLTFLoader().loadAsync(url)).scene;
+  g.updateMatrixWorld(true);
+  return g.children.map((c, i) => { const b = new THREE.Box3().setFromObject(c); return { i, name: c.name, size: b.getSize(new THREE.Vector3()).toArray(), min: b.min.toArray(), centre: b.getCenter(new THREE.Vector3()).toArray() }; });
+};
+let cache = {};
+// copies: [[turn in degrees, scale, how far it is sunk as a share of its height], ...] stacks one model into a fuller crown
+window.bake = async (url, child, elev, tile, copies = [[0, 1, 0]], views = 8, rays = 28) => {
+  const root = cache[url] ??= (await new GLTFLoader().loadAsync(url)).scene;
+  const src = root.children[child], obj = new THREE.Group();
+  const tall = new THREE.Box3().setFromObject(src).max.y;
+  for (const [turn, scale, sink] of copies) {
+    const g = new THREE.Group(), c = src.clone();
+    c.position.set(0, 0, 0); g.add(c); g.rotation.y = (turn * Math.PI) / 180; g.scale.setScalar(scale); g.position.y = -sink * tall; obj.add(g);
+  }
+  obj.updateMatrixWorld(true);
+  r.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.01 * tall)];
+  const box = new THREE.Box3().setFromObject(obj), h = box.max.y, cx = 0, cz = 0;
+  const half = Math.max(h * 0.53, box.max.x, -box.min.x, box.max.z, -box.min.z);
+  const scene = new THREE.Scene();
+  scene.add(obj);
+  const cam = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, h * 12);
+  const meshes = [];
+  obj.traverse((o) => { if (o.isMesh) { o.userData.m ??= o.material; meshes.push(o); } });
+  const variants = (f) => meshes.forEach((o) => { o.material = f(o.userData.m); });
+  const leafy = (m) => (m.transparent || m.alphaTest > 0 || m.alphaMode === "BLEND");
+  const basic = (m) => new THREE.MeshBasicMaterial({ map: m.map, alphaTest: leafy(m) ? 0.4 : 0, side: THREE.DoubleSide });
+  const normal = (m) => new THREE.ShaderMaterial({ clipping: true, side: THREE.DoubleSide, uniforms: { t: { value: m.map }, a: { value: leafy(m) ? 0.4 : -1 } },
+    vertexShader: "#include <clipping_planes_pars_vertex>\nvarying vec3 n; varying vec2 u; void main(){ u = uv; n = normalMatrix * normal; vec4 mvPosition = modelViewMatrix * vec4(position,1.); gl_Position = projectionMatrix * mvPosition;\n#include <clipping_planes_vertex>\n}",
+    fragmentShader: "#include <clipping_planes_pars_fragment>\nuniform sampler2D t; uniform float a; varying vec3 n; varying vec2 u; void main(){\n#include <clipping_planes_fragment>\n if (texture2D(t,u).a < a) discard; vec3 v = normalize(n); if (v.z < 0.) v = -v; gl_FragColor = vec4(v.xy*.5+.5, 1., 1.); }" });
+  const lit = (m) => new THREE.MeshLambertMaterial({ color: 0xffffff, map: leafy(m) ? m.map : null, alphaTest: leafy(m) ? 0.4 : 0, side: THREE.DoubleSide, onBeforeCompile(s) { s.fragmentShader = s.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n diffuseColor.rgb = vec3(1.0);"); } });
+  const S = tile * 2;
+  r.setSize(S, S, false);
+  const strip = () => { const c = document.createElement("canvas"); c.width = S * views; c.height = S; return c.getContext("2d"); };
+  const col = strip(), nor = strip();
+  r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+  const sun = new THREE.DirectionalLight(0xffffff, Math.PI);
+  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.002; sun.shadow.normalBias = 0.01 * h;
+  Object.assign(sun.shadow.camera, { left: -half * 1.2, right: half * 1.2, top: half * 1.2, bottom: -half * 1.2, near: 0.1, far: h * 8 });
+  scene.add(sun, sun.target);
+  sun.target.position.set(cx, h / 2, cz);
+  meshes.forEach((o) => { o.castShadow = o.receiveShadow = true; });
+  const acc = new Float32Array(S * S);
+  const read = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); read.canvas.width = read.canvas.height = S;
+  const mats = { b: basic, n: normal, l: lit }, made = {};
+  const use = (k) => variants((m) => ((made[k] ??= new Map()).get(m) ?? (made[k].set(m, mats[k](m)), made[k].get(m))));
+  const shots = [];
+  for (let v = 0; v < views; v++) {
+    const a = (v / views) * Math.PI * 2;
+    cam.position.set(cx + Math.sin(a) * Math.cos(elev) * h * 5, h / 2 + Math.sin(elev) * h * 5, cz + Math.cos(a) * Math.cos(elev) * h * 5);
+    cam.lookAt(cx, h / 2, cz); cam.updateMatrixWorld();
+    shots.push(cam.clone());
+  }
+  // colour and normals
+  shots.forEach((c, v) => {
+    r.setClearColor(0, 0); use("b"); r.render(scene, c); col.drawImage(r.domElement, v * S, 0);
+  });
+  r.outputColorSpace = THREE.LinearSRGBColorSpace;
+  // sky light: many soft directions over the upper hemisphere, shadowed
+  const sums = shots.map(() => new Float32Array(S * S));
+  use("l");
+  for (let k = 0; k < rays; k++) {
+    const y = 0.08 + 0.92 * ((k + 0.5) / rays), q = k * 2.39996, w = Math.sqrt(1 - y * y);
+    sun.position.set(cx + Math.cos(q) * w * h * 4, h / 2 + y * h * 4, cz + Math.sin(q) * w * h * 4);
+    shots.forEach((c, v) => { r.shadowMap.needsUpdate = true; r.setClearColor(0, 1); r.render(scene, c); read.drawImage(r.domElement, 0, 0); const d = read.getImageData(0, 0, S, S).data; const s = sums[v]; for (let i = 0; i < s.length; i++) s[i] += d[i * 4]; });
+    if (k % 4 === 3) await new Promise((f) => setTimeout(f));
+  }
+  use("n");
+  shots.forEach((c, v) => {
+    r.setClearColor(0x8080ff, 1); r.render(scene, c); read.drawImage(r.domElement, 0, 0);
+    const im = read.getImageData(0, 0, S, S), s = sums[v];
+    for (let i = 0; i < s.length; i++) im.data[i * 4 + 2] = Math.min(255, (s[i] / rays) * 1.7);
+    nor.putImageData(im, v * S, 0);
+  });
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  meshes.forEach((o) => { o.material = o.userData.m; });
+  return { colour: col.canvas.toDataURL("image/png"), normal: nor.canvas.toDataURL("image/png"), half: half / h };
+};
+window.ready = true;
+</script>

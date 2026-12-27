@@ -256,10 +256,11 @@ class FarShadow {
         const mat = m.material, vis = m.visible;
         undo.push(() => { m.material = mat; m.visible = vis; });
         if (m.name === "fence" || m.name === "crowd" || m.name === "posts") { m.visible = false; return; }
+        const own = m.userData.shadow as THREE.ShaderMaterial | undefined;
+        if (own) { own.uniforms.uDir.value.copy(dir); m.material = own; return; }
         const map = (mat as THREE.MeshStandardMaterial).map;
         if (map) {
-          // trees: always the light version, whatever the camera is near
-          m.visible = m.geometry.getAttribute("position").count < 90;
+          m.visible = true;
           let lm = this.leafy.get(map);
           if (!lm) this.leafy.set(map, (lm = new THREE.MeshBasicMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide, colorWrite: false })));
           m.material = lm;

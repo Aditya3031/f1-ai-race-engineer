@@ -5,6 +5,12 @@
  */
 import * as THREE from "three";
 import { rng } from "@/lib/replay/circuit";
+import type { Surfaces } from "./surfaces";
+
+/** Shader detail: 0 for built-in graphics chips and phones, 1 normal. Set before materials are made. */
+let tier: 0 | 1 = 1;
+export const setTier = (t: 0 | 1) => { tier = t; };
+export const litePars = () => (tier ? "" : "#define LITE\n");
 
 /** Uniforms shared by reference: set once, seen by every world material. */
 export interface WorldUniforms {
@@ -15,8 +21,12 @@ export interface WorldUniforms {
   uFarShadow: { value: THREE.Texture | null };
   uFarMat: { value: THREE.Matrix4 };
   uFarOn: { value: number };
-  /** 0 = daylight, 1 = the key light is floodlighting that hugs the track */
+  /** 0 = daylight, 1 = the key light is floodlighting */
   uFlood: { value: number };
+  uFloodMap: { value: THREE.Texture | null };
+  uSurfC: { value: THREE.DataArrayTexture };
+  uSurfN: { value: THREE.DataArrayTexture };
+  uMean: { value: THREE.Vector3[] };
   uWet: { value: number };
   uRain: { value: number };
   uTime: { value: number };
@@ -28,8 +38,12 @@ export interface WorldUniforms {
   uClear: { value: number };
 }
 
-export function worldUniforms(): WorldUniforms {
+export function worldUniforms(s: Surfaces): WorldUniforms {
   return {
+    uFloodMap: { value: null },
+    uSurfC: { value: s.colour },
+    uSurfN: { value: s.normal },
+    uMean: { value: s.mean },
     uNoise: { value: noiseTexture() },
     uClass: { value: null },
     uClassRect: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -110,6 +124,11 @@ uniform sampler2D uNoise; uniform sampler2D uClass; uniform vec4 uClassRect;
 uniform sampler2D uFarShadow; uniform mat4 uFarMat; uniform float uFarOn;
 uniform float uFlood, uWet, uRain, uTime, uHazeK, uClear;
 uniform vec3 uSunDir, uHaze, uHazeSun;
+uniform sampler2D uFloodMap; uniform highp sampler2DArray uSurfC; uniform highp sampler2DArray uSurfN; uniform vec3 uMean[5];
+/** grain of a photo surface, averaging 1 */
+vec3 grain(int l, vec2 uv){ return texture(uSurfC, vec3(uv, float(l))).rgb / uMean[l]; }
+/** xy = surface slope, z = roughness */
+vec3 relief(int l, vec2 uv){ vec3 t = texture(uSurfN, vec3(uv, float(l))).rgb; return vec3(t.xy * 2.0 - 1.0, t.z); }
 vec4 classAt(vec3 w){ return texture2D(uClass, (w.xz - uClassRect.xy) * uClassRect.zw); }
 float farShadow(vec3 w){
   if (uFarOn < 0.5) return 1.0;
@@ -119,6 +138,11 @@ float farShadow(vec3 w){
   vec2 c = p.xy * sz - 0.5, f = fract(c); c = floor(c);
   float z = p.z - 0.0009;
   float s = 0.0;
+#ifdef LITE
+  for (int j = 0; j <= 1; j++) for (int i = 0; i <= 1; i++)
+    s += (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y) * step(z, texelFetch(uFarShadow, ivec2(c) + ivec2(i, j), 0).r);
+  return s;
+#endif
   for (int j = -1; j <= 2; j++) for (int i = -1; i <= 2; i++) {
     float w1 = (i == -1 ? 1.0 - f.x : i == 2 ? f.x : 1.0) * (j == -1 ? 1.0 - f.y : j == 2 ? f.y : 1.0);
     s += w1 * step(z, texelFetch(uFarShadow, ivec2(c) + ivec2(i, j), 0).r);
@@ -126,13 +150,20 @@ float farShadow(vec3 w){
   return s / 9.0;
 }
 float keyMask(vec3 w){
-  float m = farShadow(w);
-  if (uFlood > 0.0) {
-    vec2 uv = (w.xz - uClassRect.xy) * uClassRect.zw;
-    float near = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture2D(uClass, uv).a;
-    m *= mix(1.0, near, uFlood);
-  }
-  return m;
+  return farShadow(w);
+}
+/** Floodlights: brightness and direction change from place to place. */
+vec4 floodAt(vec3 w){
+  vec2 uv = (w.xz - uClassRect.xy) * uClassRect.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0, 0.0, 0.0, 1.0);
+  return texture2D(uFloodMap, uv);
+}
+void floodLight(vec3 w, inout vec3 colour, inout vec3 dir){
+  if (uFlood < 0.01) return;
+  vec4 f = floodAt(w);
+  vec3 d = normalize(vec3(f.x, max(f.w, 0.12), f.y));
+  colour *= mix(1.0, f.z, uFlood);
+  dir = normalize(mix(dir, (viewMatrix * vec4(d, 0.0)).xyz, uFlood));
 }
 vec3 airHaze(vec3 col, vec3 w){
   vec3 v = w - cameraPosition; float d = length(v);
@@ -154,6 +185,8 @@ export interface WorldPatch {
   /** may edit normal (view space) */
   normal?: string;
   emissive?: string;
+  /** where to look up the distant shadow, if not at the surface itself */
+  shadowAt?: string;
   uniforms?: Record<string, THREE.IUniform>;
 }
 
@@ -174,7 +207,7 @@ export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldU
         vW = (modelMatrix * wp4).xyz; }`,
       );
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", `#include <common>\n${WORLD_PARS}\n${p.fragmentPars ?? ""}`)
+      .replace("#include <common>", `#include <common>\n${litePars()}${WORLD_PARS}\n${p.fragmentPars ?? ""}`)
       .replace("#include <color_fragment>", `#include <color_fragment>\n${p.color ?? ""}`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${""}`)
       .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\n${p.rough ?? ""}`)
@@ -184,12 +217,12 @@ export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldU
         "#include <lights_fragment_begin>",
         THREE.ShaderChunk.lights_fragment_begin.replace(
           "getDirectionalLightInfo( directionalLight, directLight );",
-          "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= keyMask(vW);",
+          "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= keyMask(" + (p.shadowAt ?? "vW") + "); floodLight(vW, directLight.color, directLight.direction);",
         ),
       )
       .replace("#include <fog_fragment>", "gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);");
   };
-  const key = JSON.stringify([p.vertexPars, p.vertex, p.fragmentPars, p.color, p.rough, p.normal, p.emissive]);
+  const key = JSON.stringify([p.vertexPars, p.vertex, p.fragmentPars, p.color, p.rough, p.normal, p.emissive, p.shadowAt, tier]);
   mat.customProgramCacheKey = () => key;
   return mat;
 }

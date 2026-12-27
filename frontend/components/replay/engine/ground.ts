@@ -96,40 +96,54 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
       uBump: { value: pal.bump },
       uDesert: { value: c.biome === "desert" ? 1 : 0 },
     },
-    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert; float gPave, gGrav, gFine;`,
+    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert; float gPave, gGrav, gDist, gWet;`,
     color: `
       vec2 q = vW.xz;
+      gDist = length(vW - cameraPosition);
       vec4 cls = classAt(vW);
       vec2 ruv = (q - uClassRect.xy) * uClassRect.zw;
       if (ruv.x < 0.0 || ruv.y < 0.0 || ruv.x > 1.0 || ruv.y > 1.0) cls = vec4(0.0);
       vec4 n1 = texture2D(uNoise, q * 0.0021), n2 = texture2D(uNoise, q * 0.023), n3 = texture2D(uNoise, q * 0.27);
-      gFine = texture2D(uNoise, q * 0.9).g * 0.6 + n3.b * 0.4;
-      float blades = mix(0.5, n3.g, 0.8) * 0.45 + gFine * 0.55;
-      vec3 grass = mix(uA, uB, smoothstep(0.25, 0.75, n1.r * 0.6 + n2.r * 0.4));
-      grass = mix(grass, uDry, smoothstep(0.55, 0.85, n1.g * 0.5 + n2.g * 0.5) * 0.55);
-      grass *= 0.62 + 0.76 * blades;
-      if (uDesert > 0.5) grass = mix(uA, uB, n1.r) * (0.86 + 0.28 * n2.g) * (0.92 + 0.16 * gFine);
-      vec3 gravel = mix(vec3(0.29, 0.255, 0.205), vec3(0.40, 0.36, 0.295), n2.r) * (0.62 + 0.76 * n3.b * gFine * 1.6);
-      vec3 paved = mix(vec3(0.075), vec3(0.125), n2.r * 0.6 + n1.g * 0.4) * (0.86 + 0.28 * gFine);
-      vec3 wood = uWood * (0.6 + 0.8 * blades);
       float edge = (n3.g - 0.5) * 0.5;
-      gPave = smoothstep(0.42, 0.58, cls.g + edge * 0.25);
-      gGrav = smoothstep(0.42, 0.58, cls.r + edge * 0.4);
-      vec3 col = mix(grass, wood, smoothstep(0.3, 0.7, cls.b + edge));
-      col = mix(col, paved, gPave);
-      col = mix(col, gravel, gGrav);
-      col *= mix(1.0, 0.62, uWet * (1.0 - 0.3 * gGrav));
+      gPave = smoothstep(0.44, 0.56, cls.g + edge * 0.18);
+      gGrav = smoothstep(0.44, 0.56, cls.r + edge * 0.34);
+      float open = (1.0 - gPave) * (1.0 - gGrav);
+      vec3 col = vec3(0.0);
+      if (open > 0.0) {
+        vec3 g = grain(3, q * 0.62);
+        #ifndef LITE
+        g = mix(g, vec3(1.0), 0.35 * smoothstep(20.0, 120.0, gDist)) * mix(vec3(1.0), grain(3, q.yx * 0.093 + 0.2), 0.55);
+        #endif
+        if (uDesert > 0.5) col = mix(uA, uB, n1.r) * (0.84 + 0.3 * n2.g) * mix(vec3(1.0), g, 0.8);
+        else {
+          vec3 grass = mix(uA, uB, smoothstep(0.25, 0.75, n1.r * 0.6 + n2.r * 0.4));
+          grass = mix(grass, uDry, smoothstep(0.52, 0.85, n1.g * 0.5 + n2.g * 0.5) * 0.5);
+          // bare, trodden patches break up the lawn
+          grass = mix(grass, vec3(0.13, 0.10, 0.065), smoothstep(0.66, 0.84, n2.g * 0.6 + n3.r * 0.4) * 0.4);
+          col = grass * g;
+        }
+        col = mix(col, uWood * (0.5 + 0.5 * g), smoothstep(0.3, 0.7, cls.b + edge));
+      }
+      if (gPave > 0.0) {
+        vec3 g = mix(vec3(1.0), grain(1, q * 0.5), 0.7) * mix(vec3(1.0), grain(1, q.yx * 0.117), 0.4);
+        col = mix(col, mix(0.078, 0.125, n2.r * 0.6 + n1.g * 0.4) * g * (0.9 + 0.2 * n3.g), gPave);
+      }
+      if (gGrav > 0.0) {
+        vec3 g = mix(grain(2, q * 0.55), vec3(1.0), 0.3 * smoothstep(20.0, 120.0, gDist));
+        col = mix(col, mix(vec3(0.30, 0.262, 0.205), vec3(0.42, 0.375, 0.305), n2.r) * g, gGrav);
+      }
+      gWet = uWet * (1.0 - 0.3 * gGrav);
+      col *= mix(1.0, 0.58, gWet);
       diffuseColor.rgb = col;`,
     rough: `
-      roughnessFactor = mix(0.96, 0.86, gPave);
-      roughnessFactor = mix(roughnessFactor, 0.42, uWet * gPave * (0.6 + 0.4 * gFine));`,
+      roughnessFactor = mix(0.97, 0.84, gPave);
+      roughnessFactor = mix(roughnessFactor, 0.62, gWet * open);
+      roughnessFactor = mix(roughnessFactor, 0.2, uWet * gPave * smoothstep(0.35, 0.65, n2.r * 0.6 + n1.g * 0.4));`,
     normal: `
-      { float fade = 1.0 - smoothstep(30.0, 160.0, length(vW - cameraPosition));
+      { float fade = 1.0 - smoothstep(12.0, 110.0, gDist);
         if (fade > 0.0) {
-          vec2 e = vec2(0.006, 0.0); vec2 u = vW.xz * 0.12;
-          float h0 = texture2D(uNoise, u).g, hx = texture2D(uNoise, u + e.xy).g, hy = texture2D(uNoise, u + e.yx).g;
-          vec3 wn = vec3((h0 - hx), 0.0, (h0 - hy)) * 2.2 * fade * uBump * (1.0 - 0.85 * gPave);
-          normal = normalize(normal + (viewMatrix * vec4(wn, 0.0)).xyz);
+          vec3 r = gGrav > 0.5 ? relief(2, vW.xz * 0.55) * vec3(1.2, 1.2, 1.0) : gPave > 0.5 ? relief(1, vW.xz * 0.5) * mix(1.0, 0.4, uWet) : relief(3, vW.xz * 0.62) * uBump;
+          normal = normalize(normal + (viewMatrix * vec4(r.x * fade, 0.0, -r.y * fade, 0.0)).xyz);
         } }`,
   });
 }

@@ -7,6 +7,8 @@ import * as THREE from "three";
 import { rng, type CircuitModel, type LinePoint } from "@/lib/replay/circuit";
 import { Builder, worldify, type WorldUniforms } from "./shared";
 import type { Quality } from "./quality";
+import type { Lamp } from "./surfaces";
+import { Trees, type TreeSheets } from "./trees";
 
 export interface Scenery {
   group: THREE.Group;
@@ -16,11 +18,11 @@ export interface Scenery {
   casters: THREE.Object3D[];
   stands: { x: number; y: number; r: number }[];
   trees: Trees;
-  lampHeads: THREE.Vector3[];
+  lamps: Lamp[];
 }
 
-type Pt = [number, number];
-const ring = (p: number[]): Pt[] => {
+export type Pt = [number, number];
+export const ring = (p: number[]): Pt[] => {
   const out: Pt[] = [];
   for (let i = 0; i + 1 < p.length; i += 2) out.push([p[i] / 10, p[i + 1] / 10]);
   if (out.length > 1 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) < 0.2) out.pop();
@@ -411,325 +413,79 @@ function buildBarriers(c: CircuitModel, W: WorldUniforms) {
   return out;
 }
 
-// ------------------------------------------------------------------ trees
-
-type Kind = "broadleaf" | "conifer" | "palm";
-
-function leafTexture(kind: Kind) {
-  const S = 512;
-  const el = document.createElement("canvas");
-  el.width = el.height = S;
-  const g = el.getContext("2d")!;
-  g.scale(2, 2); // drawn in a 256 unit space
-  const rand = rng(kind.length * 11);
-  if (kind === "palm") {
-    g.strokeStyle = "#5d6b34";
-    g.lineWidth = 5;
-    g.beginPath();
-    g.moveTo(8, 128);
-    g.quadraticCurveTo(130, 110, 250, 132);
-    g.stroke();
-    for (let i = 0; i < 70; i++) {
-      const x = 18 + i * 3.3, y = 124, L = 70 * Math.sin((i / 70) * 2.6 + 0.4);
-      for (const s of [-1, 1]) {
-        g.strokeStyle = `hsl(${78 + rand() * 14} ${34 + rand() * 14}% ${22 + rand() * 14}%)`;
-        g.lineWidth = 3;
-        g.beginPath();
-        g.moveTo(x, y);
-        g.lineTo(x + 26, y + s * L * (0.8 + rand() * 0.3));
-        g.stroke();
-      }
-    }
-  } else {
-    const n = kind === "conifer" ? 2600 : 3000;
-    for (let i = 0; i < n; i++) {
-      // leaves gather in sprays, leaving ragged gaps at the rim
-      const id = (i * 7) % 90, spray = i >= 90, a0 = Math.sin(id * 12.9898) * 43758.5, r0 = Math.sqrt(Math.abs(Math.sin(id * 78.233) * 437.5) % 1) * 96;
-      const a1 = rand() * 6.283, r1 = Math.sqrt(rand()) * 27 * (spray ? 1 : 0);
-      const ex = Math.cos(a0) * r0 + Math.cos(a1) * r1, ey = Math.sin(a0) * r0 + Math.sin(a1) * r1;
-      const a = Math.atan2(ey, ex), r = Math.hypot(ex, ey);
-      const x = 128 + Math.cos(a) * r, y = 128 + Math.sin(a) * r;
-      const l = 15 + rand() * 17 + (1 - y / 256) * 12;
-      g.fillStyle = kind === "conifer" ? `hsl(${104 + rand() * 24} ${24 + rand() * 12}% ${l * 0.62}%)` : `hsl(${76 + rand() * 24} ${28 + rand() * 16}% ${l * 0.84}%)`;
-      g.save();
-      g.translate(x, y);
-      g.rotate(rand() * 6.283);
-      g.beginPath();
-      if (kind === "conifer") g.ellipse(0, 0, 9, 1.1, 0, 0, 7);
-      else g.ellipse(0, 0, 2.6 + rand() * 2.2, 1.6 + rand(), 0, 0, 7);
-      g.fill();
-      g.restore();
-    }
-  }
-  const t = new THREE.CanvasTexture(el);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-/** A tree of leaf cards with crown-shaped normals, about 1 unit tall. */
-function treeGeometry(kind: Kind, cards: number, seed: number) {
-  const b = new Builder({ aLeaf: 1 });
-  const rand = rng(seed);
-  const sides = 6;
-  const trunkTop = kind === "palm" ? 0.8 : 0.55, rad = kind === "palm" ? 0.02 : 0.018;
-  for (let i = 0; i <= sides; i++) {
-    const a = (i / sides) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-    b.vert([c * rad * 1.5, -0.04, s * rad * 1.5], [c, 0, s], 0, 0, { aLeaf: [0] });
-    b.vert([c * rad * 0.7, trunkTop, s * rad * 0.7], [c, 0, s], 0, 0, { aLeaf: [0] });
-    if (i < sides) b.quad(i * 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-  }
-  const card = (o: THREE.Vector3, u: THREE.Vector3, v: THREE.Vector3, nc: THREE.Vector3) => {
-    const base = b.count;
-    for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const p = o.clone().addScaledVector(u, s).addScaledVector(v, t);
-      const n = p.clone().sub(nc).normalize();
-      b.vert(p.toArray(), n.toArray(), (s + 1) / 2, (t + 1) / 2, { aLeaf: [1] });
-    }
-    b.quad(base, base + 1, base + 2, base + 3);
-  };
-  if (kind === "palm") {
-    for (let i = 0; i < cards; i++) {
-      const a = (i / cards) * Math.PI * 2 + rand() * 0.3, droop = -0.35 + rand() * 0.75;
-      const dir = new THREE.Vector3(Math.cos(a) * Math.cos(droop), Math.sin(droop), Math.sin(a) * Math.cos(droop));
-      const side = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
-      card(new THREE.Vector3(0, trunkTop, 0).addScaledVector(dir, 0.19), dir.clone().multiplyScalar(0.2), side.multiplyScalar(0.08), new THREE.Vector3(0, trunkTop - 0.25, 0));
-    }
-  } else {
-    for (let i = 0; i < cards; i++) {
-      const f = (i + 0.5) / cards;
-      let y: number, r: number, size: number;
-      if (kind === "conifer") {
-        y = 0.14 + f * 0.84;
-        r = (1 - f) * 0.17 + 0.006;
-        size = 0.055 + (1 - f) * 0.075;
-      } else {
-        const k = 1 - 2 * f;
-        y = 0.62 + k * 0.29;
-        r = Math.sqrt(Math.max(0, 1 - k * k)) * 0.25 * (0.72 + rand() * 0.38);
-        size = 0.12 + rand() * 0.05;
-      }
-      const a = i * 2.39996;
-      const o = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
-      const nrm = new THREE.Vector3(Math.cos(a) * (0.6 + rand() * 0.5), (rand() - 0.35) * 1.1, Math.sin(a) * (0.6 + rand() * 0.5)).normalize();
-      const u = new THREE.Vector3(0, 1, 0).cross(nrm).normalize(), v = nrm.clone().cross(u);
-      if (kind === "conifer") { u.multiplyScalar(size * 1.35); v.multiplyScalar(size * 0.72); } else { u.multiplyScalar(size); v.multiplyScalar(size); }
-      card(o, u, v, new THREE.Vector3(0, kind === "conifer" ? y - 0.05 : 0.5, 0));
-    }
-  }
-  return b.build();
-}
-
-function leafMaterial(kind: Kind, W: WorldUniforms) {
-  const mat = new THREE.MeshStandardMaterial({ map: leafTexture(kind), alphaTest: 0.42, roughness: 0.85, side: THREE.DoubleSide });
-  return worldify(mat, W, {
-    vertexPars: `attribute float aLeaf; varying float vLeaf; varying float vCrown;`,
-    vertex: `vLeaf = aLeaf; vCrown = position.y;`,
-    fragmentPars: `varying float vLeaf; varying float vCrown;`,
-    color: `if (vLeaf < 0.5) { diffuseColor = vec4(0.10, 0.075, 0.055, 1.0); }
-      else { diffuseColor.a = clamp((diffuseColor.a - 0.42) / max(fwidth(diffuseColor.a), 0.0001) + 0.5, 0.0, 1.0) > 0.5 ? 1.0 : 0.0;
-        vec4 n = texture2D(uNoise, vW.xz * 0.013); diffuseColor.rgb *= mix(vec3(0.75, 0.82, 0.8), vec3(1.28, 1.12, 0.86), n.r) * (0.45 + 0.75 * smoothstep(0.2, 0.95, vCrown)); }`,
-    // keep crown normals facing outwards on both sides of a card, then let light bleed through leaves
-    normal: `if (vLeaf > 0.5) { normal = normalize(vNormal); }`,
-    emissive: `if (vLeaf > 0.5) { float back = pow(max(dot(normalize(vW - cameraPosition), uSunDir), 0.0), 3.0); totalEmissiveRadiance += diffuseColor.rgb * back * 0.35 * (1.0 - uFlood) * farShadow(vW + vec3(0.0, 0.6, 0.0)); }`,
-  });
-}
-
-/** Trees in ~120 m cells: detailed near the camera, light cards further out. */
-export class Trees {
-  readonly group = new THREE.Group();
-  readonly count: number;
-  /** tree-top height by terrain cell, for camera sightlines */
-  readonly canopy: Float32Array;
-  private cells: { x: number; z: number; near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[] }[] = [];
-
-  constructor(c: CircuitModel, W: WorldUniforms, q: Quality, blockers: Scenery["blockers"]) {
-    const kinds: Kind[] = c.biome === "desert" ? ["palm", "broadleaf"] : c.biome === "temperate" ? ["conifer", "broadleaf"] : ["broadleaf", "palm"];
-    const near = kinds.map((k) => [treeGeometry(k, k === "palm" ? 18 : 64, 3), treeGeometry(k, k === "palm" ? 15 : 52, 9)]);
-    const far = kinds.map((k) => treeGeometry(k, k === "palm" ? 8 : 13, 4));
-    // fewer cards must each cover more
-    far.forEach((g, i) => { if (kinds[i] !== "palm") inflate(g, kinds[i] === "conifer" ? 1.75 : 1.65); });
-    const mats = kinds.map((k) => leafMaterial(k, W));
-    const placed = this.place(c, q.trees, kinds, blockers);
-    this.count = placed.length;
-    this.canopy = new Float32Array(c.grid.n * c.grid.m);
-    for (const t of placed) {
-      const i = Math.round((t.x - c.grid.x0) / c.grid.step), j = Math.round((t.y - c.grid.y0) / c.grid.step);
-      if (i >= 0 && j >= 0 && i < c.grid.n && j < c.grid.m) this.canopy[j * c.grid.n + i] = Math.max(this.canopy[j * c.grid.n + i], t.z + t.h);
-    }
-    const buckets = new Map<string, typeof placed>();
-    const CELL = 120;
-    for (const t of placed) {
-      const key = `${Math.floor(t.x / CELL)},${Math.floor(t.y / CELL)}`;
-      const list = buckets.get(key);
-      if (list) list.push(t);
-      else buckets.set(key, [t]);
-    }
-    const m = new THREE.Matrix4(), rot = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    for (const [key, list] of buckets) {
-      const [cx, cy] = key.split(",").map((v) => (Number(v) + 0.5) * CELL);
-      const cell = { x: cx, z: -cy, near: [] as THREE.InstancedMesh[], far: [] as THREE.InstancedMesh[] };
-      kinds.forEach((_, k) => {
-        const mine = list.filter((t) => t.kind === k);
-        if (!mine.length) return;
-        const make = (geo: THREE.BufferGeometry, items: typeof mine) => {
-          if (!items.length) return null;
-          const im = new THREE.InstancedMesh(geo, mats[k], items.length);
-          items.forEach((t, i) => {
-            m.compose(new THREE.Vector3(t.x, t.z, -t.y), rot.setFromAxisAngle(up, t.a), new THREE.Vector3(t.h * t.w, t.h, t.h * t.w));
-            im.setMatrixAt(i, m);
-          });
-          im.computeBoundingSphere();
-          im.receiveShadow = false;
-          this.group.add(im);
-          return im;
-        };
-        const a = make(near[k][0], mine.filter((_, i) => i % 2 === 0)), b = make(near[k][1], mine.filter((_, i) => i % 2 === 1));
-        const f = make(far[k], mine);
-        if (a) cell.near.push(a);
-        if (b) cell.near.push(b);
-        if (f) cell.far.push(f);
-      });
-      this.cells.push(cell);
-    }
-    this.group.name = "trees";
-  }
-
-  private place(c: CircuitModel, max: number, kinds: Kind[], blockers: Scenery["blockers"]) {
-    const rand = rng(c.file.key + 1);
-    const P: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
-    const out: { x: number; y: number; z: number; h: number; w: number; a: number; kind: number; d: number }[] = [];
-    const clear = (x: number, y: number) => {
-      const i = c.centre.nearest(x, y, 48);
-      let d = 999;
-      if (i >= 0) {
-        c.centre.project(x, y, P, i, 3);
-        d = P.dist;
-        if (d < Math.max(c.left[i], c.right[i]) + 14) return -1;
-      }
-      if (c.pit) {
-        const j = c.pit.nearest(x, y, 48);
-        if (j >= 0 && Math.hypot(c.pit.x[j] - x, c.pit.y[j] - y) < 24) return -1;
-      }
-      for (const b of blockers) if ((b.x - x) ** 2 + (b.y - y) ** 2 < b.r * b.r * 0.7) return -1;
-      return d;
-    };
-    const woods = c.file.areas.filter((a) => a.k === "wood" || a.k === "scrub").map((a) => {
-      const r = ring(a.p);
-      const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
-      return { r, scrub: a.k === "scrub", x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
-    });
-    const paved = c.file.areas.filter((a) => a.k === "paved" || a.k === "water" || a.k === "gravel").map((a) => ring(a.p));
-    const base = c.biome === "temperate" ? 17 : c.biome === "desert" ? 6.5 : 11;
-    let space = 5.5;
-    const area = woods.reduce((s, w) => s + (w.x1 - w.x0) * (w.y1 - w.y0) * 0.55, 0);
-    space = Math.max(space, Math.sqrt(area / max) * 0.75);
-    for (const w of woods) {
-      const gap = w.scrub ? space * 1.5 : space;
-      for (let y = w.y0; y <= w.y1; y += gap)
-        for (let x = w.x0; x <= w.x1; x += gap) {
-          const px = x + (rand() - 0.5) * gap * 0.95, py = y + (rand() - 0.5) * gap * 0.95;
-          const roll = rand(), r2 = rand(), r3 = rand(), r4 = rand();
-          if (!inside(w.r, px, py)) continue;
-          const d = clear(px, py);
-          if (d < 0) continue;
-          if (d === 999 && c.centre.nearest(px, py, 400) < 0 && roll > 0.35) continue;
-          const conifer = Math.sin(px * 0.011 + py * 0.007) + Math.sin(py * 0.013) * 0.7 + r2 * 1.2 > 0.6;
-          const h = base * (w.scrub ? 0.38 : 1) * (0.68 + 0.6 * r3);
-          out.push({ x: px, y: py, z: c.ground(px, py), h, w: 0.85 + r4 * 0.4, a: r2 * 6.28, kind: conifer ? 0 : 1, d });
-        }
-    }
-    // Lone trees on open grass; mapped as grass, so their spots are modelled.
-    const lone = c.biome === "desert" ? 260 : 700;
-    const { x0, y0, step, n, m } = c.grid;
-    for (let i = 0; i < lone * 3 && lone > 0; i++) {
-      const x = x0 + rand() * (n - 1) * step, y = y0 + rand() * (m - 1) * step;
-      const r2 = rand(), r3 = rand(), r4 = rand();
-      if (i % 3) continue;
-      if (clear(x, y) < 0 || paved.some((r) => inside(r, x, y))) continue;
-      out.push({ x, y, z: c.ground(x, y), h: base * (0.45 + 0.4 * r3), w: 1 + r4 * 0.4, a: r2 * 6.28, kind: c.biome === "desert" ? (r2 > 0.3 ? 0 : 1) : 1, d: 999 });
-    }
-    if (out.length > max) {
-      const keep = max / out.length;
-      return out.filter((t) => t.d < 60 || rand() < keep);
-    }
-    void kinds;
-    return out;
-  }
-
-  update(cam: THREE.Vector3, reach: number) {
-    for (const cell of this.cells) {
-      const d = Math.hypot(cell.x - cam.x, cell.z - cam.z);
-      const near = d < reach;
-      for (const m of cell.near) m.visible = near;
-      for (const m of cell.far) m.visible = !near;
-    }
-  }
-}
-
-function inflate(g: THREE.BufferGeometry, k: number) {
-  const p = g.getAttribute("position") as THREE.BufferAttribute, leaf = g.getAttribute("aLeaf");
-  for (let i = 0; i < p.count; i += 1) {
-    if (!leaf.getX(i)) continue;
-    const q = i - ((i - firstLeaf(leaf)) % 4);
-    let cx = 0, cy = 0, cz = 0;
-    if (i === q) {
-      for (let j = 0; j < 4; j++) { cx += p.getX(q + j) / 4; cy += p.getY(q + j) / 4; cz += p.getZ(q + j) / 4; }
-      for (let j = 0; j < 4; j++) p.setXYZ(q + j, cx + (p.getX(q + j) - cx) * k, cy + (p.getY(q + j) - cy) * k, cz + (p.getZ(q + j) - cz) * k);
-    }
-  }
-}
-const firstLeaf = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) => {
-  let i = 0;
-  while (i < a.count && !a.getX(i)) i++;
-  return i;
-};
-
 // ------------------------------------------------------------- floodlights
 
-function buildLamps(c: CircuitModel, W: WorldUniforms, heads: THREE.Vector3[]) {
+/** Floodlight masts either side of the road. Their spacing is modelled; the light they give is worked out from these spots. */
+function buildLamps(c: CircuitModel, W: WorldUniforms, lamps: Lamp[]) {
   const p = c.centre;
   const spots: [number, number, number, number][] = [];
-  const gap = Math.round(56 / p.step);
-  for (let i = 0; i < p.n; i += gap) {
-    const side = c.roomL[i] > c.roomR[i] ? 1 : -1;
+  const H = 27;
+  const gap = Math.round(44 / p.step);
+  for (let i = 0, k = 0; i < p.n; i += gap, k++) {
+    const side = k % 2 ? 1 : -1;
     const w = side > 0 ? c.left[i] : c.right[i], room = side > 0 ? c.roomL[i] : c.roomR[i];
-    const lat = side * (w + Math.min(24, Math.max(6, room * 0.9)));
+    const lat = side * (w + Math.min(26, Math.max(7, room * 0.9)));
     const x = p.x[i] - p.ty[i] * lat, y = p.y[i] + p.tx[i] * lat;
     const j = p.nearest(x, y, 24);
-    if (j >= 0 && Math.hypot(p.x[j] - x, p.y[j] - y) < Math.max(c.left[j], c.right[j]) + 4) continue;
-    spots.push([x, y, c.ground(x, y), Math.atan2(p.y[i] - y, p.x[i] - x)]);
+    if (j >= 0 && Math.hypot(p.x[j] - x, p.y[j] - y) < Math.max(c.left[j], c.right[j]) + 5) continue;
+    const z = c.ground(x, y);
+    spots.push([x, y, z, Math.atan2(p.y[i] - y, p.x[i] - x)]);
+    lamps.push({ p: new THREE.Vector3(x, z + H, -y), aim: new THREE.Vector3(p.x[i], p.z[i], -p.y[i]) });
   }
-  const H = 26;
-  const pole = new THREE.CylinderGeometry(0.14, 0.32, H, 7, 1, true).translate(0, H / 2, 0);
-  const head = new THREE.BoxGeometry(0.5, 1.5, 5.4).translate(0.5, H, 0);
-  const poles = new THREE.InstancedMesh(pole, worldify(new THREE.MeshStandardMaterial({ color: "#8a9096", metalness: 0.6, roughness: 0.5 }), W), spots.length);
-  const lamp = new THREE.InstancedMesh(head, new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 9.6, 10.5), toneMapped: false }), spots.length);
+  const pole = new Builder();
+  const add = (g: THREE.BufferGeometry) => {
+    const base = pole.count, P = g.getAttribute("position"), N = g.getAttribute("normal"), I = g.getIndex()!;
+    for (let i = 0; i < P.count; i++) pole.vert([P.getX(i), P.getY(i), P.getZ(i)], [N.getX(i), N.getY(i), N.getZ(i)]);
+    for (let i = 0; i < I.count; i++) pole.idx.push(base + I.getX(i));
+  };
+  add(new THREE.CylinderGeometry(0.16, 0.36, H, 9, 1, true).translate(0, H / 2, 0));
+  add(new THREE.BoxGeometry(1.1, 0.5, 1.1).translate(0, 0.2, 0));
+  for (const y of [H - 1.1, H, H + 1.1]) add(new THREE.BoxGeometry(0.14, 0.14, 5.6).translate(0.2, y, 0));
+  add(new THREE.BoxGeometry(0.12, 2.6, 0.12).translate(0.2, H, 2.7));
+  add(new THREE.BoxGeometry(0.12, 2.6, 0.12).translate(0.2, H, -2.7));
+  const lens = new Builder(), box = new THREE.CylinderGeometry(0.36, 0.3, 0.3, 10).rotateZ(-Math.PI / 2 - 0.62);
+  for (const y of [H - 1.1, H, H + 1.1]) for (let k = 0; k < 6; k++) {
+    add(box.clone().translate(0.42, y, (k - 2.5) * 0.92));
+    const d = new THREE.CircleGeometry(0.33, 12).rotateY(Math.PI / 2).rotateZ(-0.62).translate(0.56, y - 0.1, (k - 2.5) * 0.92);
+    const base = lens.count, P = d.getAttribute("position"), N = d.getAttribute("normal"), I = d.getIndex()!;
+    for (let i = 0; i < P.count; i++) lens.vert([P.getX(i), P.getY(i), P.getZ(i)], [N.getX(i), N.getY(i), N.getZ(i)]);
+    for (let i = 0; i < I.count; i++) lens.idx.push(base + I.getX(i));
+  }
+  const poles = new THREE.InstancedMesh(pole.build(), worldify(new THREE.MeshStandardMaterial({ color: "#7c8288", metalness: 0.7, roughness: 0.45 }), W), spots.length);
+  const lamp = new THREE.InstancedMesh(lens.build(), new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 16.8, 18), toneMapped: false, side: THREE.DoubleSide }), spots.length);
+  // a soft halo keeps distant banks visible, the way a lens blooms them
+  const halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    vertexShader: `varying vec2 vU; varying float vK; void main(){ vU = uv * 2.0 - 1.0; vec4 o = viewMatrix * instanceMatrix * vec4(0.6, ${H}.0, 0.0, 1.0);
+      vec3 f = normalize((viewMatrix * instanceMatrix * vec4(0.8, -0.58, 0.0, 0.0)).xyz); vK = 0.25 + 0.75 * smoothstep(-0.1, 0.75, dot(f, normalize(-o.xyz)));
+      float sz = 7.0 + 0.022 * -o.z; o.xy += position.xy * sz; o.z += 1.5; gl_Position = projectionMatrix * o; }`,
+    fragmentShader: `varying vec2 vU; varying float vK; void main(){ float r = length(vU); float a = pow(max(0.0, 1.0 - r), 3.0); gl_FragColor = vec4(vec3(0.82, 0.9, 1.0) * a * vK * 1.5, 1.0); }`,
+  }), spots.length);
   const m = new THREE.Matrix4();
   spots.forEach(([x, y, z, a], i) => {
     m.makeRotationY(a).setPosition(x, z, -y);
-    poles.setMatrixAt(i, m);
-    lamp.setMatrixAt(i, m);
-    heads.push(new THREE.Vector3(x, z + H, -y));
+    for (const im of [poles, lamp, halo]) im.setMatrixAt(i, m);
   });
-  poles.computeBoundingSphere();
-  lamp.computeBoundingSphere();
+  for (const im of [poles, lamp]) im.computeBoundingSphere();
+  halo.frustumCulled = false;
+  halo.renderOrder = 4;
   const g = new THREE.Group();
-  g.add(poles, lamp);
+  g.name = "lamps";
+  g.add(poles, lamp, halo);
   return g;
 }
 
-export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, night: boolean): Scenery {
+export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, night: boolean, sheets: TreeSheets): Scenery {
   const group = new THREE.Group();
   const blockers: Scenery["blockers"] = [];
-  const lampHeads: THREE.Vector3[] = [];
+  const lamps: Lamp[] = [];
   const buildings = buildBuildings(c, W, blockers, { value: night ? 1 : 0.12 });
   const before = blockers.length;
   const stands = buildStands(c, W, blockers, q.crowd);
   const standSpots = blockers.slice(before);
   const barriers = buildBarriers(c, W);
-  const trees = new Trees(c, W, q, blockers);
+  const trees = new Trees(c, W, q, blockers, sheets);
   group.add(buildings, stands, barriers, trees.group);
-  if (night) group.add(buildLamps(c, W, lampHeads));
-  return { group, blockers, stands: standSpots, casters: [buildings, stands, barriers, trees.group], trees, lampHeads };
+  if (night) group.add(buildLamps(c, W, lamps));
+  return { group, blockers, stands: standSpots, casters: [buildings, stands, barriers, trees.group], trees, lamps };
 }

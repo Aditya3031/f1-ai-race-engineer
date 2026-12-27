@@ -5,11 +5,11 @@ export class Ticker {
   /** ticks done so far */
   n = 0;
   private left = 0;
-  constructor(private readonly step: () => void) {}
+  /** `most`: seconds caught up at once. After a longer gap (another tab, a frozen picture) the race goes on from where it was, so nobody drives blind. */
+  constructor(private readonly step: () => void, public most = 0.1) {}
   /** Advance by a frame of `dt` seconds. Returns how far the picture is between the last two ticks, 0..1. */
   run(dt: number) {
-    // after a long pause (another tab, a breakpoint) go on from here instead of catching up
-    this.left += Math.min(dt, 0.25);
+    this.left += Math.min(dt, this.most);
     while (this.left >= TICK - 1e-9) {
       this.left -= TICK;
       this.n++;

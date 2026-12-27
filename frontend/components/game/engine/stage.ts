@@ -108,11 +108,15 @@ export class GameStage extends BaseStage {
   get me() { return this.play.session.entries[this.play.me]; }
   /** the car on screen */
   watching = -1;
+  private stalls: number[] = [];
+  /** The picture keeps stopping: nearly always another program holding the graphics card. */
+  get choked() { const t = performance.now(); return this.stalls.filter((s) => t - s < 15e3).length >= 4; }
 
   protected frame(dt: number) {
     const run = !this.paused;
+    if (run && dt > 0.25) { const t = performance.now(); this.stalls = [...this.stalls.filter((s) => t - s < 15e3), t]; }
     if (run) { this.play.read(dt); this.f = this.ticker.run(dt); }
-    const moved = run ? Math.min(dt, 0.25) : 0;
+    const moved = run ? Math.min(dt, this.ticker.most) : 0;
     this.step(dt, moved);
     this.shine?.update(this.field.watched >= 0 ? this.field.poses[this.field.watched] : null, this.eye.cut || this.field.changed);
     const { W } = this.world;

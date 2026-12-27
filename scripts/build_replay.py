@@ -36,6 +36,8 @@ def export(feeds: RaceFeeds, year: int, rnd: int, event_name: str, jobs: int = 4
     blobs = build.stitch(parts)
     for i, blob in enumerate(blobs):
         (folder / f"{i}.bin").write_bytes(blob)
+    lane = build.circuit(man["circuit"]).get("pit_cm")
+    man["boxes"] = build.garages(man, blobs, np.array(lane, float).reshape(-1, 2) / 100) if lane else []
     free, fixed = (np.abs(np.array([s[k] for s in stats])) for k in (2, 3))
     on_track = free < 0.6
     man["accuracy"] = {

@@ -78,8 +78,8 @@ export function classMap(c: CircuitModel, size: number, W: WorldUniforms): THREE
 }
 
 const BASE: Record<string, { a: string; b: string; dry: string; wood: string; bump: number }> = {
-  temperate: { a: "#46572a", b: "#5a6b34", dry: "#7e7c4a", wood: "#2c331d", bump: 1 },
-  tropical: { a: "#4a6030", b: "#62773c", dry: "#87804f", wood: "#34421f", bump: 1 },
+  temperate: { a: "#37452a", b: "#465533", dry: "#6b6845", wood: "#282e1e", bump: 1 },
+  tropical: { a: "#3b4b2b", b: "#4d5e36", dry: "#746c48", wood: "#2f3a20", bump: 1 },
   mediterranean: { a: "#6b7038", b: "#83823f", dry: "#a3925a", wood: "#474a26", bump: 1 },
   desert: { a: "#b39b77", b: "#c4ad88", dry: "#a58c69", wood: "#7d7a50", bump: 0.5 },
 };
@@ -96,7 +96,9 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
       uBump: { value: pal.bump },
       uDesert: { value: c.biome === "desert" ? 1 : 0 },
     },
-    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert; float gPave, gGrav, gDist, gWet;`,
+    vertexPars: `attribute vec2 aMow; varying vec2 vMow;`,
+    vertex: `vMow = aMow;`,
+    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert; varying vec2 vMow; float gPave, gGrav, gDist, gWet, gRake;`,
     color: `
       vec2 q = vW.xz;
       gDist = length(vW - cameraPosition);
@@ -120,6 +122,8 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
           grass = mix(grass, uDry, smoothstep(0.52, 0.85, n1.g * 0.5 + n2.g * 0.5) * 0.5);
           // bare, trodden patches break up the lawn
           grass = mix(grass, vec3(0.13, 0.10, 0.065), smoothstep(0.66, 0.84, n2.g * 0.6 + n3.r * 0.4) * 0.4);
+          // mown in strips alongside the road
+          grass *= 1.0 + 0.13 * (smoothstep(0.42, 0.58, abs(fract(vMow.y / 5.2) - 0.5) * 2.0) - 0.5) * smoothstep(0.4, 1.2, vMow.y) * step(0.5, vMow.x);
           col = grass * g;
         }
         col = mix(col, uWood * (0.5 + 0.5 * g), smoothstep(0.3, 0.7, cls.b + edge));
@@ -130,7 +134,12 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
       }
       if (gGrav > 0.0) {
         vec3 g = mix(grain(2, q * 0.55), vec3(1.0), 0.3 * smoothstep(20.0, 120.0, gDist));
-        col = mix(col, mix(vec3(0.30, 0.262, 0.205), vec3(0.42, 0.375, 0.305), n2.r) * g, gGrav);
+        // raked into furrows, scuffed where cars have run through
+        float bend = dot(q, vec2(0.83, 0.56)) + (n2.r - 0.5) * 5.0, far = clamp(fwidth(bend) * 1.6, 0.0, 1.0);
+        gRake = sin(bend * 9.0) * (1.0 - far) * smoothstep(0.25, 0.55, n2.g);
+        vec3 stone = mix(vec3(0.205, 0.180, 0.143), vec3(0.315, 0.280, 0.228), n2.r * 0.6 + n1.g * 0.4) * g;
+        stone *= (1.0 + 0.16 * gRake) * (0.82 + 0.36 * n3.g) * (1.0 - 0.28 * smoothstep(0.55, 0.8, n2.g));
+        col = mix(col, stone, gGrav);
       }
       gWet = uWet * (1.0 - 0.3 * gGrav);
       col *= mix(1.0, 0.58, gWet);
@@ -143,6 +152,7 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
       { float fade = 1.0 - smoothstep(12.0, 110.0, gDist);
         if (fade > 0.0) {
           vec3 r = gGrav > 0.5 ? relief(2, vW.xz * 0.55) * vec3(1.2, 1.2, 1.0) : gPave > 0.5 ? relief(1, vW.xz * 0.5) * mix(1.0, 0.4, uWet) : relief(3, vW.xz * 0.62) * uBump;
+          if (gGrav > 0.5) r.xy += vec2(0.83, -0.56) * gRake * 0.35;
           normal = normalize(normal + (viewMatrix * vec4(r.x * fade, 0.0, -r.y * fade, 0.0)).xyz);
         } }`,
   });

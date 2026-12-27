@@ -220,7 +220,7 @@ export function buildVerge(c: CircuitModel, info: TrackInfo, ground: THREE.Mater
   const kerbs = new Builder({ aKerb: 2 });
   for (const side of [1, -1] as const) {
     const w = side > 0 ? c.left : c.right, room = side > 0 ? c.roomL : c.roomR, kerb = side > 0 ? info.kerbL : info.kerbR;
-    const verge = new Builder();
+    const verge = new Builder({ aMow: 2 });
     const cols = 6;
     for (let i = 0; i <= n; i++) {
       const k = i % n;
@@ -234,7 +234,7 @@ export function buildVerge(c: CircuitModel, info: TrackInfo, ground: THREE.Mater
         const near = p.z[k] - 0.015 - 0.05 * Math.min(1, d / 2);
         const t = Math.min(1, Math.max(0, (d - 5) / 14));
         const z = j === cols ? Math.min(near, g) - 0.35 : near * (1 - t) + Math.max(near * 0.0 + g, g) * t;
-        verge.vert([x, z, -y], [0, 1, 0]);
+        verge.vert([x, z, -y], [0, 1, 0], 0, 0, { aMow: [1, d] });
         if (i < n && j < cols) {
           const q = i * (cols + 1) + j;
           if (side > 0) verge.quad(q, q + cols + 1, q + cols + 2, q + 1);

@@ -250,6 +250,19 @@ export class CircuitModel {
         const sink = d < step * 1.5 ? 0.55 : 0.12;
         h[q] = (level[q] - sink) * (1 - f) + g * f;
       }
+    // garages open at lane level, so the land may not stand up inside the pit building
+    if (this.pit) for (const item of this.file.buildings) {
+      if (item.k !== "pit") continue;
+      const p = item.p, k = p.length / 2;
+      for (let b = 0; b < m; b++)
+        for (let a = 0; a < n; a++) {
+          const x = (x0 + a * step) * 10, y = (y0 + b * step) * 10;
+          let inn = false;
+          for (let i = 0, j = k - 1; i < k; j = i++) if (p[2 * i + 1] > y !== p[2 * j + 1] > y && x < ((p[2 * j] - p[2 * i]) * (y - p[2 * i + 1])) / (p[2 * j + 1] - p[2 * i + 1]) + p[2 * i]) inn = !inn;
+          const q = inn ? this.pit.nearest(x / 10, y / 10, 72) : -1;
+          if (q >= 0) h[b * n + a] = Math.min(h[b * n + a], this.pit.z[q] - 0.5);
+        }
+    }
     return { n, m, step, x0, y0, h };
   }
 

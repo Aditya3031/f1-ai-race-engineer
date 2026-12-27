@@ -56,6 +56,8 @@ export interface Manifest {
   /** hourly cloud cover, [t, %], from the Open-Meteo archive when available */
   clouds?: [number, number][];
   messages: RaceMessage[];
+  /** team pit boxes: [team, metres along the pit lane, recorded stops that agree] */
+  boxes?: [string, number, number][];
   source: string;
   accuracy?: { crossings: number; used: number; before_median_s: number; before_p95_s: number; after_median_s: number; after_p95_s: number };
 }

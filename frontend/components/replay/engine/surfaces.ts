@@ -116,16 +116,16 @@ export function wearTexture(seed: number, low: boolean): THREE.DataTexture {
     for (let k = 0; k < 5; k++) {
       let y = 0;
       while (y < h) {
-        const L = (24 + rand() * 60) * py, v = 128 + (rand() - 0.5) * 34;
+        const L = (40 + rand() * 90) * py, v = 128 + (rand() - 0.5) * 20;
         g.fillStyle = `rgb(${v},${v},${v})`;
         g.fillRect((k * 3.9 - 0.7) * px, y, 3.9 * px, Math.min(L, h - y));
         y += L;
       }
     }
-    for (let i = 0; i < 5; i++) {
-      const v = rand() < 0.7 ? 78 + rand() * 24 : 160 + rand() * 20;
+    for (let i = 0; i < 4; i++) {
+      const v = 92 + rand() * 20;
       g.fillStyle = `rgb(${v},${v},${v})`;
-      g.fillRect(rand() * w, rand() * h * 0.92, (0.7 + rand() * 2.2) * px, (2 + rand() * 9) * py);
+      g.fillRect(rand() * w, rand() * h * 0.92, (0.5 + rand() * 1.4) * px, (3 + rand() * 11) * py);
     }
   }, "#808080");
 

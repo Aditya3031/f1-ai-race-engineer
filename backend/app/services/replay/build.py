@@ -261,6 +261,27 @@ def manifest(feeds: RaceFeeds, year: int, rnd: int, event_name: str) -> dict:
     }
 
 
+def garages(man: dict, blobs: list[bytes], lane: np.ndarray) -> list[list]:
+    """Team pit boxes from the finished motion: where along ``lane`` each car stood still during its stops."""
+    far = np.r_[0, np.cumsum(np.hypot(*np.diff(lane, axis=0).T))]
+    stops: dict[str, list[float]] = {d["team"]: [] for d in man["drivers"]}
+    for head, cars in map(codec.decode, blobs):
+        for d in man["drivers"]:
+            a = cars.get(d["number"])
+            if a is None:
+                continue
+            t = head["t0"] + np.arange(head["n"]) * head["dt"]
+            still = np.hypot(np.gradient(a["x"]), np.gradient(a["y"])) < 0.6 * head["dt"]
+            for p in d["pits"]:
+                w = still & (t > p["t"] - 2) & (t < p["t"] + 45)
+                if w.sum() < 3:
+                    continue
+                i, off = pitlane.nearest(lane, np.array([[np.median(a["x"][w]), np.median(a["y"][w])]]))
+                if off[0] < 12:
+                    stops[d["team"]].append(float(far[i[0]]))
+    return pitlane.boxes(stops)
+
+
 def pauses(status: list[list]) -> list[list[float]]:
     """Red-flag stoppages, so the player can offer to skip them."""
     return [[t, status[k + 1][0] if k + 1 < len(status) else t] for k, (t, s) in enumerate(status) if s == "RED"]

@@ -134,3 +134,14 @@ def test_lap_starts_use_exact_lap_times():
     times = timing.line_crossings(laps, Feeds.clock)[1]
     assert times[3] - times[2] == pytest.approx(90.0) and times[4] - times[3] == pytest.approx(89.5)
     assert times[2] == pytest.approx(95.01, abs=0.05)
+
+
+def test_pit_boxes_ignore_cars_queueing_in_the_lane():
+    order = ["A", "B", "C", "D", "E"]
+    stops = {t: [100 + 24 * k, 101 + 24 * k] for k, t in enumerate(order)}
+    stops["B"].append(231.0)      # waiting at the exit under a red flag
+    stops["D"] = []               # never stopped
+    got = pitlane.boxes(stops)
+    assert [b[0] for b in got] == order
+    assert abs(got[1][1] - 124.5) < 1.5 and got[1][2] == 2
+    assert got[3][2] == 0 and abs(got[3][1] - 172) < 4

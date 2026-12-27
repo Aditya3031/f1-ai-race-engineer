@@ -255,7 +255,7 @@ class FarShadow {
         if (!m.isMesh) return;
         const mat = m.material, vis = m.visible;
         undo.push(() => { m.material = mat; m.visible = vis; });
-        if (m.name === "fence" || m.name === "crowd" || m.name === "posts") { m.visible = false; return; }
+        if (m.name === "fence" || m.name === "posts" || m.userData.noShadow) { m.visible = false; return; }
         const own = m.userData.shadow as THREE.ShaderMaterial | undefined;
         if (own) { own.uniforms.uDir.value.copy(dir); m.material = own; return; }
         const map = (mat as THREE.MeshStandardMaterial).map;

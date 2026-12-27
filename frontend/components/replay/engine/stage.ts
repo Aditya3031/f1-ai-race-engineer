@@ -82,7 +82,7 @@ export class Stage {
     onStage("Raising grandstands and trees", 0.65);
     await breathe();
     const night = Sky.isNight(data.manifest.start_epoch, data.circuit.lat, data.circuit.lon);
-    const scenery = buildScenery(circuit, W, q, night, sheets);
+    const scenery = buildScenery(circuit, W, q, night, sheets, data.manifest, info);
     world.add(scenery.group);
     if (night) W.uFloodMap.value = floodMap(circuit, scenery.lamps);
     onStage("Rolling out the cars", 0.8);
@@ -179,6 +179,10 @@ export class Stage {
     W.uWet.value = w.wet;
     W.uRain.value = w.rain;
     W.uTime.value = t;
+    const flags = this.data.manifest.status;
+    let f = 0;
+    while (f + 1 < flags.length && flags[f + 1][0] <= t) f++;
+    this.scenery.update(t, flags[f][1], t - flags[f][0]);
     motion.update(t);
     field.update(t, dtRace, cameras.camera.position, w.wet, cameras.shot?.kind === "cockpit" ? cameras.onboard : -1);
     cameras.update(t, dt, dtRace, this.clock.speed);
@@ -243,6 +247,7 @@ export class Stage {
     this.W.uNoise.value.dispose();
     this.W.uClass.value?.dispose();
     this.sky.dispose();
+    this.scenery.dispose();
     this.post.dispose();
     this.renderer.dispose();
     this.onFrame = this.onTick = null;

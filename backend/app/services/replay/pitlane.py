@@ -173,3 +173,36 @@ def drive(t: np.ndarray, x: np.ndarray, y: np.ndarray, v: np.ndarray, t_pos: np.
         x, y = x * (1 - w) + rx * w, y * (1 - w) + ry * w
         guess |= (w > 0.5) & ((t < a) | (t > b)) & (along > s_in) & (along < s_out)
     return x, y, guess
+
+
+def boxes(stops: dict[str, list[float]], tol: float = 4.5) -> list[list]:
+    """Each team's pit box, from where its cars came to rest: [team, metres along the lane, stops that agree].
+
+    Boxes are evenly spaced with one per team, so the spacing and order that match
+    the most stops win. That matters when cars queue in the lane (red flags, both
+    cars at once): a queue does not fit the pattern. A team that never stopped gets
+    a slot nobody else took, with 0 stops.
+    """
+    from scipy.optimize import linear_sum_assignment
+
+    teams = [t for t, v in stops.items() if v] + [t for t, v in stops.items() if not v]
+    every = np.concatenate([np.asarray(v, float) for v in stops.values()] or [np.zeros(0)])
+    n = len(teams)
+    if n < 2 or len(every) < n:
+        return []
+    best, fit = -1.0, None
+    for gap in np.arange(20, 36, 0.5):
+        for start in np.arange(every.min() - gap, every.max() - gap * (n - 2) + 1, 1.0):
+            slot = start + gap * np.arange(n)
+            near = np.array([[np.maximum(0, 1 - np.abs(np.asarray(stops[t]) - x) / tol).sum() if stops[t] else 0.0 for x in slot] for t in teams])
+            r, c = linear_sum_assignment(-near)
+            score = float(near[r, c].sum()) + 0.5 * int((near[r, c] > 0).sum())
+            if score > best:
+                best, fit = score, (slot, c)
+    if fit is None:
+        return []
+    out = []
+    for t, k in zip(teams, fit[1]):
+        agree = [x for x in stops[t] if abs(x - fit[0][k]) < tol]
+        out.append([t, round(float(np.median(agree)) if agree else float(fit[0][k]), 1), len(agree)])
+    return sorted(out, key=lambda b: b[1])

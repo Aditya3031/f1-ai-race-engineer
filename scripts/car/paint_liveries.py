@@ -1,6 +1,6 @@
 """Paint the cars.
 
-    python scripts/car/paint_liveries.py        (needs numpy, Pillow and node)
+    python scripts/car/paint_liveries.py        (needs numpy and Pillow)
 
 Each livery is an approximation of a team's colours for the season, drawn here
 from plain shapes: no sponsor marks, logos or artwork. A shape is described in car
@@ -11,11 +11,9 @@ One 2048 x 768 sheet per car, mirrored left to right by the replay:
   rows 512-767  front wing (z, x) | rear wing: main plane over flap (z, chord) | rear endplate (x, y) | front endplate (x, y)
 Alpha 1 is paint, 0 is bare carbon.
 """
+import gzip
 import json
-import os
-import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -28,10 +26,8 @@ W, H = 2048, 512
 
 
 def skin():
-    with tempfile.TemporaryDirectory() as d:
-        f = os.path.join(d, "skin.f32")
-        subprocess.run(["node", str(HERE / "skin.mjs"), f], check=True)
-        t = np.fromfile(f, np.float32).reshape(160, 550, 2)
+    d = np.frombuffer(gzip.decompress((HERE / "skin.bin.gz").read_bytes()), np.int16).reshape(2, 160, 550)
+    t = np.moveaxis(np.cumsum(d, axis=2, dtype=np.int32).astype(np.float32) / 5000, 0, 2)
     c = np.clip((np.arange(W) + 0.5) / W * 550 - 0.5, 0, 548.999)
     r = np.clip((1 - (np.arange(H) + 0.5) / H) * 160 - 0.5, 0, 158.999)
     c0, r0 = c.astype(int), r.astype(int)
@@ -41,6 +37,18 @@ def skin():
     p = a * (1 - fr) + b * fr
     x = np.broadcast_to((-2.5 + 5.5 * (np.arange(W) + 0.5) / W)[None, :], (H, W))
     return x.astype(np.float32), p[..., 0], p[..., 1]
+
+
+def climb(y, z):
+    """Height for drawing lines along the car: like y, but it goes on rising gently across the flat top of the sidepod."""
+    dy, dz = np.diff(y[::-1], axis=0), np.diff(z[::-1], axis=0)  # from the underside up
+    wide = np.cumsum(np.abs(dy) + np.abs(dz), axis=0) > 0.45
+    up = np.where((dz < 0) & wide, np.maximum(dy, 0.13 * np.hypot(dy, dz)), dy)
+    h = np.concatenate([y[-1:], y[-1:] + np.cumsum(up, axis=0)])[::-1]
+    k = np.exp(-0.5 * (np.arange(-24, 25) / 9.0) ** 2)  # folds in the skin must not make a line jagged
+    k /= k.sum()
+    p = np.pad(h, ((0, 0), (24, 24)), "edge")
+    return np.stack([np.convolve(r, k, "valid") for r in p]).astype(np.float32)
 
 
 def ss(a, b, x):
@@ -293,14 +301,14 @@ def grid(w, h):
 
 def sheet(name, xyz):
     body, wing, flap, pr, pf, main, _ = LIVERIES[name]
-    s = Sheet(*xyz)
+    s = Sheet(xyz[0], climb(*xyz[1:]), xyz[2])
     body(s)
     out = np.zeros((768, W, 4), np.float32)
     out[:H, :, :3], out[:H, :, 3] = s.rgb, s.a
     u, v = grid(1024, 256)
-    t = small(name, *wing, u, v, u, v - 0.80)
-    # elements sweep back towards the tips, so the first one ends further back there
-    first = t.on(0.36 + 0.13 * u**1.8 - v)
+    t = small(name, *wing, u, v, u, v - 0.762 - 0.082 * u)
+    # elements sweep back towards the tips, so the first one ends further back there: see sheet() in blender/wings.py
+    first = t.on(0.293 + 0.17 * u**1.8 + 0.03 * u - v)
     t.fill(main or "#1a1b1d", first, 1.0 if main else 0.0)
     t.fill(wing[1], first * t.on(0.045 - np.abs(u - 0.955)) * t.on(v - 0.2 * u))
     out[512:, :1024, :3], out[512:, :1024, 3] = t.rgb, t.a
@@ -315,7 +323,7 @@ def sheet(name, xyz):
     return Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
 
 
-# ---------------------------------------------------------------- shut lines, fasteners, louvres
+# ---------------------------------------------------------------- shut lines and fasteners
 
 
 def detail(x, y, z):
@@ -347,27 +355,24 @@ def detail(x, y, z):
     for cx in (1.37, 1.52, 1.67):
         screws(cx, y[int(0.1 * H), int((cx + 2.5) / 5.5 * W)], 0.07)
     # cockpit surround, engine cover, bodywork splits
-    cover = curve([(-2.1, 0.41), (-1.6, 0.44), (-1.1, 0.515), (-0.6, 0.60), (-0.30, 0.70), (-0.2, 0.80)], x)
+    split = [(-2.1, 0.37), (-1.6, 0.425), (-1.1, 0.535), (-0.6, 0.655), (-0.30, 0.735), (-0.2, 0.76)]
+    cover = curve(split, x)
     seam(y - cover, s.on(-0.24 - x) * s.on(x + 2.0) * s.on(cover - 0.1))
     for cx in np.arange(-1.85, -0.3, 0.155):
         c = int((cx + 2.5) / 5.5 * W)
-        r = int(np.argmin(np.abs(y[: H // 2 + 60, c] - curve([(-2.1, 0.41), (-1.6, 0.44), (-1.1, 0.515), (-0.6, 0.60), (-0.30, 0.70), (-0.2, 0.80)], np.array([cx]))[0] - 0.016)))
+        r = int(np.argmin(np.abs(y[: H // 2, c] - curve(split, np.array([cx]))[0] - 0.016)))
         screws(cx, y[r, c], z[r, c])
-    seam(x - 0.36 + 0.25 * (y - 0.5), s.on(z - 0.40) * s.on(y - 0.2))
-    seam(x + 0.98 + 0.35 * (y - 0.4), s.on(z - 0.2) * s.on(cover - y))
-    seam(y - curve([(-1.6, 0.15), (-0.6, 0.19), (0.4, 0.27), (0.6, 0.30)], x), s.on(0.36 - x) * s.on(x + 1.6) * side)
-    # louvres over the sidepod and beside the engine
-    for k in range(8):
-        cx = -0.56 - 0.078 * k
-        u, v = x - cx - 0.25 * (z - 0.46), z - (0.475 - 0.018 * k)
-        d = np.maximum(np.abs(u) - 0.0125, np.abs(v) - (0.082 - 0.003 * k))
-        m = s.on(-d) * s.on(y - 0.42)
-        gap *= 1 - 0.88 * m
-        height += 1.0 * ss(0.034, 0.0, u) * s.on(u) * s.on(0.084 - np.abs(v)) * s.on(y - 0.42)
-    for k in range(6):
-        u, v = x + 0.46 + 0.062 * k + 0.35 * (y - 0.74), y - 0.735 + 0.012 * k
-        m = s.on(0.0085 - np.abs(u)) * s.on(0.05 - np.abs(v)) * s.on(z - 0.08)
-        gap *= 1 - 0.85 * m
+    lip = 0.43 + 0.34 * (y - 0.5)  # behind the intake, leaning with it
+    seam(x - lip + 0.10, s.on(z - 0.36) * s.on(y - 0.2) * s.on(0.72 - y))
+    seam(x + 0.90 + 0.35 * (y - 0.4), s.on(z - 0.2) * s.on(cover - y))
+    low = curve([(-1.7, 0.13), (-1.2, 0.165), (-0.6, 0.235), (0.0, 0.325), (0.4, 0.395), (0.6, 0.42)], x)
+    seam(y - low, s.on(0.32 - x) * s.on(x + 1.7) * side)
+    for cx in np.arange(-1.5, 0.3, 0.2):
+        c = int((cx + 2.5) / 5.5 * W)
+        r = H // 2 + int(np.argmin(np.abs(y[H // 2 :, c] - np.interp(cx, x[0], low[0]) - 0.018)))
+        screws(cx, y[r, c], z[r, c])
+    # panel over the front suspension
+    seam(np.maximum(np.abs(x - 1.20) - 0.115, np.abs(y - 0.455) - 0.075), s.on(z - 0.12))
     out = np.zeros((H, W, 3), np.uint8)
     out[..., 0] = np.clip(gap, 0, 1) * 255
     out[..., 1] = np.clip(0.5 + height * 0.5, 0, 1) * 255

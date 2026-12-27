@@ -139,14 +139,14 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
           vec2 t = vec2(-1.0), cell = vec2(0.0), size = vec2(${f(WW)}, ${f(WH)}); vec3 ink = vB.rgb;
           vec2 word = vec2(mod(vA.x, 2.0) * ${f(WW)}, ${f(wordTop)} + floor(vA.x * 0.5) * ${f(WH)}), num = vec2(mod(vH.w, 8.0) * ${f(NW)}, floor(vH.w / 8.0) * ${f(NH)});
           if (zone < 0.5) {
-            if (az > 0.42 && abs(vNo.z) > 0.2 && vP.x < 0.45) { t = vec2(side * (vP.x + 0.13) / 0.98 + 0.5, 0.5 - (vP.y - 0.413 - 0.15 * (vP.x + 0.13)) / 0.165); cell = word; }
-            else if (vP.x < -1.0 && vP.y > 0.55) { t = vec2(side * (vP.x + 1.5) / 0.29 + 0.5, 0.5 - (vP.y - 0.712) / 0.181); cell = num; size = vec2(${f(NW)}, ${f(NH)}); ink = vC.rgb; }
+            if (az > 0.42 && abs(vNo.z) > 0.2 && vP.x < 0.45) { t = vec2(side * (vP.x + 0.13) / 0.80 + 0.5, 0.5 - (vP.y - 0.468 - 0.165 * (vP.x + 0.13)) / 0.135); cell = word; }
+            else if (vP.x < -1.0 && vP.y > 0.55) { t = vec2(side * (vP.x + 1.66) / 0.24 + 0.5, 0.5 - (vP.y - 0.726) / 0.15); cell = num; size = vec2(${f(NW)}, ${f(NH)}); ink = vC.rgb; }
             else if (vNo.y > 0.5 && vP.x > 2.0) { t = vec2(0.5 - vP.z / 0.24, 0.5 + (vP.x - 2.26) / 0.21); cell = num; size = vec2(${f(NW)}, ${f(NH)}); ink = vC.rgb; }
             else if (abs(vNo.z) > 0.5 && vP.x > 0.6) { t = vec2(side * (vP.x - 0.98) / 0.36 + 0.5, 0.5 - (vP.y - 0.5) / 0.135); cell = vec2(mod(vH.w, 8.0) * ${f(CW)}, ${f(codeTop)} + floor(vH.w / 8.0) * ${f(CH)}); size = vec2(${f(CW)}, ${f(CH)}); }
           } else if (zone < 8.5) {
-            // on the first element, following its sweep: see sheet() in scripts/car/shape.mjs
-            float w = az / 0.945, nose = 2.988 - 0.2 * pow(w, 1.8);
-            if (vNo.y > 0.3) { t = vec2(0.5 - (vP.z - side * 0.52) / 0.62, (0.318 - (nose - vP.x) / (nose - 2.425 + 0.055 * w)) / 0.275); cell = word; }
+            // on the first element, following its sweep: see sheet() in scripts/car/blender/wings.py
+            float w = az / 0.948, nose = 2.988 - 0.205 * pow(w, 1.8);
+            if (vNo.y > 0.3) { t = vec2(0.5 - (vP.z - side * 0.52) / 0.62, (0.325 - (nose - vP.x) / (nose - 2.42 + 0.06 * w)) / 0.27); cell = word; }
           } else if (zone < 9.5) {
             if (vP.x < -2.23) { if (vNo.x < 0.0) { t = vec2(0.5 + vP.z / 0.84, 0.5 + (vP.x + 2.326) / 0.118); cell = word; } }
             else if (vNo.y > 0.3) { t = vec2(0.5 - vP.z / 0.84, 0.5 + (vP.x + 2.09) / 0.125); cell = word; }
@@ -226,8 +226,12 @@ export function wheelMaterial(W: WorldUniforms, P: CarPaint) {
     s.vertexShader = s.vertexShader
       .replace("#include <common>", `#include <common>${lite ? "\n#define LITE" : ""}
         attribute vec4 aD, iT, iV, iU; flat varying float vZone; flat varying vec4 vT, vV; varying vec3 vL; varying float vAo;`)
+      .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+        // a turning cover is seen as the average of its scoops
+        if (abs(mod(aD.x + 0.01, 32.0) - 23.0) < 0.5) { float r = length(position.xy); objectNormal = mix(objectNormal, normalize(vec3(-position.xy / max(r, 0.01) * 0.15, 1.0)), iT.y * smoothstep(0.072, 0.085, r)); }`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-        vZone = mod(aD.x + 0.01, 32.0); vAo = aD.y / 255.0; vT = iT; vV = iV; vL = position;
+        vZone = mod(aD.x + 0.01, 32.0);
+        vAo = aD.y / 255.0; vT = iT; vV = iV; vL = position;
         #ifndef LITE
         if (vZone > 19.5 && vZone < 21.5) {
           // rubber gives way: flat where it meets the road, bulging just above, dragged sideways in a corner
@@ -283,9 +287,8 @@ export function wheelMaterial(W: WorldUniforms, P: CarPaint) {
         } else if (zone < 22.5) { pc = vec3(0.09, 0.09, 0.095); mtl = 0.9; rgh = 0.36; }
         else if (zone < 23.5) {
           // cover: swept ribs, a ring in the team colour and a row of outlets over the brake
-          float q = a * 1.90986 + r * 9.0, f0 = fract(q);
-          float rib = smoothstep(0.0, 0.10, f0) * (1.0 - f0) * smoothstep(0.075, 0.10, r) * smoothstep(0.205, 0.185, r);
-          bumpH = 0.0045 * rib * (1.0 - blur);
+          float f0 = fract(a * 1.27324 + (r - 0.07) * 3.4); // the scoops pressed into it: see wheel() in scripts/car/blender/running.py
+          float rib = smoothstep(0.0, 0.10, f0) * (1.0 - f0) * smoothstep(0.078, 0.100, r) * smoothstep(0.204, 0.184, r);
           pc = vec3(0.021, 0.0215, 0.023) * mix(1.0 + 0.5 * rib, 1.1, blur); rgh = 0.32;
           pc = mix(pc, vV.rgb, edge(0.0032 - abs(r - 0.2175)));
           float slot = edge(0.0036 - abs(r - 0.2015)) * mix(edge((0.34 - abs(fract(a * 3.8197) - 0.5)) * 0.05), 0.7, blur);

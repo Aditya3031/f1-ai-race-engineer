@@ -16,6 +16,7 @@ import { Solo } from "./play";
 import { Pause } from "./Pause";
 import { Results } from "./Results";
 import { Ready } from "./Ready";
+import { Photo, photoOf } from "./menu/Event";
 
 const QKEY = "race.quality";
 export function chosenQuality(): QualityName {
@@ -132,7 +133,9 @@ export default function Game({ options, quality: asked, onExit }: { options: Opt
           <div className="max-w-md"><h1 className="font-display text-3xl font-bold">The session could not start</h1><p className="mt-2 text-neutral-300">{error}</p><button onClick={onExit} className="mt-5 bg-white px-4 py-2 font-semibold text-black">Back to the menu</button></div>
         </div>
       ) : load ? (
-        <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#0b0c0f] p-8 sm:p-14">
+        <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#0b0c0f] p-8 sm:p-14 [&>*]:relative">
+          <div className="!absolute inset-0 opacity-60"><Photo src={photoOf(opt)} /></div>
+          <div className="!absolute inset-0 bg-gradient-to-t from-[#070809] via-[#070809]/40 to-transparent" />
           <p className="font-display text-5xl font-black sm:text-7xl">{f.name}</p>
           <p className="mt-1 text-lg text-neutral-300">{f.place}, {f.country}</p>
           <p className="mt-6 text-neutral-400" role="status">{load.text}</p>

@@ -108,3 +108,12 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* The game's menus: a circuit drawn once round from the finish line, and pages sliding in. */
+.outline-draw path { animation: outline-in 0.18s linear both; }
+@keyframes outline-in { from { opacity: 0; } }
+.page-in > * { animation: page-in 0.34s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+@keyframes page-in { from { opacity: 0; transform: translateX(-26px); } }
+.photo-in { animation: photo-in 0.6s ease-out both; }
+@keyframes photo-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .outline-draw path, .page-in > *, .photo-in { animation: none; } }

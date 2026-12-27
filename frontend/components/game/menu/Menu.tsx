@@ -1,0 +1,120 @@
+"use client";
+/** The game's front: one studio with the car in it, and every page laid over that. */
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import type { QualityName } from "@/components/replay/engine/quality";
+import type { Options } from "@/lib/game/options";
+import { loadOptions, saveOptions } from "@/lib/game/prefs";
+import { racer, teamOf } from "@/lib/game/teams";
+import { chosenQuality, keepQuality } from "../Game";
+import { Big, Choice } from "../ui";
+import { Event, Photo, photoOf } from "./Event";
+import { Garage } from "./Garage";
+import { useNav } from "./nav";
+import { ControlsPanel, GraphicsPanel, SoundPanel } from "./Settings";
+import { Showroom, type SpotName } from "./showroom";
+
+export type Page = "home" | "event" | "garage" | "settings";
+type Tab = "controls" | "graphics" | "sound";
+
+export default function Menu({ page: from = "home", onStart }: { page?: Page; onStart: (o: Options, from: Page) => void }) {
+  const [page, setPage] = useState<Page>(from), [o, setO] = useState<Options>(loadOptions), [tab, setTab] = useState<Tab>("controls");
+  const [quality, setQuality] = useState<QualityName>("medium"), [spot, setSpot] = useState<SpotName>("team"), [flap, setFlap] = useState(false), [trouble, setTrouble] = useState<string | null>(null);
+  const slot = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null), room = useRef<Showroom | null>(null), grip = useRef<{ x: number; y: number } | null>(null);
+  const me = racer(o.driver)!, team = teamOf(me.team);
+
+  const change = useCallback((n: Partial<Options>) => setO((v) => { const w = { ...v, ...n }; saveOptions(w); return w; }), []);
+  const back = useCallback(() => setPage("home"), []);
+  useNav(root, page === "home" ? null : back);
+
+  useEffect(() => {
+    let s: Showroom | null = null;
+    // a canvas cannot be used again once its picture has been closed, so every opening gets its own
+    const el = document.createElement("canvas");
+    el.className = "block h-full w-full";
+    slot.current!.append(el);
+    try {
+      const q = chosenQuality();
+      setQuality(q);
+      s = room.current = new Showroom(el, q);
+    } catch (e) { setTrouble((e as Error).message); el.remove(); return; }
+    const fit = () => s!.resize(el.clientWidth, el.clientHeight), seen = new ResizeObserver(fit);
+    fit();
+    seen.observe(el);
+    s.open(racer(o.driver)!).catch((e: Error) => setTrouble(e.message));
+    return () => { seen.disconnect(); s!.dispose(); el.remove(); room.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // the car stands beside the text, or above it on a tall screen
+  useEffect(() => {
+    const s = room.current;
+    if (!s) return;
+    const tall = innerWidth < innerHeight || innerWidth < 1024;
+    s.go(page === "garage" ? spot : "home", tall ? 0 : page === "garage" ? 0.19 : 0.17, tall ? 0.2 : -0.02);
+  }, [page, spot]);
+  useEffect(() => { if (room.current) room.current.flap = flap; }, [flap]);
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } void room.current?.show(racer(o.driver)!); }, [o.driver]);
+  // a page that has just opened can be steered with keys at once
+  useEffect(() => { const e = root.current?.querySelector<HTMLElement>(page === "home" ? `[data-page="${last.current}"]` : "[data-first]"); e?.focus({ preventScroll: true }); last.current = page === "home" ? last.current : page; }, [page]);
+  const last = useRef<string>("race");
+
+  const drag = {
+    onPointerDown: (e: PointerEvent) => { grip.current = { x: e.clientX, y: e.clientY }; (e.target as HTMLElement).setPointerCapture(e.pointerId); },
+    onPointerMove: (e: PointerEvent) => { if (!grip.current) return; room.current?.drag(e.clientX - grip.current.x, e.clientY - grip.current.y); grip.current = { x: e.clientX, y: e.clientY }; },
+    onPointerUp: () => { grip.current = null; }, onPointerCancel: () => { grip.current = null; },
+  };
+  const open = (mode: Options["mode"], id: string) => () => { last.current = id; change({ mode }); setPage("event"); };
+  const items = useMemo<{ id: string; name: string; line: string; go?: () => void; href?: string }[]>(() => [
+    { id: "race", name: "Grand Prix", line: "Race the field, from three laps to the full distance.", go: open("race", "race") },
+    { id: "trial", name: "Practice", line: "Time trial, free practice and qualifying.", go: open(o.mode === "race" ? "trial" : o.mode, "trial") },
+    { id: "garage", name: "Garage", line: "Choose the team and the driver, and look at the car.", go: () => { last.current = "garage"; setPage("garage"); } },
+    { id: "replay", name: "Race replays", line: "Real Grands Prix, rebuilt in 3D from the cars' recorded positions.", href: "/replay" },
+    { id: "settings", name: "Settings", line: "Controls, graphics and sound.", go: () => { last.current = "settings"; setPage("settings"); } },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [o.mode]);
+
+  return (
+    <main className="fixed inset-0 select-none overflow-hidden bg-[#070809] text-neutral-100" style={{ "--team": team.color } as React.CSSProperties}>
+      <div ref={slot} aria-hidden {...(page === "garage" || page === "home" ? drag : {})} className={`absolute inset-0 h-full w-full touch-none ${page === "garage" ? "cursor-grab active:cursor-grabbing" : ""}`} />
+      {page === "event" && <Photo src={photoOf(o)} />}
+      <div className={`pointer-events-none absolute inset-0 ${page === "event" ? "bg-[linear-gradient(90deg,rgba(7,8,9,.94)_0%,rgba(7,8,9,.86)_30%,rgba(7,8,9,.28)_62%,rgba(7,8,9,.35)_100%),linear-gradient(0deg,rgba(7,8,9,.75)_0%,transparent_26%)]" : page === "settings" ? "bg-[#070809]/85" : "bg-gradient-to-t from-[#070809] via-[#070809]/40 to-transparent lg:bg-[linear-gradient(90deg,rgba(7,8,9,.92)_0%,rgba(7,8,9,.62)_34%,transparent_62%)]"}`} />
+      <div ref={root} className={`pointer-events-none relative h-full [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_input]:pointer-events-auto ${page === "event" || page === "settings" ? "!pointer-events-auto" : ""}`}>
+        {page === "home" && <Home items={items} last={last.current} me={me} team={team.name} onSeat={() => { last.current = "garage"; setPage("garage"); }} />}
+        {page === "event" && <Event value={o} onChange={change} onStart={() => onStart(o, "event")} onBack={back} />}
+        {page === "garage" && <Garage driver={o.driver} spot={spot} flap={flap} onDriver={(driver) => change({ driver })} onSpot={setSpot} onFlap={setFlap} onBack={back} />}
+        {page === "settings" && (
+          <div className="flex h-full flex-col">
+            <div className="page-in min-h-0 flex-1 overflow-y-auto px-6 pt-6 sm:px-12 lg:pt-9">
+              <h1 className="font-display text-[clamp(38px,4.4vw,76px)] font-black leading-none">Settings</h1>
+              <div className="mb-7 mt-5"><Choice label="" value={tab} options={[["controls", "Controls"], ["graphics", "Graphics"], ["sound", "Sound"]]} onChange={setTab} /></div>
+              {tab === "controls" ? <ControlsPanel /> : tab === "graphics" ? <GraphicsPanel value={quality} onChange={(q) => { setQuality(q); keepQuality(q); }} /> : <SoundPanel />}
+            </div>
+            <div className="px-6 pb-6 pt-4 sm:px-12 lg:pb-9"><Big onClick={back}>Back</Big></div>
+          </div>
+        )}
+      </div>
+      {trouble && <p role="alert" className="absolute bottom-4 right-4 max-w-sm bg-signal px-4 py-3 text-[15px]">{trouble}</p>}
+    </main>
+  );
+}
+
+function Home({ items, last, me, team, onSeat }: { items: { id: string; name: string; line: string; go?: () => void; href?: string }[]; last: string; me: { number: number; name: string }; team: string; onSeat: () => void }) {
+  const [at, setAt] = useState(last), line = items.find((i) => i.id === at)?.line;
+  const look = (on: boolean) => `block w-full px-[0.28em] py-[0.05em] text-left font-display text-[clamp(38px,8.6vh,92px)] font-black leading-[0.98] outline-none transition-[background-color,color,padding] duration-150 ${on ? "bg-white pl-[0.5em] text-black" : "text-white"}`;
+  const hear = (id: string) => ({ "data-page": id, onFocus: () => setAt(id), onMouseEnter: (e: { currentTarget: HTMLElement }) => e.currentTarget.focus({ preventScroll: true }) });
+  return (
+    <div className="flex h-full flex-col justify-end lg:justify-between">
+      <Link href="/" className="hidden px-12 pt-9 font-display text-[22px] font-bold leading-none text-white hover:text-signal lg:block" tabIndex={-1}>Pit Wall</Link>
+      <nav aria-label="Main menu" className="page-in w-full px-3 sm:px-9 lg:w-[min(600px,44vw)]">
+        {items.map((i): ReactNode => i.href ? <Link key={i.id} href={i.href} {...hear(i.id)} className={look(at === i.id)}>{i.name}</Link> : <button key={i.id} type="button" onClick={i.go} {...hear(i.id)} className={look(at === i.id)}>{i.name}</button>)}
+        <p className="mt-4 min-h-[3em] max-w-[420px] px-3 text-[clamp(16px,1.9vh,20px)] text-neutral-200" aria-live="polite">{line}</p>
+      </nav>
+      <button type="button" onClick={onSeat} className="group mx-3 mb-6 flex w-fit items-center gap-4 px-3 py-1 text-left outline-none focus-visible:bg-white focus-visible:text-black sm:mx-9 lg:mb-9">
+        <span className="font-display text-[clamp(44px,7vh,72px)] font-black italic leading-none" style={{ color: "var(--team)" }}>{me.number}</span>
+        <span><b className="block font-display text-[26px] font-bold leading-none">{me.name}</b><span className="mt-1 block text-[15px] opacity-80">{team}</span></span>
+      </button>
+    </div>
+  );
+}

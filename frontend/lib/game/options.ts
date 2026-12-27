@@ -53,7 +53,8 @@ const ZONE: Record<number, number> = { 63: 3, 7: 2, 14: -3 };
 /** Moment the session starts, so that the sun stands where the chosen time of day wants it. */
 export function epochOf(f: CircuitFacts, hour: Hour, lat: number, lon: number) {
   const [m, d] = DAY[f.key] ?? [5, 15], midnight = Date.UTC(2025, m, d) / 1000 - (ZONE[f.key] ?? 0) * 3600, high = (t: number) => (sunPosition(t, lat, lon).elevation * 180) / Math.PI;
-  if (hour === "night") return midnight + 21 * 3600;
+  // summer evenings are long in Belgium: wait until it is really dark
+  if (hour === "night") { let h = 21; while (h < 26 && high(midnight + h * 3600) > -9) h += 0.25; return midnight + h * 3600; }
   if (hour === "afternoon") return midnight + 15 * 3600;
   // the sun low in the sky: search the clock for it
   const want = hour === "sunset" ? 6 : 17, from = hour === "sunset" ? 20.9 : 6, step = hour === "sunset" ? -1 / 30 : 1 / 30;

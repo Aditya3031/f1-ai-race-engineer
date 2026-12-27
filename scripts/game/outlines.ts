@@ -1,0 +1,35 @@
+/**
+ * Draws each circuit's outline for the menus and works out how fast each part of a good lap is:
+ *   node server/build.mjs run scripts/game/outlines.ts
+ * Shape: the surveyed centre line. Speeds: this game's own car on this game's own racing line.
+ */
+import "./node_fetch";
+import { writeFileSync } from "node:fs";
+import { gunzip } from "@/lib/replay/codec";
+import type { CircuitFile } from "@/lib/replay/types";
+import { Car } from "@/lib/game/car";
+import { CIRCUITS } from "@/lib/game/circuits";
+import { profile } from "@/lib/game/driver";
+import { Track } from "@/lib/game/track";
+
+const COUNT = 180, SIZE = 1000;
+const TURNS: Record<number, number> = { 63: 15, 7: 19, 14: 15 };
+const out: string[] = [];
+for (const f of CIRCUITS) {
+  const track = new Track(JSON.parse(new TextDecoder().decode(await gunzip(await (await fetch(`/replay/circuits/${f.key}.json.gz`)).arrayBuffer()))) as CircuitFile), car = new Car(), c = track.c.centre;
+  car.fuel = 12; car.wingLevel = f.wing;
+  const { v } = profile(track, car, 0.97, f.grip * 0.98), at = (k: number) => track.at(track.wrap((k / COUNT) * track.length));
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let i = 0; i < c.n; i++) { x0 = Math.min(x0, c.x[i]); x1 = Math.max(x1, c.x[i]); y0 = Math.min(y0, c.y[i]); y1 = Math.max(y1, c.y[i]); }
+  const k = SIZE / Math.max(x1 - x0, y1 - y0), pts: number[] = [], speed: number[] = [], z: number[] = [];
+  for (let j = 0; j < COUNT; j++) { const i = at(j); pts.push(Math.round((c.x[i] - x0) * k), Math.round((y1 - c.y[i]) * k)); speed.push(Math.round(v[i] * 3.6)); z.push(c.z[i]); }
+  const low = Math.min(...c.z), high = Math.max(...c.z);
+  out.push(`  ${f.key}: { w: ${Math.round((x1 - x0) * k)}, h: ${Math.round((y1 - y0) * k)}, km: ${(track.length / 1000).toFixed(3)}, turns: ${TURNS[f.key]}, climb: ${Math.round(high - low)}, top: ${Math.max(...speed)}, slow: ${Math.min(...speed)}, pts: [${pts}], kmh: [${speed}] },`);
+  console.log(f.name, (track.length / 1000).toFixed(3), "km, climbs", (high - low).toFixed(0), "m,", Math.min(...speed), "to", Math.max(...speed), "km/h");
+}
+writeFileSync("frontend/lib/game/outlines.ts", `/** Written by scripts/game/outlines.ts: ${COUNT} points round each lap from the finish line, north up, and the speed of a good lap at each. */
+export interface Outline { w: number; h: number; km: number; turns: number; /** highest against lowest point, m */ climb: number; top: number; slow: number; pts: number[]; kmh: number[] }
+export const OUTLINES: Record<number, Outline> = {
+${out.join("\n")}
+};
+`);

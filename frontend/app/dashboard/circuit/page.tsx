@@ -2,7 +2,7 @@
 
 /**
  * 3D LAB: the selected Grand Prix's circuit in 3D with each chosen driver's
- * fastest lap — cars, racing lines, six camera modes, synced telemetry and a
+ * fastest lap — cars, driven lines, six camera modes, synced telemetry and a
  * head-to-head comparison. Season and Grand Prix come from the shared
  * session bar; session (qualifying / race) and drivers are chosen here.
  */
@@ -334,6 +334,7 @@ export default function CircuitLabPage() {
                 {lab.availability.modelled.map((m) => <div key={m} className="text-neutral-300">· {m}</div>)}
                 <div className="text-neutral-300">· car models are generic shapes in team colours</div>
                 <div className="text-neutral-300">· cars are placed between ~4 Hz samples with a smooth spline</div>
+                <div className="text-neutral-300">· the coloured lines show where each driver brakes and accelerates, not which line they took</div>
               </div>
               <div>
                 <div className="text-signal mb-1">LIMITS</div>

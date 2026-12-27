@@ -59,6 +59,9 @@ export class ReplayData {
     const base = `/replay/races/${year}-${round}`;
     const manifest = await getJson<Manifest>(`${base}/manifest.json.gz`);
     if (!manifest) throw new Error(`Round ${round} of ${year} has not been rebuilt in 3D yet.`);
+    // A car disqualified during the race stops there; one disqualified afterwards still took the flag.
+    const flag = manifest.status.find((s) => s[1] === "FINISHED")?.[0] ?? Infinity;
+    for (const d of manifest.drivers) if (d.status === "DSQ" && (d.lap_start[d.lap_start.length - 1] ?? 0) < flag) d.status = "DNF";
     onStage("Loading the circuit");
     const circuit = await getJson<CircuitFile>(`/replay/circuits/${manifest.circuit}.json.gz`);
     if (!circuit) throw new Error(`${manifest.circuit_name} has not been built in 3D yet`);

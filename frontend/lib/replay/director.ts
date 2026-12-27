@@ -147,15 +147,16 @@ export class Director {
     const m = this.m, name = (n: number) => m.drivers.find((d) => d.number === n)?.code ?? "";
     const order = this.running(t);
     const leader = order[0] ?? m.drivers[0].number;
-    if (t < 1.5) return { car: order[0] ?? leader, other: null, why: "Starting grid", hold: 1.8 - t > 8 ? 7 : Math.max(2, 1.8 - t), urgent: true, kind: "grid" };
-    if (t < 17) return { car: order[Math.min(2, order.length - 1)] ?? leader, other: null, why: "Race start", hold: 17.5 - t, urgent: true, kind: "heli" };
+    if (this.focus === null && t < 1.5) return { car: order[0] ?? leader, other: null, why: "Starting grid", hold: 1.8 - t > 8 ? 7 : Math.max(2, 1.8 - t), urgent: true, kind: "grid" };
+    if (this.focus === null && t < 17) return { car: order[Math.min(2, order.length - 1)] ?? leader, other: null, why: "Race start", hold: 17.5 - t, urgent: true, kind: "heli" };
     const status = statusAt(m, t);
-    const winner = m.drivers.find((d) => d.result === 1);
-    if (winner) {
+    // whoever takes the flag first, even if the stewards changed the result later
+    const winner = m.drivers.reduce((a, b) => (finishAt(m, b) < finishAt(m, a) ? b : a));
+    if (this.focus === null && finishAt(m, winner) < Infinity) {
       const f = finishAt(m, winner);
-      if (t > f - 14 && t < f + 6) return { car: winner.number, other: null, why: "Chequered flag", hold: f + 6 - t, urgent: true };
+      if (t > f - 14 && t < f + 6) return { car: winner.number, other: null, why: "Chequered flag", hold: f + 6 - t, urgent: true, kind: "heli" };
     }
-    if (status === "SC" && (this.motion.byNumber.get(241)?.shown)) {
+    if (this.focus === null && status === "SC" && (this.motion.byNumber.get(241)?.shown)) {
       const lately = t - (this.seen.get(241) ?? -99) < 40;
       if (!lately) return { car: 241, other: null, why: "Safety car", hold: 9, urgent: false, kind: "heli" };
     }
@@ -170,9 +171,9 @@ export class Director {
     }
     if (this.focus === null) {
       for (const d of m.drivers) {
-        const p = d.pits.find((q) => q.t > t - 4 && q.t < t + 1 && (q.lane_s ?? 0) < 60);
+        const p = d.pits.find((q) => q.t > t - 4 && q.t < t + 6 && (q.lane_s ?? 0) < 60);
         const pos = order.indexOf(d.number);
-        if (p && pos >= 0 && pos < 6 && t - (this.seen.get(d.number) ?? -99) > 12) return { car: d.number, other: null, why: `${d.code} pits`, hold: 9, urgent: false, kind: "chase" };
+        if (p && pos >= 0 && pos < 6 && t - (this.seen.get(d.number) ?? -99) > 12) return { car: d.number, other: null, why: `${d.code} pits`, hold: 14, urgent: false, kind: "chase" };
       }
       let best = null as null | (typeof m.battles)[number], score = 0;
       for (const b of m.battles) {

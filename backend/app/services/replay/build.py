@@ -58,11 +58,16 @@ def circuit(key: int) -> dict:
 # --- events --------------------------------------------------------------------------
 
 def pit_windows(feeds: RaceFeeds) -> dict[int, list[dict]]:
-    """Per car: when it was in the pit lane. ``date`` marks the lane entry."""
+    """Per car: when it was in the pit lane, ``t`` being the entry.
+
+    The feed stamps a stop when the car *leaves* the lane: against the recorded
+    positions of 94 stops in three races, ``date`` falls 28-31 s after the car
+    turns in and within a few seconds of it rejoining.
+    """
     out: dict[int, list[dict]] = {}
     for p in feeds.tables["pit"]:
         lane = p.get("lane_duration") or p.get("pit_duration")
-        t = float(feeds.clock([p["date"]])[0])
+        t = float(feeds.clock([p["date"]])[0]) - (lane or 25.0)
         out.setdefault(p["driver_number"], []).append(
             {"t": round(t, 2), "lap": p.get("lap_number"), "lane_s": lane, "stop_s": p.get("stop_duration")}
         )
@@ -338,6 +343,23 @@ def chunk(feeds: RaceFeeds, index: int, cross: dict[int, dict[int, float]], stat
         flags = np.where(gone, (flags & ~codec.FLAG_MEASURED) | codec.FLAG_LOST, flags)
         out[number] = {"x": px[keep], "y": py[keep], "speed": kmh, "throttle": col("throttle", "linear"), "rpm": np.clip(col("rpm", "linear"), 0, 16000), "flags": flags}
     return out
+
+
+def one_safety_car(parts: list[dict[int, dict]]) -> None:
+    """Keep the support car that drives furthest, as number 241 (the feed's own number varies by race)."""
+    far: dict[int, float] = {}
+    for part in parts:
+        for car in part.keys() & set(SUPPORT_CARS):
+            far[car] = far.get(car, 0.0) + float(np.hypot(np.diff(part[car]["x"]), np.diff(part[car]["y"])).sum())
+    if not far:
+        return
+    keep = max(far, key=far.get)
+    for part in parts:
+        found = part.get(keep)
+        for car in far:
+            part.pop(car, None)
+        if found is not None:
+            part[SUPPORT_CARS[0]] = found
 
 
 def stitch(parts: list[dict[int, dict]]) -> list[bytes]:

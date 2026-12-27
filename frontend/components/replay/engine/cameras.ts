@@ -165,7 +165,7 @@ export class Cameras {
       case "heli": {
         const turn = shot.t0 * 0.7 + (t - shot.t0) * 0.045;
         const opening = shot.t0 < 9;
-        const h = opening ? 30 : 34, back = opening ? 46 : 38;
+        const h = opening ? 30 : 34, back = opening ? 46 : car.inPit ? 16 : 38; // steeper in the pits, to see past the garages
         const a = heading(3.2) + Math.PI + Math.sin(turn) * 0.75;
         this.pos.set(pose.pos.x + Math.cos(a) * back, pose.pos.y + h, pose.pos.z - Math.sin(a) * back);
         this.aim.copy(pose.pos).addScaledVector(flat, opening ? 8 : 5);

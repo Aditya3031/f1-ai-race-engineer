@@ -465,7 +465,6 @@ export function Comparison({ lab, colors }: { lab: LabPayload; colors: Record<st
                 <th className="text-right px-2">Brake point ({A.code}/{B.code})</th>
                 <th className="text-right px-2">Apex km/h</th>
                 <th className="text-right px-2">Full throttle at</th>
-                <th className="text-right px-2" title="Lateral position at the apex relative to the reference line; + = left. Within ±1-2 m is GPS noise.">Apex line (m)</th>
               </tr>
             </thead>
             <tbody>
@@ -484,9 +483,6 @@ export function Comparison({ lab, colors }: { lab: LabPayload; colors: Record<st
                   </td>
                   <td className="text-right px-2 text-neutral-300">
                     {fmt(a?.full_throttle_m)} / {fmt(b?.full_throttle_m)} <span className="text-neutral-500">({diff(a?.full_throttle_m, b?.full_throttle_m)} m)</span>
-                  </td>
-                  <td className="text-right px-2 text-neutral-300">
-                    {fmt(a?.apex_offset_m, 1)} / {fmt(b?.apex_offset_m, 1)}
                   </td>
                 </tr>
               ))}

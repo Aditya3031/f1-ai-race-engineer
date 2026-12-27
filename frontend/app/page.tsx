@@ -93,6 +93,12 @@ export default function Landing() {
                 Enter pit wall →
               </Link>
               <Link
+                href="/replay"
+                className="font-mono text-xs uppercase tracking-[0.25em] text-neutral-100 border border-edge hover:border-neutral-400 px-4 py-2.5 transition-colors"
+              >
+                3D race replays
+              </Link>
+              <Link
                 href="/dashboard/circuit?year=2026&round=23"
                 className="font-mono text-xs uppercase tracking-[0.25em] text-neutral-100 border border-edge hover:border-neutral-400 px-4 py-2.5 transition-colors"
               >

@@ -13,7 +13,8 @@ export function About({ m, c, illustrate, onIllustrate, onClose }: { m: Manifest
       <H>Recorded</H>
       <p>Each car&apos;s place along the track, speed, revs, gear, throttle, brake and DRS. Running order, gaps, lap and sector times, tyres, pit stops, flags, safety car, rain and temperatures. All of it comes from {m.source}.</p>
       <H>Worked out from the recording</H>
-      <p>Smooth movement between position samples, which arrive about four times a second with uneven clocks. {a && <>Checked against {Math.round(a.crossings * a.used).toLocaleString()} official line crossings, cars cross within {Math.round(a.after_median_s * 1000)} ms on average ({Math.round(a.after_p95_s * 1000)} ms for 95% of them) after alignment. </>}When the feed drops out, the car&apos;s panel says &ldquo;Position estimated&rdquo;.</p>
+      <p>Smooth movement between position samples, which arrive about four times a second with uneven clocks. {a && <>Checked against {Math.round(a.crossings * a.used).toLocaleString()} official line crossings, cars cross within {Math.round(a.after_median_s * 1000)} ms on average ({Math.round(a.after_p95_s * 1000)} ms for 95% of them) after alignment. </>}When the feed drops out, the car&apos;s panel says &ldquo;Position estimated&rdquo;. If a car&apos;s transmitter fails for good, the car is hidden and the timing tower says &ldquo;No signal&rdquo;.</p>
+      <p className="mt-2">F1&apos;s feed is late to notice a car turning into the pits, so pit entry and exit follow the mapped pit lane at the car&apos;s recorded speed.</p>
       <p className="mt-2">The circuit follows its mapped outline, {c.accuracy.width_source === "satellite" ? "road widths measured from satellite images" : "a standard road width"} and surveyed terrain. Sunlight matches the real date and time; cloud is estimated from how much hotter the track was than the air.</p>
       <H>For show only</H>
       <p>F1&apos;s feed places every car on one line, so <b className="font-semibold text-white">where a car was across the road is not known</b>. Cars running close together are moved apart sideways so you can see both. Who is ahead, and by how much, is never changed.</p>
@@ -21,7 +22,7 @@ export function About({ m, c, illustrate, onIllustrate, onClose }: { m: Manifest
         <input type="checkbox" checked={illustrate} onChange={(e) => onIllustrate(e.target.checked)} className="h-4 w-4 accent-[#e10600]" />
         Spread close cars apart
       </label>
-      <p className="mt-3">Car bodies, approximate liveries, body roll, kerbs, trees, building fronts, crowds, spray, sparks and all sound are modelled. Marshals, crashes and pit crews are not shown because no data describes them.</p>
+      <p className="mt-3">Car bodies, approximate liveries, body roll, kerbs, trees, building fronts, crowds, spray, sparks, the safety car&apos;s shape and colour, and all sound are modelled. Marshals, crashes and pit crews are not shown because no data describes them.</p>
       <H>Sources</H>
       <ul className="list-disc space-y-1 pl-5">{c.credits.map((x) => <li key={x}>{x}</li>)}</ul>
       <p className="mt-4 text-neutral-500">Not associated with Formula 1, the FIA or any team.</p>

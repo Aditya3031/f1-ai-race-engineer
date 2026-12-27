@@ -2,7 +2,7 @@
 
 /**
  * The 3D circuit: measured centreline and elevation, modelled surroundings,
- * each selected driver's fastest lap as a car and a racing line, and a
+ * each selected driver's fastest lap as a car and a throttle/brake coloured line, and a
  * camera rig with six modes. Everything time-dependent runs in useFrame off
  * the shared Playback clock.
  */

@@ -23,7 +23,7 @@ const CAMERAS: [CameraMode, string][] = [
 const SHOT: Record<string, string> = { tower: "Trackside tower", trackside: "Trackside", entry: "Corner entry", exit: "Corner exit", heli: "Helicopter", chase: "Chase", tcam: "Onboard", cockpit: "Cockpit", rear: "Rear onboard", battle: "Battle", cinematic: "Cinematic", grid: "Grid", orbit: "Free look" };
 const STRIP: Partial<Record<TrackStatus, string>> = { YELLOW: "bg-yellow-300 text-black", SC: "bg-amber-400 text-black", VSC: "bg-amber-400 text-black", RED: "bg-red-600 text-white", FINISHED: "bg-white text-black" };
 
-interface Snap { t: number; rows: TowerRow[]; lap: number; status: TrackStatus; msg: string | null; shot: string; why: string; car: number; weather: string; waiting: boolean; fps: number; key: string }
+interface Snap { t: number; rows: TowerRow[]; lap: number; status: TrackStatus; msg: string | null; shot: string; why: string; car: number; weather: string; waiting: boolean; fps: number; key: string; jumped: boolean }
 
 export default function ReplayPlayer({ year, round, quality: asked, start }: { year: number; round: number; quality: QualityName | null; start: number | null }) {
   const slot = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null);
@@ -41,10 +41,17 @@ export default function ReplayPlayer({ year, round, quality: asked, start }: { y
   const [idle, setIdle] = useState(false);
   const [spread, setSpread] = useState(true);
   const [narrow, setNarrow] = useState(false);
+  const [barHeight, setBarHeight] = useState(80);
+  const barRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const o = new ResizeObserver(() => setBarHeight(el.offsetHeight));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
   const audio = useRef<Audio | null>(null);
   const soundOn = useRef(true);
   soundOn.current = sound;
-  const keep = useRef<{ t: number; mode: CameraMode; focus: number | null; playing: boolean } | null>(null);
+  const keep = useRef<{ t: number; mode: CameraMode; focus: number | null; playing: boolean; speed: number } | null>(null);
 
   // --- build the scene (again when quality changes, keeping the race time)
   useEffect(() => {
@@ -81,21 +88,15 @@ export default function ReplayPlayer({ year, round, quality: asked, start }: { y
       fit();
       seen.observe(box);
       if (k) { s.director.mode = k.mode; s.director.focus = k.focus; }
-      s.onFrame = (dt, dtRace) => {
-        for (const p of s.painters) p();
-        const a = audio.current;
-        if (!a) return;
-        const w = wetnessAt(data.manifest, clock.t);
-        a.update(Math.min(dt, 0.1), s.motion, s.field, s.cameras.camera, s.cameras.onboard, { on: soundOn.current && clock.playing && !clock.waiting && dtRace > 0, rate: clock.speed, rain: w.rain, stands: s.nearStands() });
-      };
+      s.onFrame = eachFrame(s, data, clock, audio, soundOn);
       s.start();
-      clock.set({ playing: k?.playing ?? true });
+      clock.set({ playing: k?.playing ?? true, speed: k?.speed ?? 1 });
       setPlay({ playing: clock.playing, speed: clock.speed });
       Object.assign(window, { replay: { stage: s, clock, data } });
       setEng({ stage: s, clock, data });
       setLoad(null);
     })().catch((e: Error) => { console.error(e); if (!dead) setError(e.message); });
-    return () => { dead = true; seen.disconnect(); stage?.dispose(); el.remove(); };
+    return () => { dead = true; seen.disconnect(); stage?.dispose(); el.remove(); delete (window as { replay?: unknown }).replay; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [year, round, quality]);
 
@@ -104,11 +105,13 @@ export default function ReplayPlayer({ year, round, quality: asked, start }: { y
     if (!eng) return;
     const { stage, clock, data } = eng, m = data.manifest;
     const off = clock.subscribe(() => setPlay({ playing: clock.playing, speed: clock.speed }));
-    let last = "", at = 0;
+    let last = "", at = 0, lastT = -1e9;
     stage.onTick = (t) => {
       const now = performance.now();
       if (now - at < 230) return;
       at = now;
+      const jumped = Math.abs(t - lastT) > 1 + clock.speed;
+      lastT = t;
       const rows = towerAt(m, t).map((r) => ({ ...r, lost: !clock.waiting && !stage.motion.byNumber.get(r.d.number)?.ok })), shot = stage.cameras.shot;
       const msg = [...m.messages].reverse().find((x) => x.t <= t && t - x.t < 9 && x.text && x.category !== "SessionStatus");
       const w = m.weather.reduce((b, r) => (r[0] <= t ? r : b), m.weather[0]);
@@ -116,7 +119,7 @@ export default function ReplayPlayer({ year, round, quality: asked, start }: { y
       const key = rows.map((r) => `${r.d.number}${r.interval}${r.gap}${r.pit}${r.lost}${r.out}${r.compound}${r.finished}${r.lap}`).join() + shot?.t0 + msg?.t + statusAt(m, t) + clock.waiting + Math.round(stage.stats.fps / 5);
       if (key === last) return;
       last = key;
-      setSnap({ t, rows, lap: leaderLap(m, t), status: statusAt(m, t), msg: msg?.text ?? null, shot: shot ? SHOT[shot.kind] : "", why: shot?.why ?? "", car: shot?.car ?? 0, weather: w ? `${wet.rain > 0.3 ? "Rain" : wet.wet > 0.25 ? "Wet track" : "Dry"} · air ${Math.round(w[1])}° · track ${Math.round(w[2])}°` : "", waiting: clock.waiting, fps: stage.stats.fps, key });
+      setSnap({ t, rows, lap: leaderLap(m, t), status: statusAt(m, t), msg: msg?.text ?? null, shot: shot ? SHOT[shot.kind] : "", why: shot?.why ?? "", car: shot?.car ?? 0, weather: w ? `${wet.rain > 0.3 ? "Rain" : wet.wet > 0.25 ? "Wet track" : "Dry"} · air ${Math.round(w[1])}° · track ${Math.round(w[2])}°` : "", waiting: clock.waiting, fps: stage.stats.fps, key, jumped });
     };
     return () => { off(); stage.onTick = null; };
   }, [eng]);
@@ -136,7 +139,7 @@ export default function ReplayPlayer({ year, round, quality: asked, start }: { y
   useEffect(() => () => { audio.current?.dispose(); audio.current = null; }, []);
 
   const changeQuality = (q: QualityName) => {
-    if (eng) keep.current = { t: eng.clock.t, mode, focus, playing: eng.clock.playing };
+    if (eng) keep.current = { t: eng.clock.t, mode, focus, playing: eng.clock.playing, speed: eng.clock.speed };
     setLoad({ text: "Changing quality", f: 0.1 });
     setQuality(q);
   };
@@ -223,7 +226,7 @@ export default function ReplayPlayer({ year, round, quality: asked, start }: { y
               <div className="font-display text-2xl font-black leading-tight">LAP {snap.lap}<span className="text-neutral-400"> / {m.total_laps}</span></div>
             </div>
             {STRIP[snap.status] && <div className={`px-2.5 py-0.5 font-display text-[15px] font-bold ${STRIP[snap.status]}`}>{LABEL[snap.status]}</div>}
-            <Tower rows={snap.rows} focus={focus} onPick={(n) => { setFocus(focus === n ? null : n); }} compact={narrow} />
+            <Tower rows={snap.rows} focus={focus} onPick={(n) => { setFocus(focus === n ? null : n); }} compact={narrow} instant={snap.jumped} />
           </div>
 
           <div className="absolute right-3 top-3 flex flex-col items-end gap-2 sm:right-5 sm:top-5">
@@ -232,17 +235,17 @@ export default function ReplayPlayer({ year, round, quality: asked, start }: { y
             {snap.msg && !narrow && <div className="w-[300px] bg-black/75 px-3 py-2 text-[13px] leading-snug"><span className="text-neutral-400">Race control</span><br />{snap.msg}</div>}
           </div>
 
-          <div className={`absolute left-3 transition-[bottom] duration-300 sm:left-auto sm:right-5 ${bar ? (narrow ? "bottom-[160px]" : "bottom-[104px]") : "bottom-5"}`}>
+          <div className="absolute left-3 transition-[bottom] duration-300 sm:left-auto sm:right-5" style={{ bottom: bar ? barHeight : 20 }}>
             <div className="mb-1 flex items-baseline gap-2 text-[13px]"><span className="bg-black/60 px-2 py-0.5 text-white">{snap.why}</span><span className="text-neutral-200 [text-shadow:0_1px_3px_#000]">{snap.shot}</span></div>
             {shown >= 0 && !narrow && <Telemetry stage={eng.stage} d={snap.rows[shown].d} pos={shown + 1} t={snap.t} />}
           </div>
         </>
       )}
       {snap?.waiting && <div className="absolute left-1/2 top-1/2 -translate-x-1/2 bg-black/75 px-3 py-1.5 text-sm" role="status">{eng?.data.failed ? "Lost connection. Retrying…" : "Loading this part of the race…"}</div>}
-      {pause && eng && <button onClick={() => eng.clock.seek(pause[1] - 20)} className="absolute bottom-32 left-1/2 -translate-x-1/2 bg-white px-4 py-2 font-semibold text-black">Skip the stoppage ({Math.round((pause[1] - snap.t) / 60)} min)</button>}
+      {pause && eng && <button onClick={() => eng.clock.seek(pause[1] - 20)} style={{ bottom: barHeight + 24 }} className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap bg-white px-4 py-2 font-semibold text-black">Skip the stoppage ({Math.round((pause[1] - snap.t) / 60)} min)</button>}
 
       {eng && m && (
-        <div className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 to-transparent px-3 pb-3 pt-6 transition-opacity duration-300 sm:px-5 ${bar ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+        <div ref={barRef} className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 to-transparent px-3 pb-3 pt-6 transition-opacity duration-300 sm:px-5 ${bar ? "opacity-100" : "pointer-events-none opacity-0"}`}>
           <Timeline m={m} clock={eng.clock} stage={eng.stage} />
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
             <Btn onClick={() => { wake(); toggle(); }} label={play.playing ? "Pause" : "Play"} strong>{play.playing ? "Pause" : "Play"}</Btn>
@@ -265,6 +268,17 @@ export default function ReplayPlayer({ year, round, quality: asked, start }: { y
       {about && eng && m && <About m={m} c={eng.data.circuit} illustrate={spread} onIllustrate={setSpread} onClose={() => setAbout(false)} />}
     </div>
   );
+}
+
+/** Made outside the component: a closure made inside would keep the previous scene in memory after a rebuild. */
+function eachFrame(s: Stage, data: ReplayData, clock: RaceClock, audio: { current: Audio | null }, soundOn: { current: boolean }) {
+  return (dt: number, dtRace: number) => {
+    for (const p of s.painters) p();
+    const a = audio.current;
+    if (!a) return;
+    const w = wetnessAt(data.manifest, clock.t);
+    a.update(Math.min(dt, 0.1), s.motion, s.field, s.cameras.camera, s.cameras.onboard, { on: soundOn.current && clock.playing && !clock.waiting && dtRace > 0, rate: clock.speed, rain: w.rain, stands: s.nearStands() });
+  };
 }
 
 const full = (el: HTMLElement | null) => void (document.fullscreenElement ? document.exitFullscreen() : el?.requestFullscreen?.())?.catch?.(() => {});

@@ -240,5 +240,8 @@ export class Stage {
     this.sky.dispose();
     this.post.dispose();
     this.renderer.dispose();
+    this.onFrame = this.onTick = null;
+    this.painters.clear();
+    this.scene.clear();
   }
 }

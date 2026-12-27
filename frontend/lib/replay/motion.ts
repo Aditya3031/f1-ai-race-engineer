@@ -158,7 +158,8 @@ export class Motion {
         const gap = ((((b.s - a.s) % L) + L * 1.5) % L) - L / 2; // + = b ahead
         if (gap > 0 && gap < a.aheadM) a.aheadM = gap;
         if (!this.illustrate) continue;
-        const d = Math.abs(gap);
+        // straight-line distance: track distance skips when a car cuts the inside of a hairpin
+        const d = Math.abs(gap) < 40 ? Math.hypot(a.x - b.x, a.y - b.y) : Math.abs(gap);
         if (d < 15) a.shift += (a.number < b.number ? 1 : -1) * 1.15 * (1 - smoothstep(5.8, 15, d)) * loose(a) * loose(b);
       }
       void t;
@@ -176,10 +177,11 @@ export class Motion {
         // Stopping at the box means pulling over towards the garages.
         if (!this.c.pit || !car.d) continue;
         const pit = pitAt(car.d, t);
-        if (!pit) continue;
+        if (!pit || (pit.lane_s ?? 0) > 60) continue; // under a red flag they queue in the lane
         const q = this.c.pit.project(car.x, car.y, this.q);
         const side = this.garageSide;
-        car.shift = side * 3.4 * (1 - smoothstep(3, 13, v));
+        const since = t - pit.t, left = (pit.lane_s ?? 25) - since;
+        car.shift = side * 3.4 * (1 - smoothstep(3, 13, v)) * smoothstep(0, 5, since) * smoothstep(0, 5, left);
         car.px -= this.c.pit.ty[q.i] * car.shift;
         car.py += this.c.pit.tx[q.i] * car.shift;
         continue;

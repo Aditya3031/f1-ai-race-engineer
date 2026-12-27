@@ -43,8 +43,9 @@ export function pitAt(d: ReplayDriver, t: number) {
 
 /** When a retired car stopped being classified as running. */
 export function retiredAt(d: ReplayDriver): number {
-  if (d.status !== "DNF" && d.status !== "DNS") return Infinity;
+  if (d.status === "DNS") return -Infinity;
   const L = d.lap_start;
+  if (d.status !== "DNF") return Infinity;
   return L.length ? L[L.length - 1] + 25 : 0;
 }
 

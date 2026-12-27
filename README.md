@@ -47,6 +47,7 @@ Full metrics, the calibration sweep and feature importances are in
 | **Scorecard** | The model grades its own past forecasts against real results, race by race |
 | **Tyre strategy** | Per-compound degradation curves learned from ~47k clean laps (tyre age, fuel, track temperature), priced at the live weather forecast to rank ~800 one- and two-stop plans |
 | **Lap pace** | Gradient-boosting next-lap prediction, compared against a rule-based baseline in every response |
+| **3D race replay** | Whole races rebuilt in 3D from F1's timing feed: every car placed from recorded data on a mapped circuit, with a TV-style camera director. [How it works and what is real](docs/RACE_REPLAY.md) |
 | **Telemetry** | Lap replays on the circuit map, speed/throttle/brake traces, 2–4 driver duels with corner-by-corner coaching notes |
 
 ## Machine learning
@@ -133,7 +134,9 @@ Deployment (backend on Render's free tier via `render.yaml`; frontend on Vercel)
 
 Results and calendar via the Jolpica (Ergast-compatible) API and [FastF1](https://github.com/theOehrly/Fast-F1);
 lap timing, stints and telemetry via FastF1's cache or, when F1's live-timing archive refuses anonymous
-access, [OpenF1](https://openf1.org); weather via Open-Meteo. This project is unofficial and not
+access, [OpenF1](https://openf1.org); weather via Open-Meteo. The 3D replay circuits use © OpenStreetMap
+contributors (ODbL), Terrain Tiles on AWS and TUMFTM track widths (LGPL-3.0); see
+[their licence notes](frontend/public/replay/circuits/LICENSE.md). This project is unofficial and not
 associated with Formula 1 companies.
 
 ## License

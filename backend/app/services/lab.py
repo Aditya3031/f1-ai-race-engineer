@@ -9,8 +9,9 @@ One call returns everything the 3D page needs for a session:
   distance `s`, lateral offset from the reference line, 3D position and the
   car channels (speed, throttle, brake, gear, RPM, DRS);
 - comparisons: a delta-time trace against the fastest selected lap and a
-  per-corner table (segment time, brake point, apex speed, apex line offset,
-  full-throttle point).
+  per-corner table (segment time, brake point, apex speed, full-throttle
+  point). ``apex_offset_m`` is kept for older clients, but the feed snaps every
+  car to one line, so it measures noise and the page no longer shows it.
 
 Everything is measured data from F1's timing feed (via OpenF1 or FastF1's
 archive). Fields the feed does not carry are returned as null and listed in
@@ -389,7 +390,7 @@ def build_lab(year: int, rnd: int, session_type: str, codes: tuple[str, ...]) ->
             ],
             "limits": [
                 "brake is on/off only — the feed carries no brake pressure",
-                "racing lines are accurate to roughly 1-2 m; small line differences are within noise",
+                "F1's position feed places every car on one shared line, so where a car was across the road is not known; sideways differences between drivers are measurement noise, not different racing lines",
                 "the feed sometimes drops samples for a second; positions there are interpolated, and a delta trace can step",
             ] + (["DRS: not applicable (removed from F1 in 2026)" if year >= 2026 else "DRS: not in this feed"]
                  if drs_missing else []),

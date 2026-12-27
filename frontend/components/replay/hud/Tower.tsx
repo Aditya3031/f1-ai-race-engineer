@@ -6,7 +6,7 @@ import { fmtGap, type TowerRow } from "@/lib/replay/timing";
 const ROW = 25;
 
 /** Timing tower. Order, gaps, tyres and stops are the official feed's values. */
-export const Tower = memo(function Tower({ rows, focus, onPick, compact }: { rows: TowerRow[]; focus: number | null; onPick: (n: number) => void; compact: boolean }) {
+export const Tower = memo(function Tower({ rows, focus, onPick, compact, instant }: { rows: TowerRow[]; focus: number | null; onPick: (n: number) => void; compact: boolean; instant: boolean }) {
   const [mode, setMode] = useState<"interval" | "gap">("interval");
   const shown = compact ? rows.slice(0, 6) : rows;
   const at = new Map(shown.map((r, i) => [r.d.number, i]));
@@ -24,7 +24,7 @@ export const Tower = memo(function Tower({ rows, focus, onPick, compact }: { row
           const right = r.finished && r.d.result ? "FIN" : r.out ? "OUT" : r.lost ? "No signal" : r.pit ? "PIT" : i === 0 ? (mode === "gap" ? "Leader" : `Lap ${r.lap}`) : fmtGap(mode === "gap" ? r.gap : r.interval);
           const on = focus === r.d.number;
           return (
-            <li key={r.d.number} className="absolute inset-x-0 transition-transform duration-500 ease-out" style={{ height: ROW, transform: `translateY(${i * ROW}px)`, zIndex: on ? 2 : 1 }}>
+            <li key={r.d.number} className={`absolute inset-x-0 ${instant ? "" : "transition-transform duration-500 ease-out"}`} style={{ height: ROW, transform: `translateY(${i * ROW}px)`, zIndex: on ? 2 : 1 }}>
               <button onClick={() => onPick(r.d.number)} aria-pressed={on} aria-label={`Follow ${r.d.name}`} className={`flex h-full w-full items-center gap-2 pr-2 text-left tabular-nums ${on ? "bg-neutral-100 text-black" : "text-neutral-100 hover:bg-white/10"} ${r.out ? "opacity-45" : ""}`}>
                 <span className={`w-6 text-right font-display text-[15px] font-bold ${i === 0 && !on ? "text-white" : ""}`}>{r.out ? "" : i + 1}</span>
                 <span className="h-[15px] w-[3px]" style={{ background: r.d.color }} />

@@ -11,6 +11,7 @@ import type { Surfaces } from "./surfaces";
 let tier: 0 | 1 = 1;
 export const setTier = (t: 0 | 1) => { tier = t; };
 export const litePars = () => (tier ? "" : "#define LITE\n");
+export const liteTier = () => tier === 0;
 
 /** Uniforms shared by reference: set once, seen by every world material. */
 export interface WorldUniforms {
@@ -169,7 +170,7 @@ vec3 airHaze(vec3 col, vec3 w){
   vec3 v = w - cameraPosition; float d = length(v);
   float f = 1.0 - exp(-d * uHazeK);
   float sun = pow(max(dot(v / max(d, 0.001), uSunDir), 0.0), 6.0);
-  return mix(col, mix(uHaze, uHazeSun, sun * 0.7), f);
+  return clamp(mix(col, mix(uHaze, uHazeSun, sun * 0.7), f), 0.0, 4000.0); // one bad pixel would blacken the whole bloom chain
 }
 `;
 

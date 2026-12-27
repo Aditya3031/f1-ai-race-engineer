@@ -11,9 +11,11 @@ import { Director, placeTowers } from "@/lib/replay/director";
 import { Motion } from "@/lib/replay/motion";
 import { cloudAt, wetnessAt } from "@/lib/replay/timing";
 import { Cameras } from "./cameras";
+import { loadCar } from "./car";
 import { Effects } from "./effects";
 import { Field } from "./field";
 import { buildGround, buildWater, classMap, groundMaterial } from "./ground";
+import { loadPaint } from "./paint";
 import { Post } from "./post";
 import type { Quality } from "./quality";
 import { buildScenery, type Scenery } from "./scenery";
@@ -64,7 +66,9 @@ export class Stage {
     const circuit = new CircuitModel(data.circuit, q.ground);
     const low = q.name === "low";
     setTier(low ? 0 : 1);
-    const [surfaces, sheets] = await Promise.all([loadSurfaces(circuit.biome, low ? 512 : 1024), loadTreeSheets(q.name === "high" || q.name === "ultra")]);
+    const [surfaces, sheets, model, paint] = await Promise.all([
+      loadSurfaces(circuit.biome, low ? 512 : 1024), loadTreeSheets(q.name === "high" || q.name === "ultra"), loadCar(), loadPaint(data.manifest, low || q.name === "medium"),
+    ]);
     const W = worldUniforms(surfaces);
     const info = analyseTrack(circuit, data);
     onStage("Painting the ground", 0.5);
@@ -88,7 +92,7 @@ export class Stage {
     onStage("Rolling out the cars", 0.8);
     await breathe();
     const motion = new Motion(data, circuit, info);
-    const field = new Field(data.manifest, motion, q, W);
+    const field = new Field(data.manifest, data, motion, q, W, model, paint);
     const director = new Director(data, circuit, motion, placeTowers(circuit, scenery.blockers, scenery.trees.canopy));
     if (wall) scenery.casters.push(wall);
     const stage = new Stage(r, data, clock, q, circuit, W, world, scenery, motion, field, director, night);
@@ -184,7 +188,7 @@ export class Stage {
     while (f + 1 < flags.length && flags[f + 1][0] <= t) f++;
     this.scenery.update(t, flags[f][1], t - flags[f][0]);
     motion.update(t);
-    field.update(t, dtRace, cameras.camera.position, w.wet, cameras.shot?.kind === "cockpit" ? cameras.onboard : -1);
+    field.update(t, dtRace, cameras.camera, cameras.focus, w.wet, cameras.shot?.kind === "cockpit" ? cameras.onboard : -1);
     cameras.update(t, dt, dtRace, this.clock.speed);
     this.scenery.trees.update(cameras.camera.position, this.q.name === "ultra" ? 260 : this.q.name === "high" ? 170 : 90);
     const sh = cameras.shot;

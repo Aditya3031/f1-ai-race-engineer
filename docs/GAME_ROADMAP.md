@@ -124,8 +124,8 @@ Updated with every milestone. *Done* means it was run and checked in a browser, 
 |---|---|---|
 | Historical race replay | Done | live since 28 December 2026 |
 | Audit and roadmap | Done | |
-| Trackside buildings, distant grass, spectators | Not started | phase 2 |
-| Generic 2026 car from the supplied file | Not started | phase 2 |
+| Trackside buildings, distant grass, spectators | Done | terraces, columns, balconies; modelled figures; clumped grass, tufts at the barriers, field pattern beyond the circuit |
+| Generic 2026 car from the supplied file | Not started | moved to phase 13, with the garage: driving matters first |
 | Real team cars from the supplied files | **Blocked** | licence; see the table in section 1 |
 | Lighting profiles | Not started | phase 3 |
 | Vehicle physics | Not started | phase 4 |

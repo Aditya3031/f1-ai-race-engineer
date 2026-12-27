@@ -120,11 +120,34 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
         if (uDesert > 0.5) col = mix(uA, uB, n1.r) * (0.84 + 0.3 * n2.g) * mix(vec3(1.0), g, 0.8);
         else {
           vec3 grass = mix(uA, uB, smoothstep(0.25, 0.75, n1.r * 0.6 + n2.r * 0.4));
-          grass = mix(grass, uDry, smoothstep(0.52, 0.85, n1.g * 0.5 + n2.g * 0.5) * 0.5);
+          #ifdef LITE
+            float clump = 0.0;
+          #else
+            // clumps the size of a hand, a stride and a car: what grass shows once single blades are too small to see
+            float c1 = texture2D(uNoise, q * 0.83).g - 0.5, c2 = texture2D(uNoise, q.yx * 0.171 + 0.37).g - 0.5, c3 = texture2D(uNoise, q * 0.052 + 0.11).g - 0.5;
+            float clump = c1 * 0.75 * (1.0 - smoothstep(40.0, 160.0, gDist)) + c2 * 0.8 + c3 * 0.45;
+            // fields beyond the circuit: each cut at its own time and in its own direction, hedges between them
+            float wild = (1.0 - smoothstep(0.12, 0.42, cls.a)) * (1.0 - smoothstep(0.2, 0.5, cls.b));
+            if (wild > 0.01) {
+              vec2 f = q / 145.0 + (n1.rg - 0.5) * 0.5, id = floor(f), fr = fract(f), best = vec2(0.0); float d1 = 9.0, d2 = 9.0;
+              for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+                vec2 o = vec2(float(i), float(j)), k = id + o; vec2 h = fract(sin(vec2(dot(k, vec2(127.1, 311.7)), dot(k, vec2(269.5, 183.3)))) * 43758.5453);
+                float d = length(o + 0.15 + 0.7 * h - fr); if (d < d1) { d2 = d1; d1 = d; best = h; } else if (d < d2) d2 = d;
+              }
+              float a = best.x * 3.1416, row = dot(q, vec2(cos(a), sin(a))) * 0.62, line = sin(row) * (1.0 - clamp(fwidth(row) * 0.6, 0.0, 1.0));
+              vec3 field = mix(uA * 0.9, uB * 1.18, best.y);
+              field = mix(field, uDry * 1.25, step(0.74, fract(best.x * 7.7)) * 0.75);
+              field *= 1.0 + 0.09 * line;
+              field = mix(field, uWood * 0.62, 1.0 - smoothstep(0.012, 0.028, d2 - d1 + (c2 + c3) * 0.02));
+              grass = mix(grass, field, wild * 0.9);
+            }
+          #endif
+          grass = mix(grass, uDry, smoothstep(0.56, 0.86, n1.g * 0.5 + n2.g * 0.5 + clump * 0.35) * 0.42);
           // bare, trodden patches break up the lawn
-          grass = mix(grass, vec3(0.13, 0.10, 0.065), smoothstep(0.66, 0.84, n2.g * 0.6 + n3.r * 0.4) * 0.4);
+          grass = mix(grass, vec3(0.13, 0.10, 0.065), smoothstep(0.68, 0.86, n2.g * 0.6 + n3.r * 0.4) * 0.34);
+          grass *= vec3(1.0 + 0.62 * clump, 1.0 + 0.5 * clump, 1.0 + 0.42 * clump);
           // mown in strips alongside the road
-          grass *= 1.0 + 0.13 * (smoothstep(0.42, 0.58, abs(fract(vMow.y / 5.2) - 0.5) * 2.0) - 0.5) * smoothstep(0.4, 1.2, vMow.y) * step(0.5, vMow.x);
+          grass *= 1.0 + 0.2 * (smoothstep(0.42, 0.58, abs(fract(vMow.y / 5.2) - 0.5) * 2.0) - 0.5) * smoothstep(0.4, 1.2, vMow.y) * step(0.5, vMow.x);
           col = grass * g;
         }
         col = mix(col, uWood * (0.5 + 0.5 * g), smoothstep(0.3, 0.7, cls.b + edge));

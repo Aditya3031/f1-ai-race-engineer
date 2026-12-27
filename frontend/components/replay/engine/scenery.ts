@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import { rng, type CircuitModel } from "@/lib/replay/circuit";
+import { ring, type Pt } from "@/lib/replay/barriers";
 import { Builder, worldify, type WorldUniforms } from "./shared";
 import type { Quality } from "./quality";
 import type { Lamp } from "./surfaces";
@@ -14,6 +15,7 @@ import type { TrackInfo } from "./track";
 import { buildFurniture } from "./furniture";
 import { dropPeople, Figures, Rows } from "./people";
 import { buildGantry, buildPits, garageFronts, setStartLights } from "./pits";
+import { buildHouses, pickHouses } from "./houses";
 import { Signs } from "./signs";
 import { buildStands } from "./stands";
 import { worksMaterial, Yard } from "./works";
@@ -28,34 +30,19 @@ export interface Scenery {
   trees: Trees;
   lamps: Lamp[];
   /** start lights and marshals' panels follow race time */
-  update: (t: number, status: TrackStatus, since: number) => void;
+  update: (t: number, status: TrackStatus, since: number, cam: THREE.Vector3) => void;
   dispose: () => void;
 }
 
-export type Pt = [number, number];
-export const ring = (p: number[]): Pt[] => {
-  const out: Pt[] = [];
-  for (let i = 0; i + 1 < p.length; i += 2) out.push([p[i] / 10, p[i + 1] / 10]);
-  if (out.length > 1 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) < 0.2) out.pop();
-  return out;
-};
+export { inside, ring, type Pt } from "@/lib/replay/barriers";
 const area = (r: Pt[]) => r.reduce((s, a, i) => { const b = r[(i + 1) % r.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
-
-export function inside(r: Pt[], x: number, y: number) {
-  let on = false;
-  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    const [xi, yi] = r[i], [xj, yj] = r[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) on = !on;
-  }
-  return on;
-}
 
 // ------------------------------------------------------------- buildings
 
 /** Height of the pit building: garages, then one glazed floor (two at Sakhir). */
 const pitHeight = (key: number) => (key === 63 ? 11.2 : 8.1);
 
-function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["blockers"], night: { value: number }, skip: { has(k: string): boolean }) {
+function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["blockers"], night: { value: number }, skip: { has(k: string): boolean }, houses: ReturnType<typeof pickHouses>) {
   const b = new Builder({ aFace: 4 });
   const rand = rng(c.file.key * 31 + 5);
   for (const [bi, item] of c.file.buildings.entries()) {
@@ -76,8 +63,9 @@ function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["bl
       cx += x / r.length;
       cy += y / r.length;
     }
-    const lane = item.k === "pit" && c.pit ? c.pit.nearest(cx, cy, 120) : -1;
-    const top = (lane >= 0 ? c.pit!.z[lane] : hi) + h;
+    const lane = item.k === "pit" && c.pit ? c.pit.nearest(cx, cy, 120) : -1, house = houses.get(bi);
+    // buildings near the road get modelled walls; only their roof surface is drawn here
+    const top = house ? house.top - 0.3 : (lane >= 0 ? c.pit!.z[lane] : hi) + h;
     const near = c.centre.nearest(cx, cy, 200) >= 0;
     if (near) blockers.push({ x: cx, y: cy, r: Math.sqrt(S / Math.PI) * 1.25, top });
     const kind = item.k === "pit" ? 2 : item.k === "house" || S < 160 ? 1 : 0;
@@ -85,7 +73,7 @@ function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["bl
     for (let i = 0; i < r.length; i++) {
       const a = r[i], d = r[(i + 1) % r.length];
       const L = Math.hypot(d[0] - a[0], d[1] - a[1]);
-      if (L < 0.05 || skip.has(`${bi}:${i}`)) continue;
+      if (house || L < 0.05 || skip.has(`${bi}:${i}`)) continue;
       const nx = (d[1] - a[1]) / L, ny = -(d[0] - a[0]) / L;
       const face = kind === 2 ? 0 : kind;
       const n = [nx, 0, -ny];
@@ -236,14 +224,15 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const boards = [place[0], event, `${event} ${m.year}`, ...place.slice(1)];
   const yard = new Yard(), signs = new Signs(), figures = new Figures(), rows = new Rows();
   const fronts = garageFronts(c);
-  const buildings = buildBuildings(c, W, blockers, dark, fronts);
+  const houses = pickHouses(c), buildings = buildBuildings(c, W, blockers, dark, fronts, houses);
   const before = blockers.length;
   const tops = buildStands(c, yard, rows, signs, boards, blockers, q.crowd, night);
   const stands = blockers.slice(before);
   buildPits(c, m, fronts, yard, signs, figures, night, pitHeight(c.file.key));
+  buildHouses(c, houses, yard, signs, figures, boards, night, { low: 0.4, medium: 0.7, high: 1, ultra: 1.2 }[q.name]);
   const lights = buildGantry(c, yard, signs, `${event} ${m.year}`, place[0]) as THREE.InstancedMesh;
   const fans = { low: 900, medium: 2500, high: 6000, ultra: 9000 }[q.name];
-  const side = buildFurniture(c, info, W, yard, signs, figures, boards, stands, fans, night, blockers);
+  const side = buildFurniture(c, info, W, yard, signs, figures, boards, stands, fans, { low: 0, medium: 9000, high: 26000, ultra: 48000 }[q.name], q.msaa > 0, night, blockers);
   const works = yard.build(worksMaterial(W, dark), "works");
   const crowd = rows.build(c.file.key, W), lettering = signs.build(W, night), extras = figures.build(c.file.key, W, q.msaa > 0);
   const trees = new Trees(c, W, q, blockers, sheets);
@@ -255,7 +244,7 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   if (night) group.add(buildLamps(c, W, lamps));
   return {
     group, blockers, stands, casters: [buildings, works, side.group, trees.group], trees, lamps,
-    update: (t, status, since) => { setStartLights(lights, t); side.panels.set(status, since, t); },
+    update: (t, status, since, cam) => { setStartLights(lights, t); side.panels.set(status, since, t); side.tufts.update(cam); },
     dispose: dropPeople,
   };
 }

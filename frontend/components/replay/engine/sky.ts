@@ -187,6 +187,7 @@ export class Sky {
       this.sun.intensity = power + flood * 1.4;
       this.fill.intensity = 0;
     }
+    this.W.uSunK.value = flood > 0.5 ? 0 : Math.min(1, power / 5);
     this.W.uSunDir.value.copy(flood > 0.5 ? new THREE.Vector3(0, 1, 0) : sun);
     const haze = new THREE.Color().setRGB(hor2[0], hor2[1], hor2[2]);
     this.W.uHaze.value.copy(haze);

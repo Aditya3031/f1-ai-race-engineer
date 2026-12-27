@@ -10,7 +10,7 @@ Belgium 2024 (dry), São Paulo 2024 (rain, safety cars, red flag) and Bahrain 20
 |---|---|
 | **Recorded** | Each car's place along the track, speed, revs, gear, throttle, brake, DRS; running order, gaps, lap and sector times, tyres, pit stops, flags, rain, temperatures |
 | **Reconstructed** | Movement between the ~4 position samples a second; pit entry and exit; the sun, from the date and time; cloud, from how much hotter the track was than the air |
-| **Illustrative** | Where a car is across the road; body roll, pitch, steering, suspension; liveries; crowds; building fronts; where the floodlight masts stand; tyre marks; the safety car's shape and colour; every effect in the table below; all sound |
+| **Illustrative** | Where a car is across the road; body roll, pitch, steering, suspension; liveries; crowds; building fronts, terraces and balconies; long grass and field patterns; where the floodlight masts stand; tyre marks; the safety car's shape and colour; every effect in the table below; all sound |
 
 F1 snaps every car to a single line before publishing positions, so the distance
 between two cars side by side was never recorded. Close cars are moved apart so

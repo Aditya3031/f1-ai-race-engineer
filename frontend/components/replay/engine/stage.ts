@@ -19,6 +19,7 @@ import { Lamps } from "./lamps";
 import { loadPaint } from "./paint";
 import { JETS, Post, type LensState } from "./post";
 import type { Quality } from "./quality";
+import { loadPeople } from "./people";
 import { buildScenery, type Scenery } from "./scenery";
 import { setTier, worldUniforms, type WorldUniforms } from "./shared";
 import { floodMap, loadSurfaces } from "./surfaces";
@@ -68,7 +69,7 @@ export class Stage {
     const low = q.name === "low";
     setTier(low ? 0 : 1);
     const [surfaces, sheets, model, paint] = await Promise.all([
-      loadSurfaces(circuit.biome, low ? 512 : 1024), loadTreeSheets(q.name === "high" || q.name === "ultra"), loadCar(), loadPaint(data.manifest, low || q.name === "medium"),
+      loadSurfaces(circuit.biome, low ? 512 : 1024), loadTreeSheets(q.name === "high" || q.name === "ultra"), loadCar(), loadPaint(data.manifest, low || q.name === "medium"), loadPeople(),
     ]);
     const W = worldUniforms(surfaces);
     const info = analyseTrack(circuit, data);
@@ -192,7 +193,7 @@ export class Stage {
     const flags = this.data.manifest.status;
     let f = 0;
     while (f + 1 < flags.length && flags[f + 1][0] <= t) f++;
-    this.scenery.update(t, flags[f][1], t - flags[f][0]);
+    this.scenery.update(t, flags[f][1], t - flags[f][0], cameras.camera.position);
     motion.update(t);
     field.place();
     cameras.update(t, dt, dtRace, this.clock.speed);

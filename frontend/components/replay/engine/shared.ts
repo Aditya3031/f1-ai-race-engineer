@@ -36,6 +36,8 @@ export interface WorldUniforms {
   uRain: { value: number };
   uTime: { value: number };
   uSunDir: { value: THREE.Vector3 };
+  /** how much of the light is direct sun, 0 under cloud or at night */
+  uSunK: { value: number };
   uHaze: { value: THREE.Color };
   uHazeSun: { value: THREE.Color };
   uHazeK: { value: number };
@@ -62,6 +64,7 @@ export function worldUniforms(s: Surfaces): WorldUniforms {
     uRain: { value: 0 },
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uSunK: { value: 0 },
     uHaze: { value: new THREE.Color(0.6, 0.7, 0.8) },
     uHazeSun: { value: new THREE.Color(1, 0.9, 0.7) },
     uHazeK: { value: 0.00012 },

@@ -28,7 +28,7 @@ wakes on the next request in about a minute; meanwhile the dashboard serves the 
   and 5xx responses; OpenF1 requests are also paced.
 - **Caching.** Finished seasons and sessions are cached for the life of the container; the current
   season refreshes hourly. Season results are pre-fetched in the background at startup.
-- **Fallbacks.** Race forecasts are stored in SQLite as they are computed; if a recomputation
+- **Fallbacks.** Race forecasts are stored as they are computed (Postgres if `DATABASE_URL` is set, else SQLite); if a recomputation
   fails, the last stored forecast is served with `stale: true`. Any other GET that fails with a
   server error is answered from the saved snapshot when one exists (`X-Served-From: snapshot`).
   At startup the store is seeded from the snapshot, so even a brand-new container can answer.
@@ -46,6 +46,7 @@ All settings are environment variables with the `F1_` prefix (see `backend/app/c
 | `F1_RATE_LIMIT_PER_MINUTE` | `120` | Per-client request budget; `0` disables |
 | `F1_ENABLE_TELEMETRY` | `true` | Car/GPS telemetry endpoints (fetched per lap, so fine on 512 MB) |
 | `F1_WARM_CACHES` | `true` | Pre-fetch season results at startup |
+| `DATABASE_URL` / `DATABASE_URL_POOLED` | unset | Postgres for the forecast store; set by the Prisma Postgres integration on Vercel. `/api/ready` reports `"store": "postgres"` when in use |
 | `F1_CACHE_DIR` / `F1_DB_PATH` | `data/…` | FastF1/OpenF1 cache and forecast store locations |
 
 ## Other hosts

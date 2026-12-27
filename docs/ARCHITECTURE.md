@@ -29,7 +29,7 @@ app/
 │   ├── config.py            # env-driven settings (F1_ prefix)
 │   ├── cache.py             # in-process TTL cache for expensive endpoints
 │   ├── middleware.py        # request id, Server-Timing, structured logs, JSON errors
-│   └── store.py             # SQLite prediction store
+│   └── store.py             # prediction store (Postgres or SQLite)
 ├── api/routes/              # sessions, strategy, predict, telemetry, models
 ├── services/
 │   ├── fastf1_service.py    # the ONLY module touching FastF1
@@ -67,7 +67,7 @@ app/
 
 ### Prediction store
 
-Every forecast the API computes is upserted into SQLite (`data/forecasts.db`), keyed by year, round and pre/post-qualifying. If upstream timing data is unavailable, `/api/predict/{year}/{round}/results` serves the stored forecast with `stale: true` instead of failing; `/api/forecasts/latest` answers from disk without touching FastF1.
+Every forecast the API computes is upserted into Postgres when `DATABASE_URL` is set and into SQLite (`data/forecasts.db`) otherwise, keyed by year, round and pre/post-qualifying. If upstream timing data is unavailable, `/api/predict/{year}/{round}/results` serves the stored forecast with `stale: true` instead of failing; `/api/forecasts/latest` answers from the store without touching FastF1.
 
 ### Static snapshot
 

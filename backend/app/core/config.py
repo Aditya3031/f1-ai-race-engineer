@@ -58,7 +58,10 @@ class Settings(BaseSettings):
     # where the session is cached and the FP gap is shown in key factors.
     enable_fp_pace: bool = True
 
-    # SQLite prediction store (forecast history + fallback when upstream is down).
+    # Prediction store (forecast history + fallback when upstream is down).
+    # Postgres when a URL is set — the Prisma Postgres integration on Vercel
+    # provides these variables — otherwise the SQLite file at db_path.
+    database_url: str = os.environ.get("DATABASE_URL_POOLED") or os.environ.get("DATABASE_URL") or ""
     db_path: Path = WRITABLE / "forecasts.db"
     log_level: str = "INFO"
     # Last-resort fallback: saved API responses (written by

@@ -67,7 +67,7 @@ def forecasts(year: int | None = None):
     return store.list_forecasts(year)
 
 
-@router.get("/forecasts/latest", summary="Most recent stored race forecast (served from disk)")
+@router.get("/forecasts/latest", summary="Most recent stored race forecast (no upstream calls)")
 def latest():
     forecast = store.latest_forecast()
     if forecast is None:

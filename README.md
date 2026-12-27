@@ -9,7 +9,7 @@ prediction ships with its confidence, reasoning and assumptions.
 
 ![Race view: full-field forecast and optimal tyre strategy for the 2026 Abu Dhabi Grand Prix](docs/img/race.jpg)
 
-**Stack:** Python · FastAPI · LightGBM · scikit-learn · FastF1 · SQLite · Next.js 15 · TypeScript · Tailwind · Docker · GitHub Actions
+**Stack:** Python · FastAPI · LightGBM · scikit-learn · FastF1 · Postgres / SQLite · Next.js 15 · TypeScript · Tailwind · Docker · GitHub Actions
 
 ## Headline result
 
@@ -69,7 +69,7 @@ Engineering choices that keep the evaluation honest:
 FastAPI service (`backend/`) with:
 
 - **REST API** for sessions, strategy, predictions, telemetry, model registry — interactive docs at `/api/docs`
-- **SQLite prediction store**: every forecast is persisted, giving an audit trail for grading and a fallback — if upstream timing data is down, the last stored forecast is served with `stale: true`
+- **Prediction store** (Postgres on Vercel, SQLite locally): every forecast is persisted, giving an audit trail for grading and a fallback — if upstream timing data is down, the last stored forecast is served with `stale: true`
 - **Middleware**: request IDs, `Server-Timing` headers, structured logs, uniform JSON errors
 - **Health and readiness** endpoints (`/api/health`, `/api/ready`) and a model registry (`/api/models`)
 - **Caching**: TTL cache for expensive simulations; disk cache for raw timing data; season results warmed at startup

@@ -84,4 +84,4 @@ def ready():
         engines.append("race outcomes")
     if not settings.enable_telemetry:
         engines.append("telemetry disabled (RAM-limited host)")
-    return {"status": "ok", "version": app.version, "engine": " + ".join(engines)}
+    return {"status": "ok", "version": app.version, "engine": " + ".join(engines), "store": store.backend()}

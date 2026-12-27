@@ -165,9 +165,12 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
         stone *= (1.0 + 0.16 * gRake) * (0.82 + 0.36 * n3.g) * (1.0 - 0.28 * smoothstep(0.55, 0.8, n2.g));
         col = mix(col, stone, gGrav);
       }
+      // between the blades it is darker than on top of them
+      if (uPlan < 0.5 && uLawn.y > 0.0 && uDesert < 0.5) col *= 1.0 - 0.3 * open * (1.0 - smoothstep(0.6, 1.0, cls.b)) * (1.0 - smoothstep(uLawn.y * 0.12, uLawn.y * 0.8, gDist * uLawn.x));
       gWet = uWet * (1.0 - 0.3 * gGrav);
       col *= mix(1.0, 0.58, gWet);
       diffuseColor.rgb = col;`,
+    plan: `gGrav > 0.5 ? 0.25 : open > 0.5 && cls.b < 0.6 ? uDesert > 0.5 ? 0.0 : clamp(0.78 + 0.5 * (n2.r - 0.5) + 0.3 * (n3.g - 0.5) - 0.3 * smoothstep(0.6, 0.8, n2.g * 0.6 + n3.r * 0.4) - 0.1 * step(0.5, vMow.x) * step(vMow.y, 6.0), 0.54, 1.0) : 0.0`,
     rough: `
       roughnessFactor = mix(0.97, 0.84, gPave);
       roughnessFactor = mix(roughnessFactor, 0.62, gWet * open);

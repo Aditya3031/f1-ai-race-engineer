@@ -94,6 +94,7 @@ export class Stage extends BaseStage {
     this.lastT = t;
     const cut = this.cameras.cutCount !== this.cut;
     this.cut = this.cameras.cutCount;
+    this.shine?.update(this.field.watched >= 0 ? this.field.poses[this.field.watched] : null, cut || this.field.changed);
     this.post.render(Math.min(dt, 0.1), {
       cut, moving: clock.playing && !clock.waiting, sky: this.sky, focus: this.cameras.focus, dof: this.cameras.dof, cars: this.nearCars(this.motion.cars, this.field), wet: W.uWet.value, rain: W.uRain.value,
       lens: this.lens(t, this.motion.cars, this.field, this.effects, this.cameras.onboard >= 0),
@@ -127,7 +128,7 @@ export class Stage extends BaseStage {
     motion.update(t);
     field.place();
     cameras.update(t, dt, dtRace, this.clock.speed);
-    field.update(t, dtRace, cameras.camera, cameras.focus, w.wet, cameras.shot?.kind === "cockpit" ? cameras.onboard : -1);
+    field.update(t, dtRace, cameras.camera, cameras.focus, w.wet, cameras.shot?.kind === "cockpit" ? cameras.onboard : -1, cameras.onboard);
     scenery.trees.update(cameras.camera.position, this.q.name === "ultra" ? 260 : this.q.name === "high" ? 170 : 90);
     const sh = cameras.shot;
     W.uClear.value = sh && sh.tower >= 0 ? cameras.camera.position.distanceTo(cameras.focus) - 5 : cameras.onboard >= 0 ? 0 : 6;
@@ -135,6 +136,7 @@ export class Stage extends BaseStage {
     if (lamps && this.sky.night) this.sky.keyDir.copy(lamps.update(cameras.focus, this.sky.sun.intensity));
     this.sky.aim(cameras.focus, cameras.focusRadius);
     this.sky.near(cameras.focus);
+    this.lawn?.update(cameras.camera, cameras.focus, this.renderer.domElement.height * (this.stats.dpr / this.renderer.getPixelRatio()));
   }
 
   dispose() {

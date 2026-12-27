@@ -5,10 +5,12 @@ import type { Manifest } from "@/lib/replay/types";
 import { loadCar, type CarLevel } from "./car";
 import { buildGround, buildWater, classMap, groundMaterial } from "./ground";
 import { Lamps } from "./lamps";
+import { PLAN } from "./lawn";
 import { loadPaint, type CarPaint } from "./paint";
 import { loadPeople } from "./people";
 import type { Quality } from "./quality";
 import { buildScenery, type Scenery } from "./scenery";
+import { SHINE } from "./shine";
 import { setTier, worldUniforms, type WorldUniforms } from "./shared";
 import { floodMap, loadSurfaces } from "./surfaces";
 import { buildPitLane, buildPitWall, buildRoad, buildVerge, type TrackInfo } from "./track";
@@ -24,6 +26,14 @@ export interface World {
   lamps: Lamps | null;
   model: CarLevel[];
   paint: CarPaint;
+}
+
+/** too fine, too small or too bright to be worth drawing into reflections */
+const UNSEEN = new Set(["fence", "posts", "crowd", "figures", "tufts", "flags", "panels", "startlights", "lamps", "lawn"]);
+function reflect(o: THREE.Object3D) {
+  if (UNSEEN.has(o.name)) return;
+  o.layers.enable(SHINE);
+  o.children.forEach(reflect);
 }
 
 export const breathe = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -52,6 +62,7 @@ export async function buildWorld(r: THREE.WebGLRenderer, circuit: CircuitModel, 
   group.add(buildGround(circuit, gm), buildRoad(circuit, info, W, low), buildVerge(circuit, info, gm, W));
   const pit = buildPitLane(circuit, W);
   if (pit) group.add(pit);
+  group.traverse((o) => o.layers.enable(PLAN));
   const wall = buildPitWall(circuit, W);
   if (wall) group.add(wall);
   const water = buildWater(circuit, W);
@@ -67,5 +78,6 @@ export async function buildWorld(r: THREE.WebGLRenderer, circuit: CircuitModel, 
     lamps = new Lamps(scenery.lamps, f.gain, W);
   }
   if (wall) scenery.casters.push(wall);
+  reflect(group);
   return { r, circuit, q, W, group, scenery, lamps, model, paint };
 }

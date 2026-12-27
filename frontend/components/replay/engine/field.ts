@@ -2,8 +2,8 @@
  * Draws all cars from a handful of instanced meshes, at three levels of detail.
  *
  * What moves, and why: position, speed, gear, revs, braking and DRS are recorded.
- * Steering, suspension travel, body lean, the driver's head and the heat of the
- * brakes follow from those by calculation, so they are illustrative. In the game all
+ * Steering, suspension travel, body lean, tyres pressed flat, the driver's head and the
+ * heat of the brakes follow from those by calculation, so they are illustrative. In the game all
  * of them come from its physics instead.
  */
 import * as THREE from "three";
@@ -15,6 +15,7 @@ import { COMPOUNDS, type CarPaint } from "./paint";
 import type { Quality } from "./quality";
 import { buildSafetyCar } from "./safetycar";
 import type { WorldUniforms } from "./shared";
+import { SHINE } from "./shine";
 
 interface Lod { body: THREE.InstancedMesh; flap: THREE.InstancedMesh; wf: THREE.InstancedMesh; wr: THREE.InstancedMesh; n: number; attrs: Record<string, THREE.InstancedBufferAttribute> }
 
@@ -33,7 +34,12 @@ export class Field {
   readonly poses: CarPose[];
   /** estimated brake heat of each car, 0..1 */
   readonly heat: Float32Array;
+  /** the car whose paint is seen from closest by, or -1, and whether that is a new one */
+  watched = -1;
+  changed = false;
   private lods: Lod[] = [];
+  /** the others as they appear in its reflections */
+  private echo: Lod | null = null;
   private spin: Float32Array;
   private flapState = new Float32Array(32);
   private looks: Look[];
@@ -57,9 +63,15 @@ export class Field {
     });
     const bm = bodyMaterial(W, paint), wm = wheelMaterial(W, paint);
     for (const g of model) this.lods.push(this.makeLod(g, N, bm, wm));
+    if (q.shine[0]) {
+      const g = model[2];
+      this.echo = this.makeLod({ body: share(g.body), flap: share(g.flap), wheelF: share(g.wheelF), wheelR: share(g.wheelR) }, N, bm, wm);
+      for (const m of [this.echo.body, this.echo.flap, this.echo.wf, this.echo.wr]) { m.layers.set(SHINE); m.castShadow = false; }
+    }
     const sc = buildSafetyCar();
     this.safety = sc.group;
     this.safetyLights = sc.lights;
+    this.safety.traverse((o) => o.layers.enable(SHINE));
     this.group.add(this.safety);
   }
 
@@ -67,9 +79,9 @@ export class Field {
     const ia = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
     const attrs: Lod["attrs"] = {};
     for (const k of BODY) attrs[k] = ia(N);
-    for (const k of ["tf", "tr", "vf", "vr"]) attrs[k] = ia(N * 2);
+    for (const k of ["tf", "tr", "vf", "vr", "uf", "ur"]) attrs[k] = ia(N * 2);
     for (const geo of [g.body, g.flap]) for (const k of BODY) geo.setAttribute(k, attrs[k]);
-    for (const [geo, t, v] of [[g.wheelF, "tf", "vf"], [g.wheelR, "tr", "vr"]] as const) { geo.setAttribute("iT", attrs[t]); geo.setAttribute("iV", attrs[v]); }
+    for (const [geo, t, v, u] of [[g.wheelF, "tf", "vf", "uf"], [g.wheelR, "tr", "vr", "ur"]] as const) { geo.setAttribute("iT", attrs[t]); geo.setAttribute("iV", attrs[v]); geo.setAttribute("iU", attrs[u]); }
     const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -89,10 +101,12 @@ export class Field {
   }
 
   /** Choose what to draw for this camera and fill in the details of each car. */
-  update(t: number, dtRace: number, cam: THREE.PerspectiveCamera, focus: THREE.Vector3, wet: number, hideHelmetOf: number) {
-    for (const l of this.lods) l.n = 0;
+  update(t: number, dtRace: number, cam: THREE.PerspectiveCamera, focus: THREE.Vector3, wet: number, hideHelmetOf: number, onboard = hideHelmetOf) {
+    const all = this.echo ? [...this.lods, this.echo] : this.lods;
+    for (const l of all) l.n = 0;
     this.frustum.setFromProjectionMatrix(M1.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    const m = M1, w = M2, zoom = 40 / cam.fov;
+    const zoom = 40 / cam.fov;
+    if (this.echo) this.watch(cam, zoom, onboard);
     this.cars.forEach((c, i) => {
       const pose = this.poses[i];
       if (!c.shown) return;
@@ -105,38 +119,11 @@ export class Field {
       // cars out of view still matter if their shadow or reflection could reach into it
       this.ball.center.copy(pose.pos);
       if (far > 45 && pose.pos.distanceTo(focus) > 40 && !this.frustum.intersectsSphere(this.ball)) return;
-      const lod = this.lods[size < this.q.carLod[0] || i === hideHelmetOf ? 0 : size < this.q.carLod[1] ? 1 : 2], k = lod.n++;
-      lod.body.setMatrixAt(k, pose.m);
-      m.makeRotationZ(0.53 * this.flapState[i]).setPosition(HINGE).multiply(M3.makeTranslation(-HINGE.x, -HINGE.y, 0)).premultiply(pose.m);
-      lod.flap.setMatrixAt(k, m);
-      const A = lod.attrs, P = this.looks[i];
       this.heat[i] = size < 90 ? this.facts.heat(c, t, i) : 0;
-      const rainLight = wet > 0.25 || c.inPit ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0;
-      const gear = Math.max(0, Math.min(8, c.gear ?? 0)), g = c.latAccel / 9.81;
-      A.iA.setXYZW(k, P.layer, P.gloss, P.metal, P.second + 2 * gear);
-      A.iB.setXYZW(k, P.ink.r, P.ink.g, P.ink.b, rainLight);
-      A.iC.setXYZW(k, P.number.r, P.number.g, P.number.b, i === hideHelmetOf ? 1 : 0);
-      A.iH.setXYZW(k, P.helmet.r, P.helmet.g, P.helmet.b, i);
-      A.iR.setXYZW(k, c.steer, clamp(c.steer * 1.6, -0.4, 0.4), g * 0.03, clamp((c.rpm - 9000) / 2800, 0, 1));
-      // wheels ride on the road: they take the pose without body pitch and roll
-      wheelBase(c, w);
-      const comp = Math.max(0, COMPOUNDS.indexOf(this.facts.tyre(c, t, i) as (typeof COMPOUNDS)[number]));
-      const blur = clamp((v - 5) / 16, 0, 1), turn = Math.min(0.9, v / WHEEL_R / 700); // how far a wheel turns during a 1/700 s exposure
-      for (let j = 0; j < 4; j++) {
-        const front = j < 2, side = j % 2 ? 1 : -1, ax = front ? AXLE_F : AXLE_R, tz = side * (front ? TRACK_F : TRACK_R);
-        // how far the road has pushed this wheel up into the body
-        const lift = c.lift ? c.lift[j] : 0, travel = V1.set(ax, lift, tz).applyMatrix4(w).sub(V2.set(ax, 0, tz).applyMatrix4(pose.m)).dot(pose.up), roll = c.turn ? c.turn[j] : this.spin[i];
-        A.iK.setComponent(k, j, travel);
-        m.makeRotationY((front ? c.steer : 0) + (side < 0 ? Math.PI : 0));
-        m.multiply(M3.makeRotationX(front ? -0.05 : -0.022)); // camber
-        m.multiply(M3.makeRotationZ(side < 0 ? roll : -roll));
-        m.setPosition(ax, WHEEL_R - 0.004 + lift, tz).premultiply(w);
-        (front ? lod.wf : lod.wr).setMatrixAt(k * 2 + (j % 2), m);
-        (front ? A.tf : A.tr).setXYZW(k * 2 + (j % 2), comp, blur, this.heat[i] * (front ? 1 : 0.75), turn);
-        (front ? A.vf : A.vr).setXYZW(k * 2 + (j % 2), P.ring.r, P.ring.g, P.ring.b, 0);
-      }
+      this.put(this.lods[size < this.q.carLod[0] || i === hideHelmetOf ? 0 : size < this.q.carLod[1] ? 1 : 2], i, t, v, wet, i === hideHelmetOf);
+      if (this.echo && this.watched >= 0 && i !== this.watched && pose.pos.distanceToSquared(this.poses[this.watched].pos) < 50 * 50) this.put(this.echo, i, t, v, wet, false);
     });
-    for (const l of this.lods) {
+    for (const l of all) {
       l.body.count = l.flap.count = l.n;
       l.wf.count = l.wr.count = l.n * 2;
       for (const im of [l.body, l.flap, l.wf, l.wr]) { im.visible = im.count > 0; im.instanceMatrix.needsUpdate = im.visible; }
@@ -151,10 +138,68 @@ export class Field {
       this.safetyLights.color.setRGB(on ? 7 : 1.2, on ? 3 : 0.5, 0.05);
     }
   }
+
+  /** Which car is looked at most closely? It changes only when another is clearly nearer. */
+  private watch(cam: THREE.PerspectiveCamera, zoom: number, onboard: number) {
+    let best = onboard, least = 45 * zoom;
+    if (best < 0) {
+      const ahead = cam.getWorldDirection(V2);
+      this.cars.forEach((c, i) => {
+        if (!c.shown || !c.d) return;
+        const d = V1.copy(this.poses[i].pos).sub(cam.position), far = d.length() * (i === this.watched ? 0.7 : 1);
+        if (far < least && d.dot(ahead) > 0) { least = far; best = i; }
+      });
+    }
+    this.changed = best !== this.watched;
+    this.watched = best;
+  }
+
+  /** Add one car to a level of detail. */
+  private put(lod: Lod, i: number, t: number, v: number, wet: number, noHelmet: boolean) {
+    const c = this.cars[i], pose = this.poses[i], m = M1, w = M2, k = lod.n++;
+    lod.body.setMatrixAt(k, pose.m);
+    m.makeRotationZ(0.53 * this.flapState[i]).setPosition(HINGE).multiply(M3.makeTranslation(-HINGE.x, -HINGE.y, 0)).premultiply(pose.m);
+    lod.flap.setMatrixAt(k, m);
+    const A = lod.attrs, P = this.looks[i];
+    const rainLight = wet > 0.25 || c.inPit ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0;
+    const gear = Math.max(0, Math.min(8, c.gear ?? 0)), g = c.latAccel / 9.81;
+    A.iA.setXYZW(k, P.layer, P.gloss, P.metal, P.second + 2 * gear);
+    A.iB.setXYZW(k, P.ink.r, P.ink.g, P.ink.b, rainLight);
+    A.iC.setXYZW(k, P.number.r, P.number.g, P.number.b, noHelmet ? 1 : 0);
+    A.iH.setXYZW(k, P.helmet.r, P.helmet.g, P.helmet.b, i);
+    A.iR.setXYZW(k, c.steer, clamp(c.steer * 1.6, -0.4, 0.4), g * 0.03, clamp((c.rpm - 9000) / 2800, 0, 1));
+    // wheels ride on the road: they take the pose without body pitch and roll
+    wheelBase(c, w);
+    const comp = Math.max(0, COMPOUNDS.indexOf(this.facts.tyre(c, t, i) as (typeof COMPOUNDS)[number]));
+    // the tyres are pressed flat by weight and downforce, and dragged sideways in a corner
+    const press = 0.009 + 0.008 * (v / 90) ** 2, drag = clamp(g, -5, 5) * 0.0045, up = V3.setFromMatrixColumn(w, 1);
+    const blur = clamp((v - 5) / 16, 0, 1), turn = Math.min(0.9, v / WHEEL_R / 700); // how far a wheel turns during a 1/700 s exposure
+    for (let j = 0; j < 4; j++) {
+      const front = j < 2, side = j % 2 ? 1 : -1, ax = front ? AXLE_F : AXLE_R, tz = side * (front ? TRACK_F : TRACK_R);
+      // how far the road has pushed this wheel up into the body
+      const lift = c.lift ? c.lift[j] : 0, flat = press * (1 + clamp(g, -5, 5) * 0.09 * side), travel = V1.set(ax, lift, tz).applyMatrix4(w).sub(V2.set(ax, 0, tz).applyMatrix4(pose.m)).dot(pose.up), roll = c.turn ? c.turn[j] : this.spin[i];
+      A.iK.setComponent(k, j, travel - flat);
+      m.makeRotationY((front ? c.steer : 0) + (side < 0 ? Math.PI : 0));
+      m.multiply(M3.makeRotationX(front ? -0.05 : -0.022)); // camber
+      m.multiply(M3.makeRotationZ(side < 0 ? roll : -roll));
+      m.setPosition(ax, WHEEL_R - flat + lift, tz).premultiply(w);
+      (front ? lod.wf : lod.wr).setMatrixAt(k * 2 + (j % 2), m);
+      (front ? A.tf : A.tr).setXYZW(k * 2 + (j % 2), comp, blur, this.heat[i] * (front ? 1 : 0.75), turn);
+      (front ? A.vf : A.vr).setXYZW(k * 2 + (j % 2), P.ring.r, P.ring.g, P.ring.b, -drag * side);
+      (front ? A.uf : A.ur).setXYZW(k * 2 + (j % 2), up.x, up.y, up.z, flat);
+    }
+  }
+}
+
+/** The same shape for a second set of instances. */
+function share(g: THREE.BufferGeometry) {
+  const o = new THREE.BufferGeometry();
+  for (const k of ["position", "normal", "aD"]) o.setAttribute(k, g.getAttribute(k));
+  return o.setIndex(g.getIndex());
 }
 
 const M1 = new THREE.Matrix4(), M2 = new THREE.Matrix4(), M3 = new THREE.Matrix4();
-const E1 = new THREE.Euler(), ONE = new THREE.Vector3(1, 1, 1), Q1 = new THREE.Quaternion(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3();
+const E1 = new THREE.Euler(), ONE = new THREE.Vector3(1, 1, 1), Q1 = new THREE.Quaternion(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3();
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const luma = (hex: string) => { const c = new THREE.Color(hex); return c.r * 0.3 + c.g * 0.59 + c.b * 0.11; };
 

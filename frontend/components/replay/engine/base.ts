@@ -3,8 +3,10 @@ import * as THREE from "three";
 import type { CarState } from "@/lib/replay/motion";
 import type { Effects } from "./effects";
 import type { Field } from "./field";
+import { Lawn } from "./lawn";
 import { JETS, MOVERS, Post, type LensState, type Mover } from "./post";
 import type { Quality } from "./quality";
+import { Shine } from "./shine";
 import { Sky } from "./sky";
 import type { World } from "./world";
 
@@ -21,6 +23,8 @@ export abstract class BaseStage {
   readonly q: Quality;
   protected sky: Sky;
   protected post!: Post;
+  protected shine: Shine | null = null;
+  protected lawn: Lawn | null = null;
   protected disposed = false;
   private raf = 0;
   private last = 0;
@@ -37,6 +41,12 @@ export abstract class BaseStage {
     this.q = world.q;
     this.scene.add(world.group);
     this.sky = new Sky(world.r, this.scene, world.circuit, world.W, world.q, startEpoch, world.scenery.casters);
+    if (world.q.shine[0]) this.shine = new Shine(world.r, this.scene, world.W, world.q.shine[0], world.q.shine[1], this.sky.disc);
+    if (world.q.lawn[2]) {
+      const { circuit: c } = world;
+      this.lawn = new Lawn(world.r, this.scene, world.W, world.q, (x, z) => c.ground(x, -z), c.biome !== "desert");
+      this.scene.add(this.lawn.group);
+    }
   }
 
   abstract get camera(): THREE.PerspectiveCamera;
@@ -176,6 +186,8 @@ export abstract class BaseStage {
     this.sky.dispose();
     scenery.dispose();
     this.post?.dispose();
+    this.shine?.dispose();
+    this.lawn?.dispose();
     this.renderer.dispose();
     this.painters.clear();
     this.scene.clear();

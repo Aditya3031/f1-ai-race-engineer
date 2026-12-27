@@ -342,7 +342,7 @@ void main(){
   v = 15.5 * b * a - 40.14 * b * v + 31.96 * b - 6.868 * a * v + 0.4298 * a + 0.1191 * v - 0.00232;
   v = pow(max(v * uLook.x, 0.0), vec3(uLook.y));
   float l = dot(v, vec3(0.2126, 0.7152, 0.0722));
-  v = l + (v - l) * uLook.z;
+  v = l + (v - l) * mix(0.85, uLook.z, smoothstep(0.03, 0.32, l)); // shadows keep little colour, as on film
   v = mix(v, v * v * (3.0 - 2.0 * v), uLook.w);
   v = clamp(OUT * v, 0.0, 1.0);
   float g = ign(gl_FragCoord.xy + 5.588238 * uFrame) + ign(gl_FragCoord.yx + 3.7 * uFrame + 40.0) - 1.0;

@@ -37,7 +37,7 @@ export class Post {
   readonly late = new THREE.Scene();
   readonly tint = new THREE.Vector3(1, 1, 1);
   /** contrast, colour: see FILM */
-  readonly look = new THREE.Vector4(1.045, 1.3, 1.3, 0.3);
+  readonly look = new THREE.Vector4(1.065, 1.1, 1.28, 0.45);
   glow = 0.03;
   private lens = { uA: u(new THREE.Vector2()), uB: u(new THREE.Vector2()), uNF: u(new THREE.Vector2()) };
   private hist = {

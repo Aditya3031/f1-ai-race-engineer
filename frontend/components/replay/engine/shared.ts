@@ -31,6 +31,18 @@ export interface WorldUniforms {
   uAO: { value: THREE.Texture | null };
   uAOMat: { value: THREE.Matrix4 };
   uAOOn: { value: number };
+  /** what the watched car's paint mirrors: see shine.ts. K: in use, size, reach */
+  uShine: { value: THREE.Texture | null };
+  uShineAt: { value: THREE.Vector3[] };
+  uShineNow: { value: THREE.Vector3 };
+  uShineUp: { value: THREE.Vector4 };
+  uShineK: { value: THREE.Vector4 };
+  /** 1 while the ground is drawn from above for lawn.ts */
+  uPlan: { value: number };
+  /** blades of grass stand on the ground up to this far: lens, reach */
+  uLawn: { value: THREE.Vector2 };
+  /** the brightest a surface may be drawn */
+  uMost: { value: number };
   /** counts pictures, for grain that averages out */
   uFrame: { value: number };
   /** depth of the solid scene, for things drawn after it: near, far, one pixel */
@@ -83,6 +95,14 @@ export function worldUniforms(s: Surfaces): WorldUniforms {
     uAO: { value: null },
     uAOMat: { value: new THREE.Matrix4() },
     uAOOn: { value: 0 },
+    uShine: { value: null },
+    uShineAt: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) },
+    uShineNow: { value: new THREE.Vector3() },
+    uShineUp: { value: new THREE.Vector4(0, 1, 0, 1) },
+    uShineK: { value: new THREE.Vector4() },
+    uMost: { value: 4000 },
+    uPlan: { value: 0 },
+    uLawn: { value: new THREE.Vector2(1, 0) },
     uFrame: { value: 0 },
     uSolid: { value: null },
     uSolidK: { value: new THREE.Vector4(0.1, 1000, 1, 1) },
@@ -176,7 +196,7 @@ export const WORLD_PARS = /* glsl */ `
 varying vec3 vW;
 uniform sampler2D uNoise; uniform sampler2D uClass; uniform vec4 uClassRect;
 uniform sampler2D uFarShadow, uMidShadow; uniform mat4 uFarMat, uMidMat; uniform float uFarOn, uMidOn;
-uniform float uFlood, uWet, uRain, uTime, uHazeK, uClear;
+uniform float uFlood, uWet, uRain, uTime, uHazeK, uClear, uMost, uPlan; uniform vec2 uLawn;
 uniform vec3 uSunDir, uHaze, uHazeSun; uniform vec4 uLamps[${LAMPS}]; uniform vec4 uLampDir[${LAMPS}];
 uniform float uFrame;
 /** 0.04 .. 0.96, different every picture: cut-outs dithered with it get soft edges once pictures are combined */
@@ -248,7 +268,7 @@ vec3 airHaze(vec3 col, vec3 w){
   vec3 v = w - cameraPosition; float d = length(v);
   float f = 1.0 - exp(-d * uHazeK);
   float sun = pow(max(dot(v / max(d, 0.001), uSunDir), 0.0), 6.0);
-  return clamp(mix(col, mix(uHaze, uHazeSun, sun * 0.7), f), 0.0, 4000.0); // one bad pixel would blacken the whole bloom chain
+  return clamp(mix(col, mix(uHaze, uHazeSun, sun * 0.7), f), 0.0, uMost); // one bad pixel would blacken the whole bloom chain
 }
 `;
 
@@ -270,6 +290,8 @@ export interface WorldPatch {
   flat?: boolean;
   /** how much of this surface is a mirror, 0..1 (GLSL), for the reflection pass */
   mirror?: string;
+  /** ground only: what grows here (GLSL). 0 nothing, 0.25 gravel, above 0.5 grass, the higher the thicker */
+  plan?: string;
   /** where to look up the distant shadow, if not at the surface itself */
   shadowAt?: string;
   uniforms?: Record<string, THREE.IUniform>;
@@ -294,7 +316,7 @@ export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldU
       );
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>\n${litePars()}${WORLD_PARS}\n${p.fragmentPars ?? ""}`)
-      .replace("#include <color_fragment>", `#include <color_fragment>\n${p.color ?? ""}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${p.color ?? ""}${p.plan ? `\nif (uPlan > 0.5) { gl_FragColor = vec4(sqrt(max(diffuseColor.rgb, 0.0)), ${p.plan}); return; }` : ""}`)
       .replace("#include <envmap_physical_pars_fragment>", p.flat ? THREE.ShaderChunk.envmap_physical_pars_fragment.replace("reflectVec = inverseTransformDirection( reflectVec, viewMatrix );", "reflectVec = inverseTransformDirection( reflectVec, viewMatrix ); reflectVec.y = max(abs(reflectVec.y), 0.16);") : "#include <envmap_physical_pars_fragment>")
       .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\n${p.rough ?? ""}`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${p.normal ?? ""}`)
@@ -313,7 +335,7 @@ export function worldify<M extends THREE.MeshStandardMaterial>(mat: M, W: WorldU
       .replace("#include <shadowmap_pars_fragment>", tier ? "#include <shadowmap_pars_fragment>" : NEAR_SHADOW)
       .replace("#include <fog_fragment>", `gl_FragColor.rgb = airHaze(gl_FragColor.rgb, vW);${p.mirror ? `\ngl_FragColor.a = 1.0 - clamp(${p.mirror}, 0.0, 1.0);` : ""}`);
   };
-  const key = JSON.stringify([p.vertexPars, p.vertex, p.fragmentPars, p.color, p.rough, p.normal, p.emissive, p.shadowAt, p.lamps, p.mirror, p.flat, tier]);
+  const key = JSON.stringify([p.vertexPars, p.vertex, p.fragmentPars, p.color, p.rough, p.normal, p.emissive, p.shadowAt, p.lamps, p.mirror, p.flat, p.plan, tier]);
   mat.customProgramCacheKey = () => key;
   return mat;
 }

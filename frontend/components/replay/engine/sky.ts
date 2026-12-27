@@ -11,6 +11,8 @@ import { Atmosphere, SKY_PARS } from "./atmosphere";
 import { CLOUDS_AT, Clouds } from "./clouds";
 import type { Quality } from "./quality";
 import type { WorldUniforms } from "./shared";
+import { PLAN } from "./lawn";
+import { SHINE } from "./shine";
 
 const SKY_FRAG = /* glsl */ `
 varying vec3 vDir;
@@ -127,6 +129,8 @@ export class Sky {
     if (q.midShadow) { this.mid = new StillShadow(q.midShadow); W.uMidShadow.value = this.mid.target.depthTexture; W.uMidMat.value = this.mid.matrix; }
     W.uFarShadow.value = this.far.target.depthTexture;
     W.uFarMat.value = this.far.matrix;
+    for (const o of [this.dome, this.sun, this.fill]) o.layers.enable(SHINE);
+    for (const o of [this.sun, this.fill]) o.layers.enable(PLAN);
     scene.add(this.dome, this.sun, this.sun.target, this.fill);
   }
 
@@ -211,6 +215,9 @@ export class Sky {
     this.renderFar();
     return true;
   }
+
+  /** show or hide the sun itself */
+  disc = (on: boolean) => { this.u.uDisc.value = on ? 1 : 0; };
 
   /** Light and reflections from the whole sky. */
   private mirror(strength: number) {

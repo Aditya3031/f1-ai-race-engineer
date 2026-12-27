@@ -194,6 +194,7 @@ export function buildRoad(c: CircuitModel, info: TrackInfo, W: WorldUniforms, lo
       rDamp *= 1.0 - 0.22 * tracks;
       col *= mix(1.0, 0.36, rDamp);
       diffuseColor.rgb = col;`,
+    plan: "0.0",
     lamps: true,
     flat: true,
     // wet film mirrors at a glance and standing water always; dry tarmac shows a trace of it far off under lamps
@@ -309,11 +310,17 @@ export function buildVerge(c: CircuitModel, info: TrackInfo, ground: THREE.Mater
         vec3 g = grain(4, vW.xz * 0.45);
         vec3 col = paint * mix(vec3(1.0), g, 0.45) * (0.86 + 0.2 * n.r);
         // paint worn to concrete on the leading edge, then blackened by tyres running along it
-        float bare = smoothstep(0.62, 0.82, n.g * 0.7 + 0.32 * g.r - 0.16 * smoothstep(0.1, 0.7, vKerb.y));
-        col = mix(col, vec3(0.2) * g, bare * 0.75);
-        kDirt = smoothstep(0.34, 0.74, st.g) * 0.62 * smoothstep(1.25, 0.25, vKerb.y) + 0.1;
+        float chip = texture2D(uNoise, vW.xz * 1.7).g, near = 1.0 - smoothstep(12.0, 50.0, kDist);
+        float bare = smoothstep(0.60, 0.80, n.g * 0.62 + 0.28 * g.r + 0.16 * (chip - 0.5) * near - 0.14 * smoothstep(0.1, 0.7, vKerb.y));
+        col = mix(col, vec3(0.2) * g, bare * 0.8);
+        // blocks are cast one by one, with a gap between them; the crest of every ridge has lost its paint
+        float joint = abs(fract(x) - 0.5) * 1.5, ph = fract(vKerb.x / 0.5);
+        col = mix(col, vec3(0.035), 0.85 * (1.0 - smoothstep(0.006, 0.006 + w * 1.5, 0.75 - joint)) * near);
+        col = mix(col, vec3(0.17) * g, 0.6 * smoothstep(0.62, 0.71, ph) * smoothstep(0.78, 0.72, ph) * smoothstep(0.3, 0.7, chip + 0.2 * n.r) * near);
+        kDirt = smoothstep(0.30, 0.72, st.g) * 0.7 * smoothstep(1.3, 0.3, vKerb.y) + 0.1 + 0.16 * n.g;
         col = mix(col, vec3(0.03), kDirt);
         diffuseColor.rgb = col * mix(1.0, 0.62, uWet); }`,
+    plan: "0.0",
     rough: `kRel = relief(4, vW.xz * 0.45); roughnessFactor = mix(0.5 + 0.25 * kRel.z, 0.12, uWet);`,
     normal: `{ float ph = fract(vKerb.x / 0.5); float ridge = (ph < 0.72 ? 0.22 : -0.55) * smoothstep(0.08, 0.3, vKerb.y) * (1.0 - smoothstep(20.0, 70.0, kDist));
       vec3 along = normalize(dFdx(vW) * dFdy(vKerb.x) - dFdy(vW) * dFdx(vKerb.x) + 1e-6);
@@ -329,7 +336,7 @@ export function buildVerge(c: CircuitModel, info: TrackInfo, ground: THREE.Mater
 }
 
 function kerbColours(key: number): [string, string] {
-  if (key === 7) return ["#c8281e", "#e3c22c"]; // Spa: red and yellow
+  if (key === 7) return ["#b82a20", "#d2b02f"]; // Spa: red and yellow
   if (key === 14) return ["#1c4fa3", "#e8c832"]; // Interlagos
   return ["#c8281e", "#e8e8e4"];
 }
@@ -400,6 +407,7 @@ export function buildPitLane(c: CircuitModel, W: WorldUniforms): THREE.Mesh | nu
       col = mix(col, vec3(0.6), (1.0 - smoothstep(0.06, 0.06 + w, a)) * 0.85);
       col *= 1.0 - 0.35 * exp(-vRoad.y * vRoad.y / 1.6);
       diffuseColor.rgb = col * mix(1.0, 0.56, uWet); }`,
+    plan: "0.0",
     rough: `roughnessFactor = mix(0.82, 0.2, uWet);`,
     normal: `{ vec3 r = relief(1, vW.xz * 0.5); float f = (1.0 - smoothstep(5.0, 50.0, length(vW - cameraPosition))) * mix(0.9, 0.35, uWet); normal = normalize(normal + (viewMatrix * vec4(r.x * f, 0.0, -r.y * f, 0.0)).xyz); }`,
   });

@@ -1,8 +1,10 @@
 /** What the cars are made of: paint and bare carbon, lettering, tyres, wheel covers, hot brakes. */
 import * as THREE from "three";
+import { WHEEL_R } from "./car";
 import { TEXT, TEXT_TOP, type CarPaint } from "./paint";
 import { lampLight } from "./lamps";
 import { lightsBegin, liteTier, NEAR_SHADOW, WORLD_PARS, type WorldUniforms } from "./shared";
+import { SHINE_PARS } from "./shine";
 
 type Shader = { fragmentShader: string; vertexShader: string; uniforms: Record<string, THREE.IUniform> };
 
@@ -21,6 +23,8 @@ function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
       vec3 bumped(vec3 n, vec3 pos, float h){ vec3 sx = dFdx(pos), sy = dFdy(pos), r1 = cross(sy, n), r2 = cross(n, sx); float d = dot(sx, r1);
         vec3 v = abs(d) * n - sign(d) * (dFdx(h) * r1 + dFdy(h) * r2); float l = dot(v, v); return l > 0.0 ? v * inversesqrt(l) : n; }
       float edge(float v){ return smoothstep(-px * 0.7, px * 0.7, v); }`)
+    .replace("#include <envmap_physical_pars_fragment>", `#include <envmap_physical_pars_fragment>${lite ? "" : SHINE_PARS}`)
+    .replace("#include <lights_fragment_maps>", lite ? "#include <lights_fragment_maps>" : THREE.ShaderChunk.lights_fragment_maps.replace(/\+= getIBLRadiance\(/g, "+= surroundings("))
     .replace("#include <roughnessmap_fragment>", "float roughnessFactor = clamp(rgh, 0.045, 1.0);")
     .replace("#include <metalnessmap_fragment>", "float metalnessFactor = mtl;")
     .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance += glow;")
@@ -159,7 +163,18 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
             float film = smoothstep(0.55, 0.12, vP.y) * smoothstep(1.6, -1.6, vP.x) * texture2D(uNoise, vP.xz * vec2(0.5, 1.4) + vP.y).r;
             pc = mix(pc, vec3(0.05, 0.047, 0.043), film * 0.22 * (1.0 - uWet)); ccr = mix(ccr, 0.3, film * 0.6 * (1.0 - uWet));
           #endif
-          cc = max(cc, uWet * 0.8 * (1.0 - step(0.5, vD.y)));
+          #ifndef LITE
+            // rain leaves a film on the paint, with drops standing on it
+            if (uWet > 0.05) {
+              float film2 = uWet * (1.0 - step(0.5, vD.y)); vec2 k = (abs(vNo.y) > 0.5 ? vP.xz : abs(vNo.z) > 0.5 ? vP.xy : vP.zy) / 0.011;
+              cc = max(cc, film2); ccr = mix(ccr, 0.06, film2 * 0.9); rgh = mix(rgh, rgh * 0.8, film2); sheen = mix(sheen, 1.0, film2); pc *= 1.0 - 0.16 * film2;
+              float see = 1.0 - smoothstep(0.10, 0.45, px / 0.011);
+              if (see > 0.0) { vec2 c = floor(k), o = fract(k) - 0.5; vec3 h = fract(sin(vec3(dot(c, vec2(12.99, 78.23)), dot(c, vec2(39.35, 11.14)), dot(c, vec2(73.16, 52.24)))) * 43758.55);
+                float d = length(o - (h.xy - 0.5) * 0.5) / (0.12 + 0.22 * h.z); bumpH += see * film2 * 0.0011 * (0.3 + h.z) * sqrt(max(0.0, 1.0 - d * d)); }
+            }
+          #else
+            cc = max(cc, uWet * 0.8 * (1.0 - step(0.5, vD.y)));
+          #endif
         }
         else if (zone < 1.5) { if (vD.y > 0.5) { pc = vec3(0.006); cc = 0.0; rgh = 0.9; } }
         else if (zone < 2.5) { pc = vec3(0.013); rgh = 0.62; cc = 0.0; }
@@ -209,10 +224,19 @@ export function wheelMaterial(W: WorldUniforms, P: CarPaint) {
     Object.assign(s.uniforms, own);
     carLight(s, W, lite);
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", `#include <common>
-        attribute vec4 aD, iT, iV; flat varying float vZone; flat varying vec4 vT, vV; varying vec3 vL; varying float vAo;`)
+      .replace("#include <common>", `#include <common>${lite ? "\n#define LITE" : ""}
+        attribute vec4 aD, iT, iV, iU; flat varying float vZone; flat varying vec4 vT, vV; varying vec3 vL; varying float vAo;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-        vZone = mod(aD.x + 0.01, 32.0); vAo = aD.y / 255.0; vT = iT; vV = iV; vL = position;`);
+        vZone = mod(aD.x + 0.01, 32.0); vAo = aD.y / 255.0; vT = iT; vV = iV; vL = position;
+        #ifndef LITE
+        if (vZone > 19.5 && vZone < 21.5) {
+          // rubber gives way: flat where it meets the road, bulging just above, dragged sideways in a corner
+          mat3 T = mat3(instanceMatrix); vec3 rel = T * transformed, axle = T * vec3(0.0, 0.0, 1.0);
+          float h = dot(rel, iU.xyz) + ${f(WHEEL_R)} - iU.w, r = length(position.xy), low = smoothstep(0.10, 0.0, h) * smoothstep(0.24, 0.33, r);
+          rel += iU.xyz * max(0.0, 0.001 - h) + axle * low * (iV.w + sign(position.z) * iU.w * 0.7 * smoothstep(0.36, 0.33, r));
+          transformed = rel * T;
+        }
+        #endif`);
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", /* glsl */ `#include <common>
         flat varying float vZone; flat varying vec4 vT, vV; varying vec3 vL; varying float vAo; uniform sampler2D uText; uniform vec3 uInk[5];`)

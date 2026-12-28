@@ -19,7 +19,8 @@ Read this first to continue the work. Kept up to date after every milestone.
 | Race rules | Start lights, track limits, penalties, DRS, pit lane, tyre strategy, qualifying, sprint, points |
 | Crashes | Damage by part (each half of the front wing, nose, rear wing, four suspensions, floor, engine), parts that break off and lie on the road, punctures from debris, cars thrown into the air and over, a crash camera, retirements. Computer drivers steer around debris and wrecks; badly bent cars retire in their garage. The same crash on every screen online. Your own car files break apart too |
 | Race control | Yellow flags, virtual safety car, a real safety car that leads the field and lets it go again; breakdowns and driver mistakes; the same on every screen online |
-| Pit crew | 22 modelled people with a real skeleton: jacks, wheel guns, old wheels off, new wheels on, a new nose, tape on a torn side, a release light. Wrecked computer cars are rolled into their garage and stay there |
+| Pit crew | 22 modelled people with a real skeleton: jacks, wheel guns, old wheels off, new wheels on, a new nose, tape on a torn side, a release light. Wrecked computer cars are rolled into their garage (where they end up has not been checked in a picture yet) |
+| Car model | Drawn in Blender by the scripts in `scripts/car/blender`: modelled cockpit with a working display and shift lights, a driver whose arms follow the wheel, exhaust with heat colours, rain light made of single lamps, wings that break off. 264,000 triangles close up, 6,000 far away, 710 kB to load |
 | Online | Race server in `server/`; lobbies with codes, public lobbies, two in one team, up to 20 people, championship for two with standings, reconnection, team radio, team-mate telemetry, lap comparison |
 
 ## Measured
@@ -29,17 +30,17 @@ Read this first to continue the work. Kept up to date after every milestone.
 - 125 to 145 pictures a second with 20 cars (High, 1600x900, RTX 3050 laptop); 143 in a crash with parts flying.
 - An online crash: broken parts lie within 0 to 4 cm of where the server has them on both screens, the crashing car itself within 3 cm (middle value while it tumbles).
 - 20 computer cars, 4 to 5 laps with full damage: 0 to 3 light touches a race, nothing broken. Seven pieces of debris on the racing line: 30 broken parts over three circuits before the drivers looked out for them, 3 after.
-
 - Safety car with 20 computer cars, 6 laps, one car left on the road: seen leading the field at Sakhir and Interlagos, no contact; at Spa only yellow flags and the virtual safety car came up in the test races. Online: 5 cm from where the server has it.
 - Pit crew: ready 4.8 s after the call; hands and feet within 7 cm of what they hold while walking, about 1 cm at work; 145 pictures a second during a stop (High).
 - Tests (28 Dec 2026): online 8 of 8, fair play 6 of 6, championship 2 of 2, physics 6 of 6.
 
 ## Next, in this order
 
-1. More detail on the car model; the generic 2026 car (CC-BY, may be published with credit) reduced and added.
-2. Career for one player on the same season books (`frontend/lib/game/season.ts`), sound sliders wired to the engine, crash sounds.
-3. Checks: replay after `levelHairpins` and the moved pit boxes, weak graphics (Low, Intel), phone size, controller, memory, production frame rates.
-4. Documents: DEVLOG, ROADMAP status table, hand-over note.
+1. The generic 2026 car (CC-BY, may be published with credit) reduced and added to the garage; drivers' names on the cars.
+2. Mechanics still missing: rewinding a mistake, tyre marks on the road, a ghost of the best lap, jump starts.
+3. Career for one player on the same season books (`frontend/lib/game/season.ts`), sound sliders wired to the engine, crash sounds.
+4. Checks: replay after `levelHairpins` and the moved pit boxes, weak graphics (Low, Intel), phone size, controller, memory, production frame rates.
+5. Documents: DEVLOG, ROADMAP status table, hand-over note.
 
 ## Known bugs and gaps
 

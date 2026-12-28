@@ -172,7 +172,7 @@ export class NetRace {
   private drive(c: Controls, n: number) {
     const { session: s, mine } = this, held = s.phase === "grid" || s.phase === "lights" || n * TICK < s.green - TICK / 2;
     Object.assign(mine.ctl, c);
-    s.move(mine, held);
+    s.move(mine, held, n * TICK);
     // what breaks is foreseen; what lies on the road is the server's to say
     mine.car.shed.length = 0;
     if (held || mine.ghost > 0) return;
@@ -254,7 +254,8 @@ export class NetRace {
       if (n.state === "called") e.pitRequested = true;
       else if (n.state === "cancelled" || n.state === "served") e.pitRequested = false;
       else if (n.state === "auto") e.auto = true;
-    } else if (n.kind === "dead") e.why = n.why;
+    } else if (n.kind === "launch") e.launch = n.v;
+    else if (n.kind === "dead") e.why = n.why;
     else if (n.kind === "invalid") e.valid = false;
     else if (n.kind === "swap") e.owes.set(n.other, n.t);
   }

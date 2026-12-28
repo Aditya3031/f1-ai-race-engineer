@@ -148,10 +148,11 @@ export class Puffs {
       const span = life[i * 4 + 1];
       if (!span) continue;
       const age = (life[i * 4] += dt);
-      if (age >= span) { life[i * 4 + 1] = 0; continue; }
-      const f = Math.exp(-push[i * 2] * dt), x = i * 3, u = age / span;
+      // time can run backwards: then smoke draws together again and is gone
+      if (age >= span || age < 0) { life[i * 4 + 1] = 0; continue; }
+      const f = dt < 0 ? 1 : Math.exp(-push[i * 2] * dt), x = i * 3, u = age / span;
       vel[x] = wind.x + (vel[x] - wind.x) * f;
-      vel[x + 1] = vel[x + 1] * f + push[i * 2 + 1] * dt;
+      vel[x + 1] = vel[x + 1] * f + push[i * 2 + 1] * Math.max(0, dt);
       vel[x + 2] = wind.z + (vel[x + 2] - wind.z) * f;
       for (let j = 0; j < 3; j++) { pos[x + j] += vel[x + j] * dt; P[k * 4 + j] = pos[x + j]; V[k * 4 + j] = vel[x + j]; C[k * 4 + j] = col[x + j]; }
       P[k * 4 + 3] = (look[i * 4] + (look[i * 4 + 1] - look[i * 4]) * Math.sqrt(u)) * 0.5;
@@ -226,7 +227,7 @@ export class Streaks {
       const span = life[i * 4 + 1];
       if (!span) continue;
       const age = (life[i * 4] += dt);
-      if (age >= span) { life[i * 4 + 1] = 0; continue; }
+      if (age >= span || age < 0) { life[i * 4 + 1] = 0; continue; }
       const x = i * 3, u = age / span, glow = life[i * 4 + 3];
       if (!glow) vel[x + 1] -= 9.81 * dt;
       for (let j = 0; j < 3; j++) { vel[x + j] *= f; pos[x + j] += vel[x + j] * dt; }

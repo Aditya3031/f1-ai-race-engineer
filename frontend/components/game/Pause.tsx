@@ -8,6 +8,8 @@ import { useState } from "react";
 export const HELPS = [["easy", "Full"], ["medium", "Some"], ["hard", "None"]] as const;
 export const DAMAGES = [["full", "Real: wheels and wings break off"], ["light", "Light: no crash ends the race"], ["off", "None"]] as const;
 export const TROUBLES = [["none", "Never"], ["real", "Now and then"], ["many", "Often"]] as const;
+export const TURNS = [["free", "As often as you like"], ["three", "Three times"], ["off", "Never"]] as const;
+export const GHOSTS = [["best", "Your best lap"], ["computer", "The computer's lap"], ["off", "None"]] as const;
 export const LINES = [["full", "Whole lap"], ["corners", "Braking only"], ["off", "Off"]] as const;
 
 export function Pause({ options, quality, view, onView, onChange, onQuality, onResume, onRestart, onExit, live }: { options: Options; quality: QualityName; view: View; onView: (v: View) => void; onChange: (o: Partial<Options>) => void; onQuality: (q: QualityName) => void; onResume: () => void; onRestart?: () => void; onExit: () => void; /** online: the race goes on */ live?: boolean }) {

@@ -23,7 +23,7 @@ export class Linked implements Play {
   }
   get rate() { return this.net.rate; }
   read(dt: number) {
-    const e = this.session.entries[this.me], c = this.input.poll(dt, e.car.speed);
+    const e = this.session.entries[this.me], c = this.input.poll(dt, e.car.speed, !e.assists.tc && e.car.loose);
     if (!e.drsOk) c.drs = false;
     this.now = this.away ? this.none : c;
     if (this.away) { this.none.up = c.up; this.none.down = c.down; }

@@ -107,6 +107,8 @@ export class Car {
   /** angle of the front wheels, + = left */
   steer = 0;
   rpm = RPM_IDLE;
+  /** the clutch is pulled, waiting on the grid: the engine turns freely */
+  neutral = false;
   /** -1 reverse, 0 neutral, 1..8 */
   gear = 1;
   /** seconds left of a gear change, and the gear it goes to */
@@ -181,6 +183,8 @@ export class Car {
 
   get mass() { return DRY + this.fuel; }
   get wing() { return (this.wingL + this.wingR) / 2; }
+  /** the driven wheels stand on grass or gravel */
+  get loose() { return this.on[2].kind >= GRASS || this.on[3].kind >= GRASS; }
   get speed() { return Math.hypot(this.vx, this.vy); }
   /** speed along the car */
   get u() { return this.vx * Math.cos(this.yaw) + this.vy * Math.sin(this.yaw); }
@@ -474,9 +478,10 @@ export class Car {
     const pull = this.gear === 1 || this.gear < 0 ? RPM_IDLE + 6300 * thr : RPM_IDLE;
     const slipping = rpm < pull; // clutch
     if (slipping) rpm = pull;
-    this.rpm += (Math.min(RPM_MAX + 200, this.shift > 0 ? (this.want > this.gear ? rpm * 0.9 : rpm * 1.12) : rpm) - this.rpm) * 0.3;
+    if (this.neutral) this.rpm += (RPM_IDLE + 6300 * thr - this.rpm) * (thr > 0.05 ? 0.02 : 0.011);
+    else this.rpm += (Math.min(RPM_MAX + 200, this.shift > 0 ? (this.want > this.gear ? rpm * 0.9 : rpm * 1.12) : rpm) - this.rpm) * 0.3;
     this.flow = 0;
-    if (this.shift <= 0 && ratio) {
+    if (this.shift <= 0 && ratio && !this.neutral) {
       const om = rpm / 9.549, el = this.electric(c, u);
       const full = this.power * Math.min(ICE / om, 565) * Math.min(1, 0.55 + rpm / 15500) * (rpm > RPM_MAX ? 0 : 1);
       // engine braking, held back in the low gears the way teams map it
@@ -540,7 +545,7 @@ export class Car {
       fz += F;
       sx += F * t.gx; sy += F * t.gy;
     }
-    this.gas = axle > 1 ? thr * Math.max(0, Math.min(1, gas / axle)) : 0;
+    this.gas = this.neutral ? 0.45 * thr : axle > 1 ? thr * Math.max(0, Math.min(1, gas / axle)) : 0;
     this.stop = bite > 1 ? c.brake * Math.min(1, stop / bite) : 0;
     if (V > 0.05) { X -= (drag * u) / V; Y -= (drag * v * 1.6) / V; }
     if (this.scrape) { X -= this.scrape * 1500 * Math.sign(u); }

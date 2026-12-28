@@ -9,7 +9,7 @@ import type { Mode } from "@/lib/game/session";
 import { racer } from "@/lib/game/teams";
 import { sprintLaps } from "@/lib/game/weekend";
 import { lapText } from "../hud/Hud";
-import { DAMAGES, HELPS, LINES, TROUBLES } from "../Pause";
+import { DAMAGES, GHOSTS, HELPS, LINES, TROUBLES, TURNS } from "../Pause";
 import { Big, Choice, Slide } from "../ui";
 import { Outline } from "./Outline";
 
@@ -63,6 +63,8 @@ export function Event({ value: o, onChange, onStart, onBack }: { value: Options;
               {race && o.format === "race" && o.rivals > 0 && <Slide label="You start" value={Math.min(o.grid, o.rivals + 1)} min={1} max={o.rivals + 1} show={(v) => (v === 1 ? "On pole" : v === o.rivals + 1 ? "Last" : `From ${v}`)} onChange={(grid) => onChange({ grid })} />}
             </div>
           )}
+          {(o.mode === "trial" || o.mode === "practice") && <Choice label="Ghost car to race against" value={o.ghost} options={GHOSTS} onChange={(ghost) => onChange({ ghost })} />}
+          {o.mode === "trial" && o.ghost === "computer" && <Slide label="Its pace" value={o.strength} min={0} max={100} step={5} show={(v) => `${strength(v)}, ${v}`} onChange={(v) => onChange({ strength: v })} />}
           <Choice label="Weather" value={o.weather} options={WEATHERS} onChange={(weather) => onChange({ weather })} />
           <Choice label="Time of day" value={o.hour} options={HOURS} onChange={(hour) => onChange({ hour })} />
           <Choice label="Tyres at the start" value={o.tyre ?? ""} options={TYRES} onChange={(t) => onChange({ tyre: t || null })} />
@@ -70,6 +72,7 @@ export function Event({ value: o, onChange, onStart, onBack }: { value: Options;
           <Choice label="Racing line on the road" value={o.line} options={LINES} onChange={(line) => onChange({ line })} />
           {race && <Choice label="Tyres and fuel" value={o.scaled ? "s" : "r"} options={[["s", "Wear as if over the full distance"], ["r", "Wear as in reality"]]} onChange={(v) => onChange({ scaled: v === "s" })} />}
           <Choice label="Damage" value={o.damage} options={DAMAGES} onChange={(damage) => onChange({ damage })} />
+          <Choice label="Turn back time after a mistake" value={o.rewind} options={TURNS} onChange={(rewind) => onChange({ rewind })} />
           {race && <Choice label="Opponents break down or make mistakes" value={o.trouble} options={TROUBLES} onChange={(trouble) => onChange({ trouble })} />}
           {race && <Choice label="Safety car" value={o.safety ? "y" : "n"} options={[["y", "When the road is blocked"], ["n", "Never"]]} onChange={(v) => onChange({ safety: v === "y" })} />}
         </div>

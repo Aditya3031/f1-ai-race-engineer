@@ -111,7 +111,7 @@ export class Effects {
       motion.cars.forEach((c, i) => { if (c.shown) this.emit(t, dt, c, i, field.poses[i], cam, w.wet); });
       this.puffs.step(dt, this.wind);
       this.sparks.step(dt);
-    }
+    } else if (dtRace < 0) { this.puffs.step(dtRace, this.wind); this.sparks.step(dtRace); }
     this.sparks.view.uCamV.value.copy(this.camV);
     this.sparks.view.uPix.value = Math.tan((cam.fov * Math.PI) / 360) / 540;
     this.tails(t, motion, field, cam, w.wet);

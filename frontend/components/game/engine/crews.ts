@@ -181,6 +181,16 @@ export class PitCrews {
     if (long - t.gone < 0.02) { this.parked.set(t.car, { px: state.px, py: state.py, pz: state.pz, heading: state.heading }); c.parked(x, z, turn); }
   }
 
+  /** The clock has been turned back: whoever was at work may not have begun yet, and whoever waits has been waiting. */
+  undo(s: Session) {
+    for (const t of this.teams) {
+      const c = t?.crew;
+      if (!t || !c) continue;
+      if (c.mode === "ready") for (let k = 0; k < 8; k++) c.step(0.1, null);
+      else if (c.mode !== "work" || s.entries[t.car]?.pilot?.phase !== "box") { t.crew = null; t.car = -1; t.gone = 0; }
+    }
+  }
+
   /** wheel guns running at each box, for the sound: where, and how many */
   *guns(): Generator<[THREE.Vector3, number]> { for (const t of this.teams) if (t?.crew?.turning) yield [t.mid, t.crew.turning]; }
   dispose() { this.art.dispose(); }

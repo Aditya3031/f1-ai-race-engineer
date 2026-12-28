@@ -8,7 +8,7 @@ import { quatOf, spun } from "./rigid";
 const HALF_BASE = 1.8, HALF_TRACK = 0.81;
 
 export class Pose {
-  x = 0; y = 0; z = 0; yaw = 0; grade = 0; bank = 0; heave = 0; pitch = 0; roll = 0; steer = 0;
+  x = 0; y = 0; z = 0; yaw = 0; yr = 0; grade = 0; bank = 0; heave = 0; pitch = 0; roll = 0; steer = 0;
   vx = 0; vy = 0; ax = 0; ay = 0; rpm = 0; throttle = 0; scrape = 0;
   readonly lift = new Float64Array(4);
   readonly turn = new Float64Array(4);
@@ -17,14 +17,15 @@ export class Pose {
   loose = false;
   readonly q = [0, 0, 0, 1];
 
-  take(c: Car, before: Pose) {
+  /** `span`: seconds since the pose before; negative while the clock runs backwards */
+  take(c: Car, before: Pose, span = TICK) {
     const g = c.zg, front = (g[0] + g[1]) / 2, rear = (g[2] + g[3]) / 2, left = (g[0] + g[2]) / 2, right = (g[1] + g[3]) / 2, mean = (front + rear) / 2;
-    this.x = c.px; this.y = c.py; this.z = mean; this.yaw = c.yaw;
+    this.x = c.px; this.y = c.py; this.z = mean; this.yaw = c.yaw; this.yr = c.yr;
     this.grade = Math.atan2(front - rear, 2 * HALF_BASE);
     this.bank = Math.atan2(left - right, 2 * HALF_TRACK);
     for (let i = 0; i < 4; i++) {
       this.lift[i] = g[i] - mean - (i < 2 ? 1 : -1) * ((front - rear) / 2) - (i % 2 ? -1 : 1) * ((left - right) / 2);
-      this.turn[i] = before.turn[i] + c.w[i] * TICK;
+      this.turn[i] = before.turn[i] + c.w[i] * span;
       this.slip[i] = c.slip[i];
     }
     this.heave = c.z + ORIGIN * c.pitch - mean;
@@ -46,6 +47,8 @@ export class Pose {
 
 const AT = [0, 0, 0];
 const mix = (a: number, b: number, f: number) => a + (b - a) * f;
+/** the same between two moments further apart, along the way the car was going at either end */
+const bow = (a: number, va: number, b: number, vb: number, f: number) => { const g = 1 - f; return a * (1 + 2 * f) * g * g + va * f * g * g + b * f * f * (3 - 2 * f) - vb * f * f * g; };
 
 /** A car the scene can draw but nobody drives yet. */
 export const blank = (number: number, d: ReplayDriver | null): CarState => ({
@@ -58,6 +61,7 @@ export class Rig {
   private b = new Pose();
   readonly state: CarState;
   private struck = 0;
+  private span = TICK;
   /** what is left of a correction from the server: the car glides to its new place instead of jumping */
   private ox = 0; private oy = 0; private oa = 0;
 
@@ -69,33 +73,34 @@ export class Rig {
     state.under = new Uint8Array(4);
   }
 
-  /** after every tick */
-  take(c: Car) {
+  /** after every tick; `span`: seconds since the last call, negative while the clock runs backwards */
+  take(c: Car, span = TICK) {
     const t = this.a, o = this.state;
     this.a = this.b;
     this.b = t;
-    t.take(c, this.a);
+    this.span = span;
+    t.take(c, this.a, span);
     if (this.ox || this.oy || this.oa) {
       this.ox *= 0.88; this.oy *= 0.88; this.oa *= 0.88;
       if (Math.abs(this.ox) + Math.abs(this.oy) + Math.abs(this.oa) < 1e-4) this.ox = this.oy = this.oa = 0;
       t.x += this.ox; t.y += this.oy; t.yaw += this.oa;
     }
-    if (c.hit > this.struck) { o.knock = c.hit; o.knockX = c.hitX; o.knockY = c.hitY; }
+    if (c.hit > this.struck && span > 0) { o.knock = c.hit; o.knockX = c.hitX; o.knockY = c.hitY; }
     this.struck = c.hit;
   }
   /** after being put somewhere else, so it does not fly there */
-  jump(c: Car) { this.ox = this.oy = this.oa = 0; this.b.take(c, this.b); this.a.take(c, this.b); }
+  jump(c: Car) { this.ox = this.oy = this.oa = 0; this.span = TICK; this.struck = c.hit; this.b.take(c, this.b); this.a.take(c, this.b); }
   /** The car has been moved by so much the other way; more than a few metres are shown as what they are. */
   shift(x: number, y: number, yaw: number) { if (Math.hypot(x, y) > 6) { this.ox = this.oy = this.oa = 0; return; } this.ox += x; this.oy += y; this.oa += yaw; }
 
   /** f: 0 the tick before last .. 1 the last one */
   draw(c: Car, f: number) {
-    const { a, b, state: o } = this;
-    if (Math.hypot(b.x - a.x, b.y - a.y) > 8) f = 1;
-    o.x = o.px = mix(a.x, b.x, f);
-    o.y = o.py = mix(a.y, b.y, f);
+    const { a, b, state: o, span: h } = this, long = Math.abs(h) > 1.5 * TICK, turn = Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw));
+    if (Math.hypot(b.x - a.x, b.y - a.y) > 8 + (long ? 1.5 * Math.abs(h) * Math.max(Math.hypot(a.vx, a.vy), Math.hypot(b.vx, b.vy)) : 0)) f = 1;
+    o.x = o.px = long ? bow(a.x, a.vx * h, b.x, b.vx * h, f) : mix(a.x, b.x, f);
+    o.y = o.py = long ? bow(a.y, a.vy * h, b.y, b.vy * h, f) : mix(a.y, b.y, f);
     o.pz = mix(a.z, b.z, f);
-    o.heading = a.yaw + Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)) * f;
+    o.heading = a.yaw + (long ? bow(0, a.yr * h, turn, b.yr * h, f) : turn * f);
     o.grade = mix(a.grade, b.grade, f);
     o.bank = mix(a.bank, b.bank, f);
     o.heave = mix(a.heave, b.heave, f);

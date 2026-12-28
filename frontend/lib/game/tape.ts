@@ -51,6 +51,9 @@ export class Tape {
       if (c > r.cell) r.cell = c;
     });
   }
+  /** for turning back the clock: what changes, and the laps, which are only ever written on from where they are */
+  get roots(): object[] { return this.reels; }
+  *still() { for (const { now, best, last, open } of this.reels) for (const t of [now, best, last, open]) if (t) yield t; }
   best(i: number) { return this.reels[i]?.best ?? null; }
   last(i: number) { return this.reels[i]?.last ?? null; }
 }

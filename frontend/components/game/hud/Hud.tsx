@@ -125,8 +125,8 @@ function Clock({ stage }: { stage: GameStage }) {
   const { session } = stage.play, e = stage.shown;
   usePaint(stage, () => {
     const run = e.timing && !e.finished;
-    text(now.current, run ? lapText(session.t - e.lapT, 1) : e.finished ? lapText(e.last?.time) : "Out lap");
-    const d = run ? session.delta(e) : null, el = diff.current!;
+    text(now.current, run ? lapText(session.t - e.lapT, 1) : e.finished ? lapText(e.last?.time) : session.phase === "grid" || session.phase === "lights" ? "Grid" : "Out lap");
+    const g = e === stage.me ? stage.ghost : null, d = run ? (g?.lap ? g.delta(e, session.t) : session.delta(e)) : null, el = diff.current!;
     text(el, d === null ? "" : `${d < 0 ? "−" : "+"}${Math.abs(d).toFixed(2)}`);
     el.style.color = d !== null && d < 0 ? "#25e06a" : "#ff7a5c";
     bar.current!.style.transform = `scaleX(${d === null ? 0 : Math.max(-1, Math.min(1, -d))})`;
@@ -144,6 +144,7 @@ function Clock({ stage }: { stage: GameStage }) {
         })}
       </div>
       <div className="mt-1 flex justify-between text-[13px] tabular-nums text-neutral-300"><span>Best <b className="font-semibold text-white">{lapText(e.best?.time)}</b></span><span>Last <b className={`font-semibold ${e.last && !e.last.valid ? "text-neutral-500 line-through" : "text-white"}`}>{lapText(e.last?.time)}</b></span></div>
+      {stage.ghost?.lap && e === stage.me && <div className="mt-1 text-[13px] text-neutral-300">Ghost: {stage.ghost.who === "computer" ? "the computer" : "your best lap"} <b className="font-semibold tabular-nums text-white">{lapText(stage.ghost.lap.time)}</b></div>}
       {session.entries.length === 1 && session.left !== null && <div className="mt-1 text-[13px] text-neutral-300">Time left <b className="font-semibold tabular-nums text-white"><Left s={session.left} /></b></div>}
       {e.timing && !e.valid && !e.finished && !e.retired && e === stage.me && <div className="mt-1 text-[13px] font-semibold text-[#ff7a5c]">Lap won&apos;t count</div>}
       <span className="sr-only">{f.name}</span>
@@ -200,7 +201,11 @@ const Left = ({ s }: { s: number }) => (s > 0 ? <>{Math.floor(s / 60)}:{String(M
 /** Five red lights, as on the gantry, for cameras that cannot see it. */
 function Lights({ stage }: { stage: GameStage }) {
   useBeat(stage, 30);
-  const { session: s } = stage.play, go = s.green && s.t - s.green < 1.1;
+  const { session: s } = stage.play, { me } = stage, waiting = s.phase === "grid" || s.phase === "lights", go = s.green && s.t - s.green < 1.1, alone = me.human && !me.assists.tc;
+  // with help the car leaves by itself when the throttle is already down: nothing to be proud of
+  const took = me.launch !== null && s.t - s.green < 4.5 && (alone || me.launch > me.react + 0.03) ? me.launch : null;
+  if (took !== null) return <p role="status" className="bg-black/80 px-4 py-2 text-[17px] text-neutral-200"><b className="mr-2 font-display text-[30px] font-black leading-none tabular-nums text-white">{took.toFixed(2)} s</b>to react to the lights</p>;
+  if (waiting && alone && !s.lights) return <p role="status" className="max-w-[440px] bg-black/80 px-4 py-2.5 text-[16px] leading-snug text-white">Hold the brake and set the revs with the throttle. Let go of the brake when the lights go out, no sooner.</p>;
   if (s.phase !== "lights" && !go) return null;
   return (
     <div className="flex gap-2 bg-black/80 p-2.5" role="status" aria-label={go ? "Go" : `${s.lights} lights`}>
@@ -222,12 +227,27 @@ function Wrecked({ stage }: { stage: GameStage }) {
     const k = loadMapping().keys, key = (a: "tyre" | "view") => <kbd className="mx-1 bg-white px-1.5 font-sans text-[13px] font-semibold text-black">{keyName(k[a][0])}</kbd>;
     return <p role="status" className="bg-black/80 px-4 py-1.5 text-[16px] text-white">{e.finished ? "You are home. " : ""}Watching <b className="font-display text-[20px]">{stage.shown.racer.name}</b><span className="ml-3 text-neutral-300">{key("tyre")}next car{key("view")}camera</span></p>;
   }
-  if (!e.dead || s.t - e.dead < 1.6) return null;
+  if (!e.dead || s.t - e.dead < 1.6 || stage.way) return null;
   const why = { wheel: "The car has lost a wheel", wing: "The rear wing has come off", engine: "The engine is broken", over: "The car is on its side", fuel: "The tank is empty", bent: "The suspension is broken" }[e.why ?? "over"];
   return (
     <div role="status" className="bg-black/85 px-6 py-3 text-center text-white">
       <p className="font-display text-[40px] font-black leading-none">{s.counts ? "Out of the race" : "Crashed"}</p>
       <p className="mt-1 text-[16px] text-neutral-200">{why}.{s.counts ? "" : <> Press <kbd className="mx-0.5 bg-white px-1.5 font-sans text-[14px] font-semibold text-black">{keyName(loadMapping().keys.rescue[0])}</kbd> to go on with a new car.</>}</p>
+      {!!stage.rewind?.left && <p className="mt-0.5 text-[16px] text-neutral-200">Hold <kbd className="mx-0.5 bg-white px-1.5 font-sans text-[14px] font-semibold text-black">{keyName(loadMapping().keys.rewind[0])}</kbd> to go back to before it happened.</p>}
+    </div>
+  );
+}
+
+/** The clock runs backwards: how far, and how far it can go. */
+function Turning({ stage }: { stage: GameStage }) {
+  useBeat(stage, 30);
+  const { way: w, rewind: r } = stage;
+  if (!w || !r) return null;
+  const gone = w.from - w.t, all = Math.max(gone + r.reach, 0.1), key = loadMapping().keys.rewind[0];
+  return (
+    <div role="status" className="w-[520px] bg-black/80 px-6 pb-4 pt-3 text-white">
+      <div className="flex items-end justify-between"><span className="font-display text-[60px] font-black leading-[0.9] tabular-nums">−{gone.toFixed(1)}<span className="ml-1 text-[26px] font-bold text-neutral-300">s</span></span><span className="pb-1 text-right text-[15px] leading-snug text-neutral-200">{w.end ? "This is as far back as it goes" : `Let go of ${key ? keyName(key) : "the button"} to drive on from here`}{Number.isFinite(r.left) && <b className="block font-semibold text-white">{r.left === 0 ? "This was the last time" : r.left === 1 ? "Once more after this" : `${r.left} more after this`}</b>}</span></div>
+      <div className="relative mt-3 h-[5px] bg-white/20"><div className="absolute inset-y-0 right-0 bg-white" style={{ width: `${Math.min(100, (gone / all) * 100)}%` }} /><div className="absolute -top-[5px] h-[15px] w-[3px] bg-signal" style={{ right: `${Math.min(100, (gone / all) * 100)}%` }} /></div>
     </div>
   );
 }
@@ -275,12 +295,14 @@ function Radio({ stage, name }: { stage: GameStage; name: string }) {
   useEffect(() => {
     const e = (eng.current = new Engineer(stage.play.session, stage.me)), hear = e.hear.bind(e);
     stage.play.ears.add(hear);
-    return () => void stage.play.ears.delete(hear);
+    stage.rewind?.also.add(e);
+    return () => { stage.play.ears.delete(hear); stage.rewind?.also.delete(e); };
   }, [stage]);
   usePaint(stage, () => {
     const n = performance.now();
     if (n - at.current < 250 || !eng.current) return;
     at.current = n;
+    if (stage.way) { setSay(null); return; }
     eng.current.think();
     setSay(eng.current.now);
   });
@@ -349,7 +371,7 @@ export function Hud({ stage, size, online, menu }: { stage: GameStage; size: { w
     <div className="pointer-events-none absolute inset-0 select-none">
       {!solo && <div className="absolute left-4 top-4" style={at("top left")}><Order stage={stage} tall={!small} /></div>}
       <div className={`absolute top-4 ${solo ? "left-4" : "left-1/2"}`} style={{ transform: `${solo ? "" : "translateX(-50%) "}scale(${k})`, transformOrigin: solo ? "top left" : "top center" }}><Clock stage={stage} /></div>
-      <div className="absolute left-1/2 top-[19%] flex flex-col items-center gap-3" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "top center" }}><Choked stage={stage} />{online && <Talk stage={stage} online={online} menu={menu} />}<Lights stage={stage} /><Flags stage={stage} /><PitStatus stage={stage} /><Radio stage={stage} name={stage.me.racer.name} /></div>
+      <div className="absolute left-1/2 top-[19%] flex flex-col items-center gap-3" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "top center" }}><Turning stage={stage} /><Choked stage={stage} />{online && <Talk stage={stage} online={online} menu={menu} />}<Lights stage={stage} /><Flags stage={stage} /><PitStatus stage={stage} /><Radio stage={stage} name={stage.me.racer.name} /></div>
       {!small && <div className="absolute right-4 top-4 flex flex-col items-end gap-1.5" style={at("top right")}><TrackMap stage={stage} car={stage.me.number} flags={() => ({ all: stage.play.session.control.flag !== "green", at: stage.play.session.control.yellows })} /><Air stage={stage} />{mate && <Mate stage={stage} mate={mate} />}{online && <span className="text-[12px] text-neutral-300">{keyName(loadMapping().keys.radio[0])} for the radio</span>}</div>}
       {!small && <div className="absolute bottom-4 left-4" style={at("bottom left")}><Tyres stage={stage} /></div>}
       <div className="absolute bottom-[13%] left-1/2" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "bottom center" }}><Wrecked stage={stage} /></div>

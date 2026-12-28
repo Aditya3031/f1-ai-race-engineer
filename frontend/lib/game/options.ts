@@ -14,6 +14,11 @@ export type Help = "easy" | "medium" | "hard";
 export type Damage = "off" | "light" | "full";
 /** breakdowns and mistakes of the computer's drivers */
 export type Trouble = "none" | "real" | "many";
+/** how often the player may turn back the clock */
+export type Again = "free" | "three" | "off";
+/** the car one can see through: the player's own best lap, or the computer's */
+export type Ghost = "best" | "computer" | "off";
+export const TURNS: Record<Again, number> = { free: Infinity, three: 3, off: 0 };
 const RISK: Record<Trouble, number> = { none: 0, real: 1, many: 3.5 };
 
 export interface Options {
@@ -38,13 +43,17 @@ export interface Options {
   /** the safety car comes out when the road is blocked */
   safety: boolean;
   trouble: Trouble;
+  /** turning back the clock after a mistake; never online */
+  rewind: Again;
+  /** in a time trial and in free practice */
+  ghost: Ghost;
   /** tyres and fuel go as if the race had full length */
   scaled: boolean;
   grid: number;
   tyre: Compound | null;
 }
 
-export const START: Options = { circuit: 63, mode: "trial", format: "race", driver: 1, laps: 5, minutes: 15, rivals: 19, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: "full", safety: true, trouble: "real", scaled: true, grid: 10, tyre: null };
+export const START: Options = { circuit: 63, mode: "trial", format: "race", driver: 1, laps: 5, minutes: 15, rivals: 19, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: "full", safety: true, trouble: "real", rewind: "free", ghost: "best", scaled: true, grid: 10, tyre: null };
 
 /** Percent on the slider to the share of its grip a computer driver uses. */
 export const level = (strength: number) => 0.86 + 0.145 * (strength / 100);

@@ -3,14 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Audio } from "@/components/replay/engine/audio";
 import { guessQuality, QUALITY, type QualityName } from "@/components/replay/engine/quality";
+import { breathe } from "@/components/replay/engine/world";
 import { circuitFacts } from "@/lib/game/circuits";
 import { loadTrack } from "@/lib/game/load";
-import { assists, epochOf, setupOf, type Options } from "@/lib/game/options";
+import { assists, epochOf, setupOf, TURNS, type Options } from "@/lib/game/options";
+import { loadGhost, pacer, Recorder, saveGhost, type GhostLap } from "@/lib/game/ghost";
 import { saveLap } from "@/lib/game/records";
+import { Rewind } from "@/lib/game/rewind";
 import { Session } from "@/lib/game/session";
 import { classify, LEG_NAME, LEGS, runOut, type Leg, type Row } from "@/lib/game/weekend";
 import { GameStage } from "./engine/stage";
-import { VIEWS } from "./engine/eye";
+import { VIEWS, type View } from "./engine/eye";
 import { Hud } from "./hud/Hud";
 import { Input, loadMapping } from "./input";
 import { Solo } from "./play";
@@ -66,15 +69,32 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
       if (dead) return;
       const { setup, me } = setupOf(opt, again * 7919 + Math.floor(Date.now() / 1000) % 100000, leg, grid.current), session = new Session(track, setup);
       input = new Input(loadMapping());
-      const solo = new Solo(session, me, input), f = track.c.file;
-      const s = await GameStage.create(el, track, solo, QUALITY[q], epochOf(track.facts, opt.hour, f.lat, f.lon), say, own);
+      const solo = new Solo(session, me, input), f = track.c.file, wet = setup.weather.wet > 0.05;
+      // a lap to race against
+      const chase = setup.mode === "trial" || setup.mode === "practice" ? opt.ghost : "off";
+      let ghost: GhostLap | null = null;
+      if (chase === "computer") { say("Driving the lap to beat", 0.2); ghost = await pacer(track, setup, opt.driver, breathe); } else if (chase === "best") ghost = loadGhost(track, wet);
+      if (dead) return;
+      const s = await GameStage.create(el, track, solo, QUALITY[q], epochOf(track.facts, opt.hour, f.lat, f.lon), say, own, chase === "off" ? [] : [ghost?.driver ?? opt.driver, opt.driver]);
       if (dead) { s.dispose(); return; }
       stage = s;
+      if (s.ghost) {
+        s.ghost.lap = ghost;
+        s.ghost.who = chase === "computer" ? "computer" : "you";
+        s.recorder = new Recorder(session, session.entries[me], (l, g) => {
+          // only laps that count, and only better ones
+          const now = session.weather.wet > 0.05, had = s.ghost!.who === "you" && now === wet ? s.ghost!.lap : loadGhost(track, now);
+          if (!l.valid || l.n === solo.turnedOn || (had && had.time <= l.time)) return;
+          saveGhost(track, now, g);
+          if (s.ghost!.who === "you") s.ghost!.lap = g;
+        });
+      }
       s.guide.mode = opt.line;
+      if (TURNS[opt.rewind]) { s.rewind = new Rewind(session, TURNS[opt.rewind], s.tape); if (s.recorder) s.rewind.also.add(s.recorder); }
       if (setup.mode === "race") s.eye.crane = 0;
       fit();
       seen.observe(box);
-      solo.ears.add((n) => { if (n.kind === "lap" && n.car === me && n.lap.valid) saveLap(opt.circuit, { time: n.lap.time, sectors: n.lap.sectors, driver: opt.driver, tyre: n.lap.tyre, wet: session.weather.wet > 0.05, at: Date.now() }); });
+      solo.ears.add((n) => { if (n.kind === "lap" && n.car === me && n.lap.valid && n.lap.n !== solo.turnedOn) saveLap(opt.circuit, { time: n.lap.time, sectors: n.lap.sectors, driver: opt.driver, tyre: n.lap.tyre, wet: session.weather.wet > 0.05, at: Date.now() }); });
       s.onFrame = listen(s, audio, now);
       s.start();
       Object.assign(window, { game: { stage: s, solo, session } });
@@ -100,12 +120,13 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
     const { stage, input, solo } = run, { session } = solo;
     input.onTap = (a) => {
       if (a === "pause") go(now.current === "drive" ? "pause" : now.current === "pause" ? "drive" : now.current);
-      else if (now.current !== "drive") return;
+      else if (now.current !== "drive" || (stage.way && a !== "view")) return;
       else if (a === "view") { const i = VIEWS.findIndex(([v]) => v === stage.eye.view); stage.eye.view = VIEWS[(i + 1) % VIEWS.length][0]; }
       else if (a === "rescue") { session.rescue(stage.me); stage.rigs[solo.me].jump(stage.me.car); }
       else if (a === "pit") session.requestPit(stage.me);
       else if (a === "tyre") session.nextCompound(stage.me);
     };
+    let home: View | null = null;
     const watch = () => {
       stage.eye.back = input.back;
       if (stage.eye.crane >= 0) {
@@ -114,10 +135,12 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
         else if (session.phase === "grid") stage.eye.crane = Math.min(1, stage.eye.crane + 0.006);
         if (session.phase !== "grid" || session.t > 2.2) stage.eye.crane = -1;
       }
-      if (stage.me.finished && stage.eye.view !== "tv" && session.t - stage.me.finished > 1.2) stage.eye.view = "tv";
+      if (stage.me.finished && stage.eye.view !== "tv" && session.t - stage.me.finished > 1.2) { home = stage.eye.view; stage.eye.view = "tv"; }
+      // the clock has been turned back to before the finish
+      if (home && !stage.me.finished) { stage.eye.view = home; home = null; }
       // in qualifying the others are only seconds behind
       const wait = session.setup.mode === "race" ? 7 : 40, { me: mine } = stage, over = (mine.finished && session.t - mine.finished > wait) || (mine.dead && session.counts && session.t - mine.dead > 9) || (mine.out && !mine.dead);
-      if (now.current === "drive" && (session.phase === "done" || over)) setScreen("over");
+      if (now.current === "drive" && !stage.way && (session.phase === "done" || over)) setScreen("over");
     };
     stage.painters.add(watch);
     const away = () => { if (document.hidden && now.current === "drive") go("pause"); };
@@ -128,7 +151,7 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
   const change = (o: Partial<Options>) => {
     const n = { ...opt, ...o };
     setOpt(n);
-    if (run) { run.stage.guide.mode = n.line; run.stage.me.assists = assists(n.help); }
+    if (run) { run.stage.guide.mode = n.line; run.stage.me.assists = run.stage.help = assists(n.help); }
   };
   const following = legs?.[part + 1];
   /** The last cars come home, the result goes into the books, and the next part of the weekend is built. */

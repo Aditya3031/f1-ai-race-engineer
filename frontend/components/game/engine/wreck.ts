@@ -69,7 +69,7 @@ export class Wreck {
   }
 
   /** f: how far this picture is between the last two ticks; `own`: the player's own car file, whose parts look like it */
-  update(s: Session, cars: CarState[], t: number, dt: number, f: number, wet: number, cam: THREE.PerspectiveCamera, me: number, own: OwnCar | null, noses: Carried[] = []) {
+  update(s: Session, cars: CarState[], t: number, dt: number, back: boolean, f: number, wet: number, cam: THREE.PerspectiveCamera, me: number, own: OwnCar | null, noses: Carried[] = []) {
     const all = [...this.parts.flat(), ...this.wheels.flat()];
     for (const b of all) b.n = 0;
     own?.shed(0, null);
@@ -104,7 +104,7 @@ export class Wreck {
       b.mesh.visible = b.n > 0;
       if (b.n) { b.mesh.instanceMatrix.needsUpdate = true; for (const a of Object.values(b.attrs)) a.needsUpdate = true; }
     }
-    this.shards.update(dt, cars);
+    if (back) this.shards.back(t); else this.shards.update(dt, cars);
   }
 
   private part(l: Loose, level: number, t: number, wet: number) {
@@ -130,11 +130,11 @@ export class Wreck {
   }
 
   /** Everything a blow scatters: v is how hard it was, m/s. */
-  burst(c: CarState, p: { pos: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3 }, v: number, paint: THREE.Color) {
+  burst(c: CarState, p: { pos: THREE.Vector3; fwd: THREE.Vector3; right: THREE.Vector3 }, v: number, paint: THREE.Color, t: number) {
     const n = Math.min(70, Math.round((v - 1.6) * 5));
     AT.copy(p.pos).addScaledVector(p.fwd, c.knockX ?? 0).addScaledVector(p.right, -(c.knockY ?? 0));
     AT.y += 0.25;
-    this.shards.throw(AT, c.vx, -c.vy, v, n, paint);
+    this.shards.throw(AT, c.vx, -c.vy, v, n, paint, t);
   }
 
   dispose() { this.group.removeFromParent(); for (const b of [...this.parts.flat(), ...this.wheels.flat()]) { b.mesh.geometry.dispose(); b.mesh.dispose(); } this.shards.dispose(); }
@@ -162,9 +162,15 @@ class Shards {
   private next = 0;
   private used = 0;
   private hit = touch();
+  /** when each came off and where; for turning back the clock, where it was when that began, and when that was */
+  private born: Float64Array;
+  private from: Float32Array;
+  private rest: Float32Array;
+  private since = -1;
 
   constructor(W: WorldUniforms, private track: Track, readonly most: number) {
     this.at = new Float32Array(most * 3); this.v = new Float32Array(most * 3); this.q = new Float32Array(most * 4); this.o = new Float32Array(most * 3); this.size = new Float32Array(most * 2); this.how = new Uint8Array(most);
+    this.born = new Float64Array(most); this.from = new Float32Array(most * 3); this.rest = new Float32Array(most * 3);
     const g = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.5, -0.32], [0.22, -0.5], [0.5, 0.02], [0.12, 0.5], [-0.36, 0.3]].map(([x, y]) => new THREE.Vector2(x, y))), { depth: 0.03, bevelEnabled: false }).rotateX(-Math.PI / 2);
     this.ink = new THREE.InstancedBufferAttribute(new Float32Array(most * 3), 3);
     g.setAttribute("iC", this.ink);
@@ -187,13 +193,15 @@ class Shards {
   }
 
   /** `from` in the scene; vx, vz the car's speed there */
-  throw(from: THREE.Vector3, vx: number, vz: number, hard: number, n: number, paint: THREE.Color) {
+  throw(from: THREE.Vector3, vx: number, vz: number, hard: number, n: number, paint: THREE.Color, t: number) {
     const r = () => Math.random() * 2 - 1, wild = 1.5 + hard * 0.35;
     for (let k = 0; k < n; k++) {
       const i = this.next, big = Math.random() ** 3;
       this.next = (i + 1) % this.most;
       this.used = Math.min(this.most, Math.max(this.used, i + 1));
       this.at.set([from.x + r() * 0.35, from.y + r() * 0.15, from.z + r() * 0.35], i * 3);
+      this.from.set(this.at.subarray(i * 3, i * 3 + 3), i * 3);
+      this.born[i] = t;
       const keep = 0.35 + 0.5 * Math.random();
       this.v.set([vx * keep + r() * wild, 1 + Math.random() * wild * 0.9, vz * keep + r() * wild], i * 3);
       this.o.set([r() * 16, r() * 16, r() * 16], i * 3);
@@ -206,8 +214,30 @@ class Shards {
     this.ink.needsUpdate = true;
   }
 
+  /** Time runs backwards, and `t` is what the clock shows: what has come off flies back to where it came from. */
+  back(t: number) {
+    const { at, from, rest, born, how, size, q, mesh } = this;
+    if (!this.used) return;
+    if (this.since < 0) { rest.set(at); this.since = t; }
+    let moved = false;
+    for (let i = 0; i < this.used; i++) {
+      const age = t - born[i], long = Math.min(FLY, this.since - born[i]), j = i * 3;
+      if (!how[i] || age >= long) continue;
+      moved = true;
+      if (age <= 0) { how[i] = 0; mesh.setMatrixAt(i, M.makeScale(0, 0, 0)); continue; }
+      const u = age / long;
+      how[i] = 1;
+      for (let k = 0; k < 3; k++) { at[j + k] = from[j + k] + (rest[j + k] - from[j + k]) * u; this.v[j + k] = (rest[j + k] - from[j + k]) / long; }
+      at[j + 1] += 2.4 * u * (1 - u) * Math.min(1, long);
+      Q.fromArray(q, i * 4).premultiply(Q2.setFromAxisAngle(V.set(0.6, 0.64, 0.48), -0.16)).normalize().toArray(q, i * 4);
+      mesh.setMatrixAt(i, M.compose(V.fromArray(at, j), Q, S.set(size[i * 2], 0.05, size[i * 2 + 1])));
+    }
+    if (moved) mesh.instanceMatrix.needsUpdate = true;
+  }
+
   update(dt: number, cars: CarState[]) {
     const { at, v, q, o, how, size, mesh } = this;
+    this.since = -1;
     if (!this.used) return;
     let moved = false;
     if (dt > 0) for (const c of cars) {
@@ -258,4 +288,6 @@ class Shards {
   dispose() { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose(); }
 }
 
+/** seconds a splinter is on its way */
+const FLY = 1.3;
 const M = new THREE.Matrix4(), MOVE = new THREE.Matrix4(), AT = new THREE.Vector3(), TURN = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(), BLACK = new THREE.Color(0.02, 0.02, 0.022);

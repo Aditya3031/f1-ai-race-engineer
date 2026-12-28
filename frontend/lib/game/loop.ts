@@ -7,6 +7,8 @@ export class Ticker {
   private left = 0;
   /** `most`: seconds caught up at once. After a longer gap (another tab, a frozen picture) the race goes on from where it was, so nobody drives blind. */
   constructor(private readonly step: () => void, public most = 0.1) {}
+  /** Go on from the last tick, not from where the picture was. */
+  reset() { this.left = 0; }
   /** Advance by a frame of `dt` seconds. Returns how far the picture is between the last two ticks, 0..1. */
   run(dt: number) {
     this.left += Math.min(dt, this.most);

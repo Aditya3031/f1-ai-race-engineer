@@ -70,6 +70,8 @@ export type Note =
   | { t: number; kind: "dead"; car: number; why: Fault }
   | { t: number; kind: "pit"; car: number; state: PitState; tyre: Compound; why?: Why; v?: number }
   | { t: number; kind: "penalty"; car: number; seconds: number; reason: string }
+  /** a person's car has left its place on the grid, `v` seconds after the lights went out */
+  | { t: number; kind: "launch"; car: number; v: number }
   | { t: number; kind: "lights" | "go" | "flag" | "end"; n?: number };
 
 /** races of so many laps have to be driven on two kinds of dry tyre */
@@ -122,6 +124,15 @@ export class Entry {
   hurt = 0;
   /** what is going to fail on this car, and after how many metres of the race */
   ails: { at: number; what: "engine" | "power" | "tyre" } | null = null;
+  /** its place on the grid; how long the driver, or the launch control, needs after the lights; wheelspin the computer's drivers begin with, s */
+  readonly slot = { x: 0, y: 0 };
+  react = 0.2;
+  spin = 0;
+  /** too keen to wait for the lights */
+  keen = false;
+  jumped = false;
+  /** when it got away, counted from the lights, s */
+  launch: number | null = null;
   /** seconds in hand against the speed everybody has to keep to behind the safety car, and how long too few */
   slack = 0.35;
   rash = 0;
@@ -258,7 +269,7 @@ export class Session {
     }
     for (const e of this.entries) { e.used.add(e.car.tyre); e.manual = e.human && e.assists.slow === 0 && e.assists.lean === 0; }
     this.phase = race ? "grid" : "run";
-    if (race) this.entries.forEach((e, i) => { const g = track.gridSlot(i); this.set(e, g.x, g.y, g.yaw, 0); e.mark = 1; e.ai.sit(e.car); });
+    if (race) this.entries.forEach((e, i) => { const g = track.gridSlot(i); this.set(e, g.x, g.y, g.yaw, 0); e.mark = 1; e.ai.sit(e.car); e.slot.x = e.car.x; e.slot.y = e.car.y; if (!e.human) this.nerve(e, risk); });
     else this.entries.forEach((e, i) => this.roll(e, this.runup() + i * 90));
     this.lightAt = 3.5;
     this.rank();
@@ -283,6 +294,14 @@ export class Session {
     const { line, step } = this.track;
     for (let d = 60; d < 1500; d += step) if (Math.abs(line.k[this.track.at(this.track.wrap(-d))]) > 1 / 260) return Math.max(60, d - 14);
     return 600;
+  }
+
+  /** Nobody gets away in the same way twice: some are half asleep, some spin their wheels, very few cannot wait. */
+  private nerve(e: Entry, risk: number) {
+    const a = this.rand(), b = this.rand(), c = this.rand();
+    e.react = 0.19 + 0.15 * a * a + (b > 0.94 ? 0.22 : 0);
+    e.spin = c < 0.55 ? 0 : (c - 0.55) * 1.6;
+    e.keen = this.rand() < 0.006 * risk;
   }
 
   /** Put a car `back` metres before the finish line at racing speed, for a timed lap. */
@@ -346,6 +365,7 @@ export class Session {
       if (e.out) continue;
       if (!held) this.pits(e);
       this.move(e, held);
+      if (race && e.launch === null) this.leaves(e, held);
     }
     if (!held) for (let i = 0; i < entries.length; i++) for (let j = i + 1; j < entries.length; j++) {
       const a = entries[i], b = entries[j];
@@ -364,16 +384,47 @@ export class Session {
     if (this.notes.length > 400) this.notes.splice(0, 200);
   }
 
-  /** One car, one tick. A player's own browser does this for their car alone, ahead of the server. */
-  move(e: Entry, held: boolean) {
+  /**
+   * Does this car still stand on the grid? Everybody needs a moment after the lights have gone out. With help the
+   * car is held until then; without it the driver holds it with the brake and lets go. Only the car's place and
+   * the time decide, so that a player's browser and the server agree.
+   */
+  private waits(e: Entry, k: Controls, held: boolean, since: number, mine: boolean) {
+    const c = e.car, d = Math.hypot(c.x - e.slot.x, c.y - e.slot.y), alone = mine && !e.assists.tc, still = k.brake > 0.1 || k.throttle < 0.05;
+    if (held) return d > CREEP || (alone ? still : mine || !e.keen || this.lights < 5 || this.t < this.lightAt + 4.25);
+    if (c.speed > 0.05 || d > 0.02) return false;
+    return alone ? still : since < e.react || (mine && k.throttle < 0.1);
+  }
+  /** The moment a car leaves its place, or creeps out of it too early. */
+  private leaves(e: Entry, held: boolean) {
+    const c = e.car, d = Math.hypot(c.x - e.slot.x, c.y - e.slot.y);
+    if (held) { if (d > CREEP && !e.jumped) { e.jumped = true; this.penalize(e, 5, "Jump start"); } return; }
+    if (c.speed < 0.05 && d < 0.02) return;
+    e.launch = this.t - this.green;
+    if (e.human) this.notes.push({ t: this.t, kind: "launch", car: e.id, v: e.launch });
+  }
+
+  /** One car, one tick. A player's own browser does this for their car alone, ahead of the server; `t` is the time of that tick. */
+  move(e: Entry, held: boolean, t = this.t) {
     const { track, weather } = this, c = e.car;
     if (e.dead) { c.tick(this.coast(e), HELP, track, weather, true); return; }
-    const mine = e.steered, k = e.pilot ? e.pilot.drive(c, this.behindInLane(e, e.pilot)) : mine ? this.helped(e) : e.ai.drive(c), help = mine ? e.assists : HELP;
+    const mine = e.steered, k = e.pilot ? e.pilot.drive(c, this.behindInLane(e, e.pilot)) : mine ? this.helped(e) : e.ai.drive(c), since = t - this.green, start = held || (since < 60 && this.setup.mode === "race"), help = mine ? e.assists : start && since < e.react + e.spin ? SPIN : HELP;
     // presses while the computer has the wheel must not count later
     if (!mine && e.human) { k.up = e.ctl.up & 255; k.down = e.ctl.down & 255; }
     if (e.pilot) k.drs = false;
     else if (!mine) { k.drs = e.drsOk && k.throttle > 0.3; if (e.finished) e.ai.cap = Math.min(e.ai.cap, 45); }
-    if (held) { HELD.up = k.up; HELD.down = k.down; HELD.steer = k.steer; HELD.throttle = 0; c.tick(HELD, help, track, weather); c.vx = c.vy = c.yr = 0; return; }
+    if (start && this.waits(e, k, held, since, mine)) {
+      const { x, y } = c;
+      HELD.up = k.up; HELD.down = k.down; HELD.steer = k.steer;
+      // the engine follows the throttle; the others let theirs sing as well
+      HELD.throttle = mine ? k.throttle : this.phase === "grid" ? 0.45 * Math.max(0, Math.sin(t * 2.1 + e.id * 1.7)) ** 8 : 0.62 + 0.1 * Math.sin(t * 7 + e.id * 2.4);
+      c.neutral = true;
+      c.tick(HELD, help, track, weather);
+      c.neutral = false;
+      c.x = x; c.y = y;
+      c.vx = c.vy = c.yr = 0;
+      return;
+    }
     const drs = k.drs;
     k.drs = drs && e.drsOk;
     c.tick(k, help, track, weather, !e.pilot);
@@ -916,5 +967,9 @@ export class Session {
   }
 }
 const HELD: Controls = { ...idle(), brake: 1 };
+/** wheels that spin for a moment */
+const SPIN: Assists = { ...HELP, tc: 0 };
+/** metres a car may move on the grid before it has jumped the start */
+const CREEP = 0.15;
 /** nobody drives any more, but the brakes still work */
 const DEAD: Controls = { ...idle(), brake: 0.3 };

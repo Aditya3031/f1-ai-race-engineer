@@ -19,6 +19,7 @@ Read this first to continue the work. Kept up to date after every milestone.
 | Race rules | Start lights, track limits, penalties, DRS, pit lane, tyre strategy, qualifying, sprint, points |
 | Crashes | Damage by part (each half of the front wing, nose, rear wing, four suspensions, floor, engine), parts that break off and lie on the road, punctures from debris, cars thrown into the air and over, a crash camera, retirements. Computer drivers steer around debris and wrecks; badly bent cars retire in their garage. The same crash on every screen online. Your own car files break apart too |
 | Turning back time | Hold F: everything runs backwards for up to 25 seconds, let go and it goes on from there exactly as it was. Unlimited, three times or off; such a lap sets no record; never online |
+| Instant replay | Key G after a crash, "See the last seconds again" in the pause menu, "Watch the highlights" on the result screen: the last seconds are driven again with the recorded controls, seen from trackside, close-up and on-board cameras in slow motion; afterwards the race goes on exactly where it was. Not online |
 | Tyre marks | Locked, sliding and spinning tyres leave black marks, wheels cut ruts into sand and grass, bare corners scratch the road |
 | Ghost car | In time trial and practice a see-through car drives the player's own best lap (kept in the browser, dry and wet apart) or the computer's lap, with the gap to it on the clock |
 | Starts | Revs follow the throttle on the grid, computer drivers react after 0.2 to 0.5 s and some spin their wheels. Without help the brake holds the car: letting go before the lights go out costs 5 seconds, and the throttle decides how well one gets away |
@@ -39,15 +40,18 @@ Read this first to continue the work. Kept up to date after every milestone.
 - Turning back time: 0.6 to 1 ms for each note of the race (five a second, 20 cars), 0.2 to 0.4 ms to put one back; the next 15 seconds are identical to the first time.
 - The computer's ghost lap is worked out in 0.1 to 0.2 s while loading; a saved lap takes 19 to 29 KB.
 - Speed four seconds after the lights without help: 124 km/h with 30 % throttle, 153 with 45 %, 119 with 60 %, 102 with full throttle; launch control 149.
-- Tests (28 Dec 2026): online 8 of 8, fair play 6 of 6, championship 2 of 2, physics 6 of 6, rewind 2 of 2, start 5 of 5.
+- Tests (28 Dec 2026): online 8 of 8, fair play 6 of 6, championship 2 of 2, physics 6 of 6, rewind 2 of 2, start 5 of 5, replay 1 of 1.
+- Finished copy, Ultra, 20 cars at Interlagos in the evening, 1600x900: 85 pictures a second on the start straight, longest gap 42 ms.
 
 ## Next, in this order
 
-1. Crashes: an instant replay from trackside cameras (go back with `Rewind`, run forward with the recorded controls), tyre barriers that give way, sounds of impacts, tyres, gravel and wheel guns, sound sliders wired up, controller vibration.
-2. Drivers' names on the cars; the generic 2026 car (CC-BY, may be published with credit) reduced and added to the garage.
-3. Career for one player on the same season books (`frontend/lib/game/season.ts`).
-4. Checks: replay after `levelHairpins` and the moved pit boxes, weak graphics (Low, Intel), phone size, controller, memory, production frame rates.
-5. Documents: DEVLOG, ROADMAP status table, hand-over note.
+1. What the owner says after the playtest of 28 Dec 2026 (finished copy on port 3012).
+2. Tyre barriers that give way. The physics is written (`cushions()` in `frontend/lib/game/collide.ts`, `padsOf()` in `frontend/lib/replay/barriers.ts`) but switched off: a session has to hand every car the same `dents` map, note it for rewind and send it online. The drawing (single stacks and blocks that move) is still to do.
+3. The owner's brief of 28 Dec 2026: ten team cars of their own in Blender, one after the other, each with its real shape, livery, sponsors, numbers and driver details, compared with photos before the next one starts. For each: collect references, model, UV, livery, materials, renders from all sides, three levels of detail, .glb, into the game, a progress file. Order: Red Bull RB21, McLaren MCL39, Ferrari SF-25, Mercedes W16, Aston Martin AMR25, Alpine A525, Williams FW47, Racing Bulls VCARB 02, Haas VF-25, Kick Sauber C45. Never call a car exact where it has not been compared with references. Team and sponsor marks belong to their owners: ask before publishing them.
+4. Sounds of impacts, tyres, gravel and wheel guns, sound sliders wired up, controller vibration.
+5. The generic 2026 car (CC-BY, may be published with credit) reduced and added to the garage; career for one player on the same season books (`frontend/lib/game/season.ts`).
+6. Checks: replay after `levelHairpins` and the moved pit boxes, weak graphics (Low, Intel), phone size, controller, memory, production frame rates.
+7. Documents: DEVLOG, ROADMAP status table, hand-over note.
 
 ## Known bugs and gaps
 
@@ -64,12 +68,13 @@ Read this first to continue the work. Kept up to date after every milestone.
 cd frontend; npm run dev -- -p 3011
 # race server for online play on this computer (port 3020)
 cd server; npm install; npm run dev
-# tests: physics, online, fair play, championship, rewind, start
+# tests: physics, online, fair play, championship, rewind, replay, start
 node server/build.mjs test physics
 node server/build.mjs test online
 node server/build.mjs test fair
 node server/build.mjs test season
 node server/build.mjs test rewind
+node server/build.mjs test replay
 node server/build.mjs test start
 # a race without pictures: circuit (7, 14, 63), laps, cars, level, seed, rain
 node server/build.mjs run scripts/game/race.ts 63 5 20

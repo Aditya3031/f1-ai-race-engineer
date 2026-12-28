@@ -12,7 +12,7 @@ import { Big, Choice } from "./ui";
 const nth = (n: number) => `${n}${["th", "st", "nd", "rd"][n % 10 > 3 || Math.floor(n / 10) === 1 ? 0 : n % 10]}`;
 
 /** The order at the end, with times. `next` names the session that follows, if there is one. Online `given` is the server's result, and it counts. */
-export function Results({ session, me, leg, tape, given, next, again = "Race again", onNext, onAgain, onExit, exit = "Main menu" }: { session: Session; me: number; leg: Leg | null; tape?: Tape; given?: Row[]; next?: string; again?: string; onNext?: () => Promise<void> | void; onAgain?: () => void; onExit?: () => void; exit?: string }) {
+export function Results({ session, me, leg, tape, given, next, again = "Race again", onNext, onAgain, onExit, onReel, exit = "Main menu" }: { session: Session; me: number; leg: Leg | null; tape?: Tape; given?: Row[]; next?: string; again?: string; onNext?: () => Promise<void> | void; onAgain?: () => void; onExit?: () => void; /** show the best moments again */ onReel?: () => void; exit?: string }) {
   const [busy, setBusy] = useState(false), [laps, setLaps] = useState(false);
   const rows = given ?? classify(session, leg), order = rows.map((r) => session.entries.find((e) => e.number === r.racer)!);
   const mine = session.entries[me], race = session.setup.mode === "race", first = order[0], pts = !!leg && POINTS[leg].length > 0, place = order.indexOf(mine) + 1, own = rows[place - 1], quick = Math.min(...rows.map((r) => r.best ?? Infinity));
@@ -22,7 +22,7 @@ export function Results({ session, me, leg, tape, given, next, again = "Race aga
     <div className="absolute inset-0 z-30 flex flex-col bg-black/80">
       <div className="min-h-0 flex-1 overflow-y-auto p-6 pb-4 sm:p-12 sm:pb-4">
         <h1 className="font-display text-[56px] font-black leading-none sm:text-[84px]">{title}</h1>
-        <p className="mt-1 text-lg text-neutral-300">{session.track.facts.event}{leg === "race" ? "" : `, ${leg ? LEG_NAME[leg].toLowerCase() : session.setup.mode}`}{race ? `, ${session.setup.laps} laps` : ""}</p>
+        <p className="mt-1 text-lg text-neutral-300">{session.track.facts.event}{leg === "race" ? "" : `, ${leg ? LEG_NAME[leg].toLowerCase() : session.setup.mode}`}{race ? `, ${session.setup.laps} ${session.setup.laps === 1 ? "lap" : "laps"}` : ""}</p>
         {tape && <div className="mt-5"><Choice label="" value={laps ? "l" : "r"} options={[["r", "Result"], ["l", "Compare laps"]]} onChange={(v) => setLaps(v === "l")} /></div>}
         {laps && tape ? <Compare session={session} tape={tape} me={me} /> : <table className="mt-7 w-full max-w-4xl border-collapse text-left tabular-nums">
           <thead className="text-[13px] text-neutral-400"><tr><th className="w-10 py-1 pl-2 font-normal">Pos</th><th className="font-normal">Driver</th><th className="hidden font-normal sm:table-cell">Team</th><th className="text-right font-normal">{race ? "Time" : "Best lap"}</th><th className="hidden text-right font-normal sm:table-cell">{race ? "Fastest lap" : "Laps"}</th>{race && <th className="hidden w-14 text-right font-normal sm:table-cell">Stops</th>}<th className="w-14 text-right font-normal">Tyre</th>{pts && <th className="w-16 pr-3 text-right font-normal">Points</th>}</tr></thead>
@@ -45,6 +45,7 @@ export function Results({ session, me, leg, tape, given, next, again = "Race aga
       <div className="flex flex-wrap items-center gap-[2px] px-6 pb-6 pt-3 sm:px-12 sm:pb-10">
         {next && onNext && <Big autoFocus onClick={async () => { if (busy) return; setBusy(true); await onNext(); }}>{busy && waiting ? "Waiting for the last cars" : next}</Big>}
         {onAgain && <Big quiet={!!next} onClick={onAgain}>{again}</Big>}
+        {onReel && <Big quiet onClick={onReel}>Watch the highlights</Big>}
         {onExit && <Big quiet onClick={onExit}>{exit}</Big>}
       </div>
     </div>

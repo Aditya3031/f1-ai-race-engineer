@@ -17,6 +17,7 @@ import { castOf } from "@/lib/game/cast";
 import { Ticker } from "@/lib/game/loop";
 import { blank, Rig } from "@/lib/game/pose";
 import type { Recorder } from "@/lib/game/ghost";
+import type { Book } from "@/lib/game/highlights";
 import type { Rewind } from "@/lib/game/rewind";
 import { Tape } from "@/lib/game/tape";
 import type { Note, Session } from "@/lib/game/session";
@@ -28,8 +29,9 @@ import { Color, Vector3 } from "three";
 import type { TrackStatus } from "@/lib/replay/types";
 import { OwnCar } from "../own/car";
 import type { OwnModel } from "../own/read";
+import { Again, type Look } from "./again";
 import { PitCrews } from "./crews";
-import { Eye } from "./eye";
+import { Eye, onTheWall } from "./eye";
 import { GhostCar } from "./ghost";
 import { Guide } from "./guide";
 import { Marks } from "./marks";
@@ -53,6 +55,8 @@ export interface Play {
   /** the player wants the clock turned back, and a word when it runs forward again */
   readonly turning?: boolean;
   resume?(): void;
+  /** the race goes on after it has stood still: buttons pressed meanwhile do not count */
+  let?(): void;
 }
 
 /** Braking zones and places on full power, for tyre marks and marker boards: from the speed of a good lap. */
@@ -146,7 +150,8 @@ export class GameStage extends BaseStage {
     this.marks = new Marks(track, play.session.entries.length, play.me, { low: 1500, medium: 4000, high: 9000, ultra: 14000 }[world.q.name]);
     this.scene.add(field.group, this.effects.group, this.guide.mesh, this.wreck.group, this.crews.art.group, this.marks.mesh);
     this.sky.wind.set(6, -3);
-    this.eye = new Eye(world.circuit, placeTowers(world.circuit, world.scenery.blockers, world.scenery.trees.canopy));
+    const towers = placeTowers(world.circuit, world.scenery.blockers, world.scenery.trees.canopy);
+    this.eye = new Eye(world.circuit, [...towers, ...onTheWall(track, towers)]);
     this.eye.sight = track.sight.bind(track);
     this.eye.lane = track.garageSide;
     // television cameras on the pit wall: one beside the box, others along the lane
@@ -160,15 +165,42 @@ export class GameStage extends BaseStage {
     };
     this.ticker = new Ticker(() => {
       play.step();
-      play.session.entries.forEach((e, i) => { if (!e.out) this.rigs[i].take(e.car); });
-      const sc = play.session.control.safety;
-      if (sc?.shown) { if (!this.leading) this.lead.jump(sc.car); this.lead.take(sc.car); }
-      this.leading = !!sc?.shown;
+      this.follow_();
       this.tape.take();
-      this.wreck.take(play.session);
       this.recorder?.take();
       this.rewind?.take();
+      this.book?.take();
     });
+  }
+  /** The picture goes along with the tick that has just been done. */
+  follow_() {
+    const { session: s } = this.play, sc = s.control.safety;
+    s.entries.forEach((e, i) => { if (!e.out) this.rigs[i].take(e.car); });
+    if (sc?.shown) { if (!this.leading) this.lead.jump(sc.car); this.lead.take(sc.car); }
+    this.leading = !!sc?.shown;
+    this.wreck.take(s);
+  }
+  /** The race is suddenly at another moment: everything jumps there, and what hung in the air is gone. */
+  land() {
+    const { session: s } = this.play, sc = s.control.safety;
+    s.entries.forEach((e, i) => { if (!e.out) this.rigs[i].jump(e.car); });
+    if (sc?.shown) this.lead.jump(sc.car);
+    this.leading = !!sc?.shown;
+    this.wreck.jump(s);
+    this.crews.undo(s);
+    this.effects.clear();
+    this.eye.snap();
+    this.f = 1;
+  }
+
+  /** moments worth seeing again, and while they are being shown */
+  book: Book | null = null;
+  again: Again | null = null;
+  /** Show these, then go on from now, slowly at first. */
+  replay(list: Look[], then?: () => void) {
+    if (!this.rewind || this.way || this.again || !list.length) return false;
+    this.again = new Again(this, list, () => { this.since = 0; this.ticker.reset(); this.play.let?.(); then?.(); });
+    return true;
   }
 
   /** for turning back the clock, where that is allowed */
@@ -223,6 +255,7 @@ export class GameStage extends BaseStage {
     s.entries.forEach((e, i) => { if (!e.out) this.rigs[i].jump(e.car); });
     if (s.control.safety?.shown) this.lead.jump(s.control.safety.car);
     this.marks.forget(s.t);
+    this.book?.forget(s.t);
   }
   /** help with driving that was chosen during the session: it does not go back with the clock */
   help: GameStage["me"]["assists"] | null = null;
@@ -247,7 +280,8 @@ export class GameStage extends BaseStage {
     const run = !this.paused;
     if (run && dt > 0.25) { const t = performance.now(); this.stalls = [...this.stalls.filter((s) => t - s < 15e3), t]; }
     let moved = 0;
-    if (run) {
+    if (this.again) [moved, this.f] = this.again.run(Math.min(dt, this.ticker.most));
+    else if (run) {
       this.play.read(dt);
       const { rewind, play } = this, h = Math.min(dt, this.ticker.most);
       if (rewind && (this.way || (play.turning && rewind.left > 0 && rewind.reach > 0.4 && play.session.phase !== "done"))) moved = -this.turnBack(h);
@@ -267,10 +301,10 @@ export class GameStage extends BaseStage {
     const near = this.nearCars(this.cars, this.field), ghost = this.ghost?.mover;
     if (ghost) { if (near.length >= MOVERS) near.pop(); near.push(ghost); }
     this.post.render(Math.min(dt, 0.1), {
-      cut: this.eye.cut, moving: run, sky: this.sky, focus: this.eye.focus, focusAt: this.eye.focusAt, dof: this.eye.dof, cars: near, wet: W.uWet.value, rain: W.uRain.value,
+      cut: this.eye.cut, moving: run || !!this.again, sky: this.sky, focus: this.eye.focus, focusAt: this.eye.focusAt, dof: this.eye.dof, cars: near, wet: W.uWet.value, rain: W.uRain.value,
       lens: this.lens(this.play.session.t, this.cars, this.field, this.effects, this.eye.onboard >= 0),
     });
-    this.onFrame?.(dt, run && !this.way);
+    this.onFrame?.(dt, !!this.again || (run && !this.way));
     for (const p of this.painters) p();
   }
   /** Time running backwards is paler and colder. */
@@ -309,7 +343,7 @@ export class GameStage extends BaseStage {
     W.uClear.value = eye.view === "tv" ? eye.camera.position.distanceTo(eye.focus) - 5 : eye.onboard >= 0 ? 0 : 6;
     this.air.track = w.track;
     if (this.ghost) { const e = this.me; this.ghost.update(e.timing && !e.finished && !e.dead ? t - (this.way ? 0 : (1 - this.f) * TICK) - e.lapT : null, on, eye.camera, field.poses[play.me].pos, eye.onboard >= 0, w.wet); }
-    this.marks.update(cars, field.poses, t, moved, w.wet);
+    this.marks.update(cars, field.poses, t, this.again ? 0 : moved, w.wet);
     this.effects.update(t, dt, moved, this, field, eye.camera, w, this.sky, eye.onboard >= 0, eye.focus);
     cars.forEach((c, k) => { const v = c.knock ?? 0; if (v > 2 && c.shown && this.coats[k]) this.wreck.burst(c, field.poses[k], v, this.coats[k], t); c.knock = 0; });
     this.wreck.update(session, cars, t, on, !!this.way, this.f, w.wet, eye.camera, play.me, this.dressed, this.crews.noses);
@@ -318,7 +352,7 @@ export class GameStage extends BaseStage {
     this.sky.near(eye.focus);
     this.lawn?.update(eye.camera, eye.focus, this.renderer.domElement.height * (this.stats.dpr / this.renderer.getPixelRatio()));
     const s = this.sky.sun, bright = 0.5 * (this.sky.air.r + this.sky.air.g) + (0.3 * s.intensity * (s.color.r + s.color.g)) / Math.PI;
-    this.guide.update(this.me, bright, i === play.me && eye.crane < 0 && !this.me.finished);
+    this.guide.update(this.me, bright, i === play.me && eye.crane < 0 && !this.me.finished && !this.again);
   }
 
   /** Clouds gather while it rains and thin out slowly afterwards; the sky is painted again every few seconds. */

@@ -123,11 +123,12 @@ export class Effects {
     this.drops = onboard ? w.rain : 0;
   }
 
+  /** Nothing hangs in the air any more. */
+  clear() { this.puffs.clear(); this.sparks.clear(); for (const c of this.carry) c.fill(0); }
+
   /** Play the seconds before this moment through, so the air is already right when a picture starts. */
   private lead(t: number, motion: Actors, cam: THREE.PerspectiveCamera, wet: number) {
-    this.puffs.clear();
-    this.sparks.clear();
-    for (const c of this.carry) c.fill(0);
+    this.clear();
     const h = 0.1;
     for (let u = t - LEAD; u < t - h / 2; u += h) {
       motion.update!(u);

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { smoothstep, type CircuitModel } from "@/lib/replay/circuit";
 import type { Tower } from "@/lib/replay/director";
 import type { CarState } from "@/lib/replay/motion";
+import type { Track } from "@/lib/game/track";
 import type { CarPose } from "@/components/replay/engine/field";
 
 export const VIEWS = [["chase", "Chase"], ["far", "Chase, further back"], ["tcam", "T-cam"], ["cockpit", "Cockpit"], ["nose", "Nose"], ["tv", "Television"]] as const;
@@ -13,6 +14,27 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const deg = (r: number) => (r * 180) / Math.PI;
 const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const wob = (t: number, k: number) => (Math.sin(t * 1.31 + k * 7.1) + Math.sin(t * 2.17 + k * 3.3) * 0.6 + Math.sin(t * 3.73 + k * 5.7) * 0.35) / 1.95;
+
+/** Where no tower sees the road, beside the pits most of all: more cameras, on the wall, each looking back at the cars that come. */
+export function onTheWall(track: Track, towers: Tower[]): Tower[] {
+  const { c } = track, p = c.centre, n = Math.ceil(p.length / VIS), out: Tower[] = [], dark = (k: number) => ![...towers, ...out].some((w) => w.seen[k % n]);
+  for (let k = 0; k < n; k++) {
+    if (!dark(k)) continue;
+    let best: Tower | null = null, most = 0;
+    for (const ahead of [95, 60, 130, 30]) for (const side of [1, -1]) {
+      const i = p.index(Math.round((k * VIS + ahead) / p.step)), room = side > 0 ? c.roomL[i] : c.roomR[i], lat = side * ((side > 0 ? c.left[i] : c.right[i]) + Math.max(0.4, Math.min(9, room - 0.7)));
+      const x = p.x[i] - p.ty[i] * lat, y = p.y[i] + p.tx[i] * lat, seen = new Uint8Array(n);
+      let all = 0;
+      for (let q = -15; q <= 15; q++) {
+        const m = (((k + Math.round(ahead / VIS) + q) % n) + n) % n, j = p.index(Math.round((m * VIS) / p.step));
+        if (Math.hypot(p.x[j] - x, p.y[j] - y) < 150 && track.sight(x, y, p.x[j], p.y[j]) > 0.98) { seen[m] = 1; all += dark(m) ? 1 : 0.2; }
+      }
+      if (seen[k] && all > most) { most = all; best = { x, y, z: c.ground(x, y) + 2.5, s: i * p.step, kind: "low", seen }; }
+    }
+    if (best) out.push(best);
+  }
+  return out;
+}
 
 export class Eye {
   readonly camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.3, 14000);
@@ -58,15 +80,27 @@ export class Eye {
   /** puts the television camera on the pit wall while the car is in the lane; false when it is not */
   booth: ((at: THREE.Vector3) => boolean) | null = null;
   private stood = new THREE.Vector3();
+  /** a camera that stands right here, for looking at something again */
+  spot: THREE.Vector3 | null = null;
+  /** how much of the scene it takes in: 1 the car, more: its surroundings too */
+  wide = 1;
 
   constructor(private c: CircuitModel, private towers: Tower[]) {}
+  /** The next picture has nothing to do with the last one. */
+  snap() { this.shown = ""; this.tower = -1; }
 
   update(t: number, dt: number, car: CarState, pose: CarPose, index: number) {
     // about the middle of the car, so that it does not swing round one that rolls over
     MID.copy(pose.pos).addScaledVector(pose.up, 0.35).y -= 0.35;
     const cam = this.camera, v = Math.hypot(car.vx, car.vy), fast = smoothstep(15, 85, v);
-    const kind = this.crane >= 0 ? "crane" : this.back && this.view !== "tv" ? "rear" : this.view, stamp = `${kind}${index}`;
-    this.cut = stamp !== this.shown || this.at.distanceToSquared(pose.pos) > 45 * 45;
+    const far = this.at.distanceToSquared(pose.pos) > 45 * 45;
+    let kind: View | "crane" | "rear" = this.crane >= 0 ? "crane" : this.back && this.view !== "tv" ? "rear" : this.view, pits = false, other = false;
+    if (kind === "tv") {
+      pits = !!this.spot || !!this.booth?.(B);
+      if (this.spot) B.copy(this.spot); else if (!pits) { other = this.watch(car, v, far || this.shown !== `tv${index}`); if (this.tower < 0) kind = "far"; }
+    }
+    const stamp = `${kind}${index}`;
+    this.cut = far || other || stamp !== this.shown;
     this.shown = stamp;
     this.at.copy(pose.pos);
     const cut = this.cut, soft = (tau: number) => (cut ? 1 : 1 - Math.exp(-dt / tau));
@@ -81,10 +115,10 @@ export class Eye {
       // a car that has been thrown is followed the way it flies; one that has stopped for good is walked round
       const want = done ? this.yaw : over ? (v > 4 ? Math.atan2(car.vy, car.vx) : this.yaw) : car.heading + clamp(slip, -0.6, 0.6) * 0.45;
       this.yaw = cut ? (done ? car.heading : want) : this.yaw + turn(want - this.yaw) * soft(over || done ? 0.6 : 0.15);
-      const far = kind === "far" ? 2.6 : 0, halt = (this.halt = cut ? (car.served ? 1 : 0) : this.halt + ((car.served ? 1 : 0) - this.halt) * soft(0.4));
+      const further = kind === "far" ? 2.6 : 0, halt = (this.halt = cut ? (car.served ? 1 : 0) : this.halt + ((car.served ? 1 : 0) - this.halt) * soft(0.4));
       this.aside(done, over || done || v < 9, dt, cut);
       const a = this.yaw + Math.PI + this.swing + this.lane * halt * 0.85;
-      this.arm += (6.1 + 0.7 * halt + (over ? 2.6 : done ? 1.2 : 0) + far + 1.1 * fast + clamp(car.accel, -45, 12) * 0.02 - this.arm) * soft(0.3);
+      this.arm += (6.1 + 0.7 * halt + (over ? 2.6 : done ? 1.2 : 0) + further + 1.1 * fast + clamp(car.accel, -45, 12) * 0.02 - this.arm) * soft(0.3);
       this.lean += (clamp(car.latAccel, -45, 45) * 0.0009 - this.lean) * soft(0.25);
       // the road's own bumps stay out of the picture; its hills do not
       // from below, a car that flies is seen to fly
@@ -94,7 +128,7 @@ export class Eye {
       const open = this.open(a), clear = open < 1 ? Math.max(0.2, open * (1 + 0.5 / this.arm) - 0.5 / this.arm) : 1;
       this.room = cut || clear < this.room ? clear : this.room + (clear - this.room) * soft(0.45);
       const arm = this.arm * this.room;
-      cam.position.set(MID.x + Math.cos(a) * arm, this.lift + 1.62 + (over ? 0.5 : 0) + 1.25 * halt + far * 0.24 + 0.2 * fast + (1 - this.room) * 1.8 - Math.tan(car.grade) * arm * 0.75, MID.z - Math.sin(a) * arm);
+      cam.position.set(MID.x + Math.cos(a) * arm, this.lift + 1.62 + (over ? 0.5 : 0) + 1.25 * halt + further * 0.24 + 0.2 * fast + (1 - this.room) * 1.8 - Math.tan(car.grade) * arm * 0.75, MID.z - Math.sin(a) * arm);
       const g = this.c.ground(cam.position.x, -cam.position.z) + 0.5;
       if (cam.position.y < g) cam.position.y = g;
       if (over || done) A.set(0, 0.45, 0); else A.copy(pose.pos).addScaledVector(flat, 6).setY(this.lift + 0.78 + Math.tan(car.grade) * 6).sub(MID);
@@ -104,8 +138,6 @@ export class Eye {
       up.addScaledVector(S.set(-flat.z, 0, flat.x), -this.lean);
       fov = 47 + 15 * fast + clamp(car.accel, -50, 14) * 0.05;
     } else if (kind === "tv") {
-      const pits = !!this.booth?.(B);
-      if (!pits) this.watch(car, v, dt, cut);
       const w = pits ? BOOTH : this.towers[this.tower];
       if (w) {
         if (pits) cam.position.copy(B); else cam.position.set(w.x, w.z, -w.y);
@@ -113,7 +145,7 @@ export class Eye {
         this.stood.copy(cam.position);
         const to = A.copy(pose.pos).addScaledVector(flat, Math.min(1, v / 35) * 1.6);
         to.y += 0.6;
-        const d = V.copy(to).sub(cam.position), len = d.length(), yaw = Math.atan2(d.z, d.x), pitch = Math.asin(clamp(d.y / len, -1, 1)), size = pits ? 5.4 : w.kind === "low" ? 6 : 8.5;
+        const d = V.copy(to).sub(cam.position), len = d.length(), yaw = Math.atan2(d.z, d.x), pitch = Math.asin(clamp(d.y / len, -1, 1)), size = (pits ? 5.4 : w.kind === "low" ? 6 : 8.5) * (this.spot ? this.wide : 1);
         const hold = this.cut ? 1 : 1 - Math.exp(-dt / 0.05);
         this.pan += turn(yaw - this.pan) * hold;
         this.tilt += (pitch - this.tilt) * hold;
@@ -190,11 +222,11 @@ export class Eye {
     this.camera.position.y += wob(t * 19, 34) * (on ? 0.0015 : 0.01) * this.rough;
   }
 
-  /** Stay with a television camera while it sees the car, then cut to the one that will see it longest. */
-  private watch(car: CarState, v: number, dt: number, cut: boolean) {
+  /** Stay with a television camera while it sees the car, then cut to the one that will see it longest. True: it is another one now. */
+  private watch(car: CarState, v: number, cut: boolean) {
     const L = this.c.centre.length, sees = (w: Tower, s: number) => w.seen[Math.min(w.seen.length - 1, Math.floor((((s % L) + L) % L) / VIS))] === 1;
     const now = this.towers[this.tower];
-    if (now && !cut && sees(now, car.s) && Math.hypot(now.x - car.px, now.y - car.py) < 330) return;
+    if (now && !cut && sees(now, car.s) && Math.hypot(now.x - car.px, now.y - car.py) < 330) return false;
     let best = -1, top = -1e9;
     this.towers.forEach((w, i) => {
       if (!sees(w, car.s)) return;
@@ -203,8 +235,9 @@ export class Eye {
       const far = Math.hypot(w.x - car.px, w.y - car.py), score = Math.min(5, stay) * 2 - Math.abs(close - 18) * 0.12 - Math.max(0, far - 200) * 0.04 - (i === this.tower ? 9 : 0);
       if (score > top) { top = score; best = i; }
     });
-    if (best >= 0 && best !== this.tower) { this.tower = best; this.cut = true; }
-    void dt;
+    const other = best !== this.tower;
+    this.tower = best;
+    return other;
   }
 }
 const MID = new THREE.Vector3();

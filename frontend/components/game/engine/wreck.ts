@@ -68,6 +68,9 @@ export class Wreck {
     if (paths.size > s.loose.length) for (const id of paths.keys()) if (!s.loose.some((l) => l.id === id)) paths.delete(id);
   }
 
+  /** The race is suddenly at another moment. */
+  jump(s: Session) { this.paths.clear(); this.take(s); this.shards.back(s.t); this.shards.update(0, []); }
+
   /** f: how far this picture is between the last two ticks; `own`: the player's own car file, whose parts look like it */
   update(s: Session, cars: CarState[], t: number, dt: number, back: boolean, f: number, wet: number, cam: THREE.PerspectiveCamera, me: number, own: OwnCar | null, noses: Carried[] = []) {
     const all = [...this.parts.flat(), ...this.wheels.flat()];

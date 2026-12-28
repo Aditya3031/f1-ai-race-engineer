@@ -9,12 +9,15 @@ import { loadTrack } from "@/lib/game/load";
 import { assists, epochOf, setupOf, TURNS, type Options } from "@/lib/game/options";
 import { loadGhost, pacer, Recorder, saveGhost, type GhostLap } from "@/lib/game/ghost";
 import { saveLap } from "@/lib/game/records";
+import { Book } from "@/lib/game/highlights";
 import { Rewind } from "@/lib/game/rewind";
 import { Session } from "@/lib/game/session";
 import { classify, LEG_NAME, LEGS, runOut, type Leg, type Row } from "@/lib/game/weekend";
+import { looks, type Look } from "./engine/again";
 import { GameStage } from "./engine/stage";
 import { VIEWS, type View } from "./engine/eye";
 import { Hud } from "./hud/Hud";
+import { Rerun } from "./hud/Rerun";
 import { Input, loadMapping } from "./input";
 import { Solo } from "./play";
 import { Pause } from "./Pause";
@@ -45,6 +48,8 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
   const [screen, setScreen] = useState<Screen>("ready");
   const [size, setSize] = useState({ w: 1280, h: 720 });
   const [again, setAgain] = useState(0);
+  // something is being shown again: the race stands still meanwhile
+  const [film, setFilm] = useState(false);
   const [quality, setQuality] = useState<QualityName | null>(asked ?? null);
   const [opt, setOpt] = useState(options);
   // a weekend: which part of it this is, and the order qualifying has given
@@ -90,7 +95,10 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
         });
       }
       s.guide.mode = opt.line;
-      if (TURNS[opt.rewind]) { s.rewind = new Rewind(session, TURNS[opt.rewind], s.tape); if (s.recorder) s.rewind.also.add(s.recorder); }
+      s.rewind = new Rewind(session, TURNS[opt.rewind], s.tape);
+      if (s.recorder) s.rewind.also.add(s.recorder);
+      s.book = solo.book = new Book(session, me, s.rewind);
+      solo.ears.add((n) => s.book!.hear(n));
       if (setup.mode === "race") s.eye.crane = 0;
       fit();
       seen.observe(box);
@@ -113,21 +121,30 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
     run.stage.paused = to !== "drive";
     setScreen(to);
   }, [run]);
+  const show = useCallback((list: Look[]) => {
+    if (!run?.stage.replay(list, () => setFilm(false))) return;
+    audio.current ??= new Audio(4);
+    void audio.current.resume();
+    setFilm(true);
+  }, [run]);
 
   // --- buttons that are not driving, and the course of the session
   useEffect(() => {
     if (!run) return;
     const { stage, input, solo } = run, { session } = solo;
     input.onTap = (a) => {
-      if (a === "pause") go(now.current === "drive" ? "pause" : now.current === "pause" ? "drive" : now.current);
+      if (stage.again) { if (a === "pause") stage.again.stop(); else stage.again.skip(); }
+      else if (a === "pause") go(now.current === "drive" ? "pause" : now.current === "pause" ? "drive" : now.current);
       else if (now.current !== "drive" || (stage.way && a !== "view")) return;
       else if (a === "view") { const i = VIEWS.findIndex(([v]) => v === stage.eye.view); stage.eye.view = VIEWS[(i + 1) % VIEWS.length][0]; }
-      else if (a === "rescue") { session.rescue(stage.me); stage.rigs[solo.me].jump(stage.me.car); }
-      else if (a === "pit") session.requestPit(stage.me);
-      else if (a === "tyre") session.nextCompound(stage.me);
+      else if (a === "replay") show(looks([stage.book!.lastCrash() ?? stage.book!.lately(12)], true));
+      else if (a === "rescue") { solo.act("rescue"); stage.rigs[solo.me].jump(stage.me.car); }
+      else if (a === "pit" || a === "tyre") solo.act(a);
     };
     let home: View | null = null;
     const watch = () => {
+      // the picture has the word now; buttons on a pad are only seen when they are asked for
+      if (stage.again) { input.poll(0, 0); return; }
       stage.eye.back = input.back;
       if (stage.eye.crane >= 0) {
         // before the start the camera glides over the grid; it is on the car when the lights come on
@@ -146,12 +163,12 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
     const away = () => { if (document.hidden && now.current === "drive") go("pause"); };
     document.addEventListener("visibilitychange", away);
     return () => { input.onTap = null; stage.painters.delete(watch); document.removeEventListener("visibilitychange", away); };
-  }, [run, go]);
+  }, [run, go, show]);
 
   const change = (o: Partial<Options>) => {
     const n = { ...opt, ...o };
     setOpt(n);
-    if (run) { run.stage.guide.mode = n.line; run.stage.me.assists = run.stage.help = assists(n.help); }
+    if (run) { run.stage.guide.mode = n.line; if (o.help) run.solo.act((run.stage.help = assists(n.help))); }
   };
   const following = legs?.[part + 1];
   /** The last cars come home, the result goes into the books, and the next part of the weekend is built. */
@@ -170,15 +187,16 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
       {error ? (
         <Failed text={error} onExit={onExit} />
       ) : load ? <Loading options={opt} leg={legs && legs.length > 1 ? legs[part] : null} {...load} /> : null}
-      {run && !load && (screen === "drive" || screen === "pause") && <Hud stage={run.stage} size={size} />}
+      {run && !load && (screen === "drive" || screen === "pause") && <div className={film ? "invisible" : ""}><Hud stage={run.stage} size={size} /></div>}
+      {run && film && <Rerun stage={run.stage} back={screen === "over" ? "Back to the result" : screen === "pause" ? "Back to the menu" : "Back to the race"} />}
       {run && !load && screen === "ready" && <Ready options={opt} mode={run.solo.session.setup.mode} laps={run.solo.session.setup.laps} input={run.input} onGo={() => go("drive")} />}
-      {run && screen === "pause" && (
-        <Pause options={opt} quality={run.stage.q.name} view={run.stage.eye.view} onView={(v) => { run.stage.eye.view = v; }} onChange={change}
+      {run && screen === "pause" && !film && (
+        <Pause onReplay={() => show(looks([run.stage.book!.lately(14)], true))} options={opt} quality={run.stage.q.name} view={run.stage.eye.view} onView={(v) => { run.stage.eye.view = v; }} onChange={change}
           onQuality={(q) => { keepQuality(q); setLoad({ text: "Changing the graphics", f: 0.1 }); setQuality(q); }}
           onResume={() => go("drive")} onRestart={() => { setLoad({ text: "Back to the start", f: 0.1 }); setAgain(again + 1); }} onExit={onExit} />
       )}
-      {run && screen === "over" && (
-        <Results session={run.solo.session} me={run.solo.me} leg={leg} tape={run.stage.tape} next={following ? `On to the ${LEG_NAME[following].toLowerCase()}` : undefined} exit={exit}
+      {run && screen === "over" && !film && (
+        <Results onReel={run.stage.book!.clips.length ? () => show(looks(run.stage.book!.reel(), false)) : undefined} session={run.solo.session} me={run.solo.me} leg={leg} tape={run.stage.tape} next={following ? `On to the ${LEG_NAME[following].toLowerCase()}` : undefined} exit={exit}
           onNext={async () => { await settle(); setLoad({ text: "To the grid", f: 0.1 }); setPart(part + 1); setAgain(again + 1); }}
           again={legs && legs.length > 1 ? "Again" : "Race again"} onAgain={onLeg ? undefined : () => { setLoad({ text: "Back to the start", f: 0.1 }); setAgain(again + 1); }}
           onExit={async () => { if (onLeg && leg && !following) await settle(); onExit(); }} />
@@ -211,6 +229,6 @@ export const Failed = ({ text, onExit }: { text: string; onExit: () => void }) =
 export function listen(s: GameStage, audio: { current: Audio | null }, now: { current: string }) {
   return (dt: number, moved: boolean) => {
     const w = s.play.session.weather;
-    audio.current?.update(Math.min(dt, 0.1), s, s.field, s.camera, s.eye.onboard >= 0 ? s.eye.onboard : -1, { on: moved && now.current !== "pause", rate: 1, rain: w.rain, stands: s.nearStands() });
+    audio.current?.update(Math.min(dt, 0.1), s, s.field, s.camera, s.eye.onboard >= 0 ? s.eye.onboard : -1, { on: moved && (now.current !== "pause" || !!s.again), rate: 1, rain: w.rain, stands: s.nearStands() });
   };
 }

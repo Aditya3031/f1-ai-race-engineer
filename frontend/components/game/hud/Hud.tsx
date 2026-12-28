@@ -20,7 +20,7 @@ export const lapText = (time: number | null | undefined, digits = 3) => { if (ti
 const gapText = (g: number) => (!Number.isFinite(g) || g <= 0 ? "" : g > 200 ? "lapped" : `+${g.toFixed(g < 10 ? 3 : 1)}`);
 
 /** Runs `paint` with every picture while mounted. */
-function usePaint(stage: GameStage, paint: () => void) {
+export function usePaint(stage: GameStage, paint: () => void) {
   const f = useRef(paint);
   f.current = paint;
   // taken off in the same moment as the page elements it writes to
@@ -227,6 +227,8 @@ function Wrecked({ stage }: { stage: GameStage }) {
     const k = loadMapping().keys, key = (a: "tyre" | "view") => <kbd className="mx-1 bg-white px-1.5 font-sans text-[13px] font-semibold text-black">{keyName(k[a][0])}</kbd>;
     return <p role="status" className="bg-black/80 px-4 py-1.5 text-[16px] text-white">{e.finished ? "You are home. " : ""}Watching <b className="font-display text-[20px]">{stage.shown.racer.name}</b><span className="ml-3 text-neutral-300">{key("tyre")}next car{key("view")}camera</span></p>;
   }
+  const seen = stage.book?.crash, again = seen && s.t - seen.at < 30 ? <><kbd className="mx-0.5 bg-white px-1.5 font-sans text-[14px] font-semibold text-black">{keyName(loadMapping().keys.replay[0])}</kbd> to see it again</> : null;
+  if (!e.dead && again && s.t - seen!.to < 6 && !stage.way) return <p role="status" className="bg-black/80 px-4 py-1.5 text-[16px] text-neutral-200">Press {again}</p>;
   if (!e.dead || s.t - e.dead < 1.6 || stage.way) return null;
   const why = { wheel: "The car has lost a wheel", wing: "The rear wing has come off", engine: "The engine is broken", over: "The car is on its side", fuel: "The tank is empty", bent: "The suspension is broken" }[e.why ?? "over"];
   return (
@@ -234,6 +236,7 @@ function Wrecked({ stage }: { stage: GameStage }) {
       <p className="font-display text-[40px] font-black leading-none">{s.counts ? "Out of the race" : "Crashed"}</p>
       <p className="mt-1 text-[16px] text-neutral-200">{why}.{s.counts ? "" : <> Press <kbd className="mx-0.5 bg-white px-1.5 font-sans text-[14px] font-semibold text-black">{keyName(loadMapping().keys.rescue[0])}</kbd> to go on with a new car.</>}</p>
       {!!stage.rewind?.left && <p className="mt-0.5 text-[16px] text-neutral-200">Hold <kbd className="mx-0.5 bg-white px-1.5 font-sans text-[14px] font-semibold text-black">{keyName(loadMapping().keys.rewind[0])}</kbd> to go back to before it happened.</p>}
+      {again && <p className="mt-0.5 text-[16px] text-neutral-200">Press {again}.</p>}
     </div>
   );
 }
@@ -302,7 +305,7 @@ function Radio({ stage, name }: { stage: GameStage; name: string }) {
     const n = performance.now();
     if (n - at.current < 250 || !eng.current) return;
     at.current = n;
-    if (stage.way) { setSay(null); return; }
+    if (stage.way || stage.again) { setSay(null); return; }
     eng.current.think();
     setSay(eng.current.now);
   });

@@ -13,7 +13,7 @@ export const EVERY = 12, MOST = 125;
 const MAP = 600;
 
 type Held = [object, unknown];
-interface Shot { t: number; what: Held[] }
+export interface Shot { t: number; what: Held[] }
 type Numbers = Float64Array;
 
 /** What everything that can be reached from these holds, without going into what is in `still`. */
@@ -65,6 +65,14 @@ export class Rewind {
     for (const e of s.entries) for (const l of e.log) still.add(l);
     if (tape) for (const o of tape.still()) still.add(o);
     return { t: s.t, what: shoot([s, ...(tape?.roots ?? []), ...this.also], still) };
+  }
+  /** Everything as it is at this moment. */
+  now() { return this.note(); }
+  /** The last note from before `t`; with `first` the oldest there is. */
+  near(t: number, first = false): Shot | null {
+    if (first) return this.shots[0] ?? null;
+    for (let k = this.shots.length - 1; k >= 0; k--) if (this.shots[k].t <= t + 1e-6) return this.shots[k];
+    return null;
   }
   /** After every tick. */
   take() {

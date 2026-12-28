@@ -20,6 +20,8 @@ import { CircuitModel, smoothLoop, smoothstep } from "@/lib/replay/circuit";
 import { placeTowers } from "@/lib/replay/director";
 import type { CarState } from "@/lib/replay/motion";
 import type { TrackStatus } from "@/lib/replay/types";
+import { OwnCar } from "../own/car";
+import type { OwnModel } from "../own/read";
 import { Eye } from "./eye";
 import { Guide } from "./guide";
 
@@ -68,7 +70,7 @@ export class GameStage extends BaseStage {
   private cloud = 0;
   private air = { track: 30, east: 2, north: 1 };
 
-  static async create(canvas: HTMLCanvasElement, track: Track, play: Play, q: Quality, epoch: number, onStage: (s: string, f: number) => void) {
+  static async create(canvas: HTMLCanvasElement, track: Track, play: Play, q: Quality, epoch: number, onStage: (s: string, f: number) => void, own: OwnModel | null = null) {
     const r = openRenderer(canvas), { session } = play, file = track.c.file;
     onStage("Laying out the circuit", 0.3);
     await breathe();
@@ -84,6 +86,7 @@ export class GameStage extends BaseStage {
       tyre: (_c, _t, i) => session.entries[i]?.car.tyre ?? "MEDIUM",
     }, cars, q, world.W, world.model, world.paint);
     const stage = new GameStage(world, track, play, field, cars, rigs, epoch);
+    if (own) { field.dress(play.me, (stage.own = new OwnCar(r, own, world.W))); stage.dressed = stage.own; }
     onStage("Compiling shaders", 0.9);
     await breathe();
     session.entries.forEach((e, i) => rigs[i].jump(e.car));
@@ -92,6 +95,9 @@ export class GameStage extends BaseStage {
     return stage;
   }
 
+  private dressed: OwnCar | null = null;
+  /** the player's own car file, if one is driven */
+  own: OwnCar | null = null;
   readonly effects: Effects;
   /** every car's laps, for comparing them afterwards */
   readonly tape: Tape;
@@ -161,6 +167,7 @@ export class GameStage extends BaseStage {
     scenery.update(session.lights ? session.lights - 5.7 : 31 + t, flag, flag === "GREEN" ? 1e3 : 0, eye.camera.position);
     field.place();
     const i = this.watching >= 0 ? this.watching : play.me, car = cars[i];
+    eye.fit = i === play.me ? this.dressed : null;
     if (car.shown) eye.update(t, dt, car, field.poses[i], i);
     field.update(t, moved, eye.camera, eye.focus, w.wet, eye.onboard >= 0 && eye.view === "cockpit" && !eye.back ? eye.onboard : -1, eye.onboard);
     scenery.trees.update(eye.camera.position, this.q.name === "ultra" ? 260 : this.q.name === "high" ? 170 : 90);
@@ -191,6 +198,7 @@ export class GameStage extends BaseStage {
   }
 
   dispose() {
+    this.own?.dispose();
     super.dispose();
     this.onFrame = null;
   }

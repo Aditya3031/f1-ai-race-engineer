@@ -15,6 +15,8 @@ import { blank } from "@/lib/game/pose";
 import { teamOf, type Racer } from "@/lib/game/teams";
 import type { CarState } from "@/lib/replay/motion";
 import type { Compound } from "@/lib/game/tyres";
+import { OwnCar } from "../own/car";
+import type { OwnModel } from "../own/read";
 
 /** where the camera stands: direction and distance from the point it looks at, all in metres and degrees */
 interface Spot { yaw: number; pitch: number; far: number; at: [number, number, number]; fov: number }
@@ -98,7 +100,7 @@ export class Showroom {
     this.mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 0 });
   }
 
-  async open(racer: Racer) {
+  async open(racer: Racer, own: Promise<OwnModel | null> = Promise.resolve(null)) {
     setTier(this.low ? 0 : 1);
     const flat = (n: number, colour: boolean) => { const t = new THREE.DataArrayTexture(new Uint8Array(4 * n).fill(128), 1, 1, n); t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; return t; };
     this.W = worldUniforms({ colour: flat(5, true), normal: flat(5, false), mean: Array.from({ length: 5 }, () => new THREE.Vector3(1, 1, 1)) });
@@ -107,7 +109,7 @@ export class Showroom {
     this.model = await loadCar();
     if (this.dead) return;
     this.room(await light);
-    await this.show(racer);
+    await this.show(racer, await own);
     if (this.dead) return;
     this.r.setRenderTarget(this.mirror);
     await this.r.compileAsync(this.scene, this.camera);
@@ -164,8 +166,9 @@ export class Showroom {
     scene.add(key);
   }
 
-  /** Roll in another car. */
-  async show(racer: Racer) {
+  private own: OwnCar | null = null;
+  /** Roll in another car, from a file of the player's if there is one. */
+  async show(racer: Racer, own: OwnModel | null = null) {
     const mine = ++this.wanted, cast = castOf(circuitFacts(63), [racer], 0);
     if (this.field) this.dip = 1;
     const [paint] = await Promise.all([loadPaint(cast, this.low || this.quality === "medium"), this.field && !this.still ? new Promise((r) => setTimeout(r, 230)) : null]);
@@ -177,6 +180,7 @@ export class Showroom {
     const field = new Field(cast, { heat: () => 0, tyre: () => this.tyre }, [this.car, blank(241, null)], q, this.W, this.model, paint);
     this.clear();
     this.field = field;
+    if (own) field.dress(0, (this.own = new OwnCar(this.r, own, this.W)));
     this.paint = paint;
     this.scene.add(field.group);
     (this.floor.material.uniforms.uTint.value as THREE.Color).set(teamOf(racer.team).color);
@@ -185,6 +189,9 @@ export class Showroom {
 
   private clear() {
     if (!this.field) return;
+    this.field.dress(0, null);
+    this.own?.dispose();
+    this.own = null;
     this.scene.remove(this.field.group);
     this.field.group.traverse((o) => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
     for (const t of [this.paint!.sheets, this.paint!.detail, this.paint!.text]) t.dispose();

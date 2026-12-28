@@ -27,6 +27,8 @@ export class Eye {
   /** the car the camera sits on, or -1 */
   onboard = -1;
   cut = true;
+  /** for a car from a file: how far its seat is from the usual one, and where its cameras stand */
+  fit: { seat: THREE.Vector3; cams: { tcam: [number, number]; rear: [number, number]; nose: [number, number] } } | null = null;
   /** a slow crane along the grid before the start, 0 .. 1; negative: off */
   crane = -1;
   private shown = "";
@@ -103,7 +105,8 @@ export class Eye {
     } else {
       const rear = kind === "rear", cockpit = kind === "cockpit", buzz = fast * (0.0014 + 0.001 * smoothstep(9000, 12000, car.rpm));
       const o = rear ? REAR : cockpit ? SEAT : kind === "nose" ? NOSE : TCAM;
-      cam.position.set(o[0], o[1] + wob(t * 23, 6) * buzz, wob(t * 19, 7) * buzz).applyMatrix4(pose.m);
+      const own = this.fit, at = !own ? o : cockpit ? [o[0] + own.seat.x, o[1] + own.seat.y] : rear ? own.cams.rear : kind === "nose" ? own.cams.nose : own.cams.tcam;
+      cam.position.set(at[0], at[1] + wob(t * 23, 6) * buzz, wob(t * 19, 7) * buzz).applyMatrix4(pose.m);
       // eyes lead into the corner
       const yaw = cockpit ? clamp(car.steer * 1.1, -0.3, 0.3) : 0;
       V.set((rear ? -12 : 16) * Math.cos(yaw), o[2], -Math.sin(yaw) * 16).applyQuaternion(pose.q);

@@ -29,8 +29,19 @@ interface Look { layer: number; gloss: number; metal: number; second: number; in
 
 const BODY = ["iA", "iB", "iC", "iH", "iK", "iR"] as const;
 
+/** One car drawn from a file of its own instead of the usual model: see components/game/own. */
+export interface Other {
+  group: THREE.Object3D;
+  /** how far its seat is from the usual car's */
+  seat: THREE.Vector3;
+  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number; tyre: string; lamp: number }): void;
+}
+
 export class Field {
   readonly group = new THREE.Group();
+  /** the car that looks different, and which one it is */
+  private other: { i: number; car: Other; driver: THREE.InstancedMesh; attrs: Lod["attrs"] } | null = null;
+  private paintwork: THREE.Material;
   readonly poses: CarPose[];
   /** estimated brake heat of each car, 0..1 */
   readonly heat: Float32Array;
@@ -38,6 +49,7 @@ export class Field {
   watched = -1;
   changed = false;
   private lods: Lod[] = [];
+  private body: THREE.BufferGeometry;
   /** the others as they appear in its reflections */
   private echo: Lod | null = null;
   private spin: Float32Array;
@@ -61,7 +73,8 @@ export class Field {
         ring: new THREE.Color(l.sheet === "redbull" ? "#d3142b" : luma(l.primary) > 0.1 ? l.primary : l.accent),
       };
     });
-    const bm = bodyMaterial(W, paint), wm = wheelMaterial(W, paint);
+    const bm = (this.paintwork = bodyMaterial(W, paint)), wm = wheelMaterial(W, paint);
+    this.body = model[0].body;
     for (const g of model) this.lods.push(this.makeLod(g, N, bm, wm));
     if (q.shine[0]) {
       const g = model[2];
@@ -95,6 +108,21 @@ export class Field {
     return { body: mk(g.body, bm, N), flap: mk(g.flap, bm, N), wf: mk(g.wheelF, wm, N * 2), wr: mk(g.wheelR, wm, N * 2), n: 0, attrs };
   }
 
+  /** Draw one car from its own file. */
+  dress(i: number, car: Other | null) {
+    if (this.other) { this.group.remove(this.other.car.group, this.other.driver); this.other.driver.geometry.dispose(); this.other.driver.dispose(); }
+    this.other = null;
+    if (!car) return;
+    // the driver is the one from the usual car, moved to this one's seat
+    const g = driverOf(this.body), attrs: Lod["attrs"] = {}, driver = new THREE.InstancedMesh(g, this.paintwork, 1);
+    for (const k of BODY) { attrs[k] = new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute; g.setAttribute(k, attrs[k]); }
+    driver.frustumCulled = false;
+    driver.castShadow = driver.receiveShadow = true;
+    driver.renderOrder = -5;
+    this.other = { i, car, driver, attrs };
+    this.group.add(car.group, driver);
+  }
+
   /** Put every car where it is now. Comes before the cameras, which look at these. */
   place() {
     this.cars.forEach((c, i) => { if (c.shown) place(c, this.poses[i]); });
@@ -107,6 +135,7 @@ export class Field {
     this.frustum.setFromProjectionMatrix(M1.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const zoom = 40 / cam.fov;
     if (this.echo) this.watch(cam, zoom, onboard);
+    if (this.other) this.other.car.group.visible = this.other.driver.visible = false;
     this.cars.forEach((c, i) => {
       const pose = this.poses[i];
       if (!c.shown) return;
@@ -120,7 +149,8 @@ export class Field {
       this.ball.center.copy(pose.pos);
       if (far > 45 && pose.pos.distanceTo(focus) > 40 && !this.frustum.intersectsSphere(this.ball)) return;
       this.heat[i] = size < 90 ? this.facts.heat(c, t, i) : 0;
-      this.put(this.lods[size < this.q.carLod[0] || i === hideHelmetOf ? 0 : size < this.q.carLod[1] ? 1 : 2], i, t, v, wet, i === hideHelmetOf);
+      if (this.other?.i === i) this.wear(i, t, v, wet, i === hideHelmetOf);
+      else this.put(this.lods[size < this.q.carLod[0] || i === hideHelmetOf ? 0 : size < this.q.carLod[1] ? 1 : 2], i, t, v, wet, i === hideHelmetOf);
       if (this.echo && this.watched >= 0 && i !== this.watched && pose.pos.distanceToSquared(this.poses[this.watched].pos) < 50 * 50) this.put(this.echo, i, t, v, wet, false);
     });
     for (const l of all) {
@@ -154,20 +184,39 @@ export class Field {
     this.watched = best;
   }
 
+  /** The car that is drawn from its own file moves the way the others do. */
+  private wear(i: number, t: number, v: number, wet: number, noHelmet: boolean) {
+    const c = this.cars[i], { car, driver, attrs } = this.other!, g = clamp(c.latAccel / 9.81, -5, 5), press = 0.009 + 0.008 * (v / 90) ** 2;
+    wheelBase(c, M2);
+    car.group.visible = driver.visible = true;
+    this.colours(attrs, 0, i, t, wet, noHelmet);
+    for (const k of BODY) attrs[k].needsUpdate = true;
+    driver.setMatrixAt(0, M1.makeTranslation(car.seat).premultiply(this.poses[i].m));
+    driver.instanceMatrix.needsUpdate = true;
+    car.place(this.poses[i].m, M2, V3.setFromMatrixColumn(M2, 1), {
+      steer: c.steer, lift: c.lift, turn: c.turn, spin: this.spin[i], flat: [-1, 1, -1, 1].map((s) => press * (1 + g * 0.09 * s)), drag: g * -0.0045, blur: clamp((v - 5) / 16, 0, 1), tyre: this.facts.tyre(c, t, i),
+      lamp: wet > 0.25 || c.inPit ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0,
+    });
+  }
+
+  /** What tells one car from another, and what its driver is doing. */
+  private colours(A: Lod["attrs"], k: number, i: number, t: number, wet: number, noHelmet: boolean) {
+    const c = this.cars[i], P = this.looks[i], rainLight = wet > 0.25 || c.inPit ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0, gear = Math.max(0, Math.min(8, c.gear ?? 0));
+    A.iA.setXYZW(k, P.layer, P.gloss, P.metal, P.second + 2 * gear);
+    A.iB.setXYZW(k, P.ink.r, P.ink.g, P.ink.b, rainLight);
+    A.iC.setXYZW(k, P.number.r, P.number.g, P.number.b, noHelmet ? 1 : 0);
+    A.iH.setXYZW(k, P.helmet.r, P.helmet.g, P.helmet.b, i);
+    A.iR.setXYZW(k, c.steer, clamp(c.steer * 1.6, -0.4, 0.4), (c.latAccel / 9.81) * 0.03, clamp((c.rpm - 9000) / 2800, 0, 1));
+  }
+
   /** Add one car to a level of detail. */
   private put(lod: Lod, i: number, t: number, v: number, wet: number, noHelmet: boolean) {
     const c = this.cars[i], pose = this.poses[i], m = M1, w = M2, k = lod.n++;
     lod.body.setMatrixAt(k, pose.m);
     m.makeRotationZ(0.53 * this.flapState[i]).setPosition(HINGE).multiply(M3.makeTranslation(-HINGE.x, -HINGE.y, 0)).premultiply(pose.m);
     lod.flap.setMatrixAt(k, m);
-    const A = lod.attrs, P = this.looks[i];
-    const rainLight = wet > 0.25 || c.inPit ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0;
-    const gear = Math.max(0, Math.min(8, c.gear ?? 0)), g = c.latAccel / 9.81;
-    A.iA.setXYZW(k, P.layer, P.gloss, P.metal, P.second + 2 * gear);
-    A.iB.setXYZW(k, P.ink.r, P.ink.g, P.ink.b, rainLight);
-    A.iC.setXYZW(k, P.number.r, P.number.g, P.number.b, noHelmet ? 1 : 0);
-    A.iH.setXYZW(k, P.helmet.r, P.helmet.g, P.helmet.b, i);
-    A.iR.setXYZW(k, c.steer, clamp(c.steer * 1.6, -0.4, 0.4), g * 0.03, clamp((c.rpm - 9000) / 2800, 0, 1));
+    const A = lod.attrs, P = this.looks[i], g = c.latAccel / 9.81;
+    this.colours(A, k, i, t, wet, noHelmet);
     // wheels ride on the road: they take the pose without body pitch and roll
     wheelBase(c, w);
     const comp = Math.max(0, COMPOUNDS.indexOf(this.facts.tyre(c, t, i) as (typeof COMPOUNDS)[number]));
@@ -189,6 +238,16 @@ export class Field {
       (front ? A.uf : A.ur).setXYZW(k * 2 + (j % 2), up.x, up.y, up.z, flat);
     }
   }
+}
+
+/** Helmet, suit and gloves out of the usual car, without the steering wheel between the hands. */
+function driverOf(body: THREE.BufferGeometry) {
+  const P = body.getAttribute("position").array, D = body.getAttribute("aD").array, I = body.index!.array, keep: number[] = [];
+  for (let t = 0; t < I.length; t += 3) {
+    const i = I[t], zone = D[i * 4] % 32, kind = D[i * 4] >> 5, z = (P[I[t] * 3 + 2] + P[I[t + 1] * 3 + 2] + P[I[t + 2] * 3 + 2]) / 3;
+    if (zone === 4 || zone === 12 || (kind === 3 && zone === 2 && Math.abs(z) > 0.098)) keep.push(I[t], I[t + 1], I[t + 2]);
+  }
+  return share(body).setIndex(keep);
 }
 
 /** The same shape for a second set of instances. */

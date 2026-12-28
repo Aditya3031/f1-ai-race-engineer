@@ -14,6 +14,7 @@ Read this first to continue the work. Kept up to date after every milestone.
 | Race replays (`/replay`) | Works; three real races. Needs one more look after the hairpin levelling (see open points) |
 | Driving (`/play`) | Own physics at a fixed 60 steps a second, keyboard, controller, wheel, driving help in three levels |
 | Main menu, garage view, settings | Works |
+| Your own car files | Garage → Car → "Open a car file": a .glb stays on the computer; wheels, steering wheel, driver, cameras and shading are worked out from its shape. Six different files tried |
 | Opponents | 19 computer drivers that race, overtake, defend, stop for tyres and react to rain |
 | Race rules | Start lights, track limits, penalties, DRS, pit lane, tyre strategy, damage, qualifying, sprint, points |
 | Online | Race server in `server/`; lobbies with codes, public lobbies, two in one team, up to 20 people, championship for two with standings, reconnection, team radio, team-mate telemetry, lap comparison |
@@ -26,10 +27,12 @@ Read this first to continue the work. Kept up to date after every milestone.
 
 ## Next, in this order
 
-1. Garage: load your own car file from the computer (never uploaded); the generic 2026 car (CC-BY, may be published with credit) reduced and added.
-2. Career for one player on the same season books (`frontend/lib/game/season.ts`), sound sliders wired to the engine, pit crew at the box, safety car.
-3. Checks: replay after `levelHairpins`, weak graphics (Low, Intel), phone size, controller, memory, production frame rates.
-4. Documents: DEVLOG, ROADMAP status table, hand-over note.
+1. Real crashes (asked for on 28 Dec 2026): damage by part, wings and wheels that break off, loose parts on the road, cars thrown into the air and over, damage felt in steering and speed, retirements.
+2. Safety car and virtual safety car for stranded cars, pit crew at the box.
+3. More detail on the car model; the generic 2026 car (CC-BY, may be published with credit) reduced and added.
+4. Career for one player on the same season books (`frontend/lib/game/season.ts`), sound sliders wired to the engine, crash sounds.
+5. Checks: replay after `levelHairpins`, weak graphics (Low, Intel), phone size, controller, memory, production frame rates.
+6. Documents: DEVLOG, ROADMAP status table, hand-over note.
 
 ## Known bugs and gaps
 

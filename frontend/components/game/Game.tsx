@@ -18,6 +18,7 @@ import { Pause } from "./Pause";
 import { Results } from "./Results";
 import { Ready } from "./Ready";
 import { Photo, photoOf } from "./menu/Event";
+import { chosenCar, modelOf } from "./own/choice";
 
 const QKEY = "race.quality";
 export function chosenQuality(): QualityName {
@@ -61,12 +62,12 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
     setScreen("ready");
     say("Loading the circuit", 0.08);
     (async () => {
-      const q = quality ?? chosenQuality(), track = await loadTrack(opt.circuit);
+      const q = quality ?? chosenQuality(), [track, own] = await Promise.all([loadTrack(opt.circuit), modelOf(chosenCar(), q).catch((e: Error) => { console.warn(e.message); return null; })]);
       if (dead) return;
       const { setup, me } = setupOf(opt, again * 7919 + Math.floor(Date.now() / 1000) % 100000, leg, grid.current), session = new Session(track, setup);
       input = new Input(loadMapping());
       const solo = new Solo(session, me, input), f = track.c.file;
-      const s = await GameStage.create(el, track, solo, QUALITY[q], epochOf(track.facts, opt.hour, f.lat, f.lon), say);
+      const s = await GameStage.create(el, track, solo, QUALITY[q], epochOf(track.facts, opt.hour, f.lat, f.lon), say, own);
       if (dead) { s.dispose(); return; }
       stage = s;
       s.guide.mode = opt.line;

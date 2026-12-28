@@ -9,7 +9,7 @@ import { SHINE_PARS } from "./shine";
 type Shader = { fragmentShader: string; vertexShader: string; uniforms: Record<string, THREE.IUniform> };
 
 /** Cars take the distant shadow map and the floodlight map too, but not ground wetness or land cover. */
-function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
+export function carLight(s: Shader, W: WorldUniforms, lite: boolean) {
   Object.assign(s.uniforms, W);
   s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW;").replace(
     "#include <project_vertex>",

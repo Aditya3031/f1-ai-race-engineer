@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { liveryFor, type Livery } from "@/lib/replay/livery";
 import type { Manifest } from "@/lib/replay/types";
+import { dashPrint } from "./dash";
 
 export interface CarPaint {
   /** a layer per team */
@@ -9,6 +10,8 @@ export interface CarPaint {
   detail: THREE.Texture;
   /** R: lettering, G: its outline */
   text: THREE.Texture;
+  /** the steering wheel's face and digits: see dash.ts */
+  dash: THREE.Texture;
   teams: { team: string; look: Livery }[];
 }
 
@@ -68,7 +71,7 @@ export async function loadPaint(m: Manifest, small: boolean): Promise<CarPaint> 
   detail.minFilter = THREE.LinearMipmapLinearFilter;
   detail.anisotropy = small ? 2 : 8;
   detail.needsUpdate = true;
-  return { sheets, detail, text: lettering(m, teams.map((t) => t.look.word)), teams };
+  return { sheets, detail, text: lettering(m, teams.map((t) => t.look.word)), dash: dashPrint(small), teams };
 }
 
 function lettering(m: Manifest, words: string[]) {

@@ -210,6 +210,6 @@ export class Eye {
 const MID = new THREE.Vector3();
 const B = new THREE.Vector3(), BOOTH = { x: 0, y: 0, z: 0, kind: "low" } as Tower;
 /** on the car: forward, up, and how far down it looks over 16 m */
-const TCAM = [-0.42, 1.1, -1.25], SEAT = [0.03, 0.735, -2.2], NOSE = [1.62, 0.5, -0.75], REAR = [-0.62, 1.13, -0.95];
+const TCAM = [-0.30, 1.16, -2.3], SEAT = [0.03, 0.765, -2.6], NOSE = [2.02, 0.62, -1.7], REAR = [-0.62, 1.13, -0.95];
 const F = new THREE.Vector3(), S = new THREE.Vector3(), A = new THREE.Vector3(), U = new THREE.Vector3(), V = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const TURN = new THREE.Euler(), SHAKE = new THREE.Quaternion();

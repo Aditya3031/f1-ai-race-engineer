@@ -1,9 +1,11 @@
 /** What the cars are made of: paint and bare carbon, lettering, tyres, wheel covers, hot brakes. */
 import * as THREE from "three";
 import { WHEEL_R } from "./car";
+import { DASH } from "./dash";
 import { TEXT, TEXT_TOP, type CarPaint } from "./paint";
 import { lampLight } from "./lamps";
 import { lightsBegin, liteTier, NEAR_SHADOW, WORLD_PARS, type WorldUniforms } from "./shared";
+import { RIG } from "./rig";
 import { SHINE_PARS } from "./shine";
 
 type Shader = { fragmentShader: string; vertexShader: string; uniforms: Record<string, THREE.IUniform> };
@@ -66,35 +68,21 @@ const make = (lite: boolean, gloss: number) =>
 /** `breaks`: how parts vanish and bend when cars can be damaged, see breaks.ts. */
 export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
   const lite = liteTier(), m = make(lite, 0.4);
-  const own = { uSheet: { value: P.sheets }, uDetail: { value: P.detail }, uText: { value: P.text } };
+  const own = { uSheet: { value: P.sheets }, uDetail: { value: P.detail }, uText: { value: P.text }, uDash: { value: P.dash } };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
     carLight(s, W, lite);
     s.vertexShader = s.vertexShader
       .replace("#include <common>", /* glsl */ `#include <common>
-        attribute vec4 aD, iA, iB, iC, iH, iK, iR;
+        attribute vec4 aD, iA, iB, iC, iH;
         flat varying vec4 vA, vB, vC, vH, vZ; varying vec3 vP, vNo; varying vec3 vD; flat varying vec3 vEye;${breaks ? `\n#define BREAKS\n${breaks}` : ""}
-        vec3 spin(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
-        // suspension arms and uprights follow the road, the driver follows the wheel
-        void rig(inout vec3 p, inout vec3 n){
-          float kind = floor(aD.x / 32.0 + 0.001), w = aD.w / 255.0; bool right = p.z > 0.0;
-          if (kind < 0.5) return;
-          float dy = kind < 1.5 || (kind > 4.5 && kind < 5.5) ? (right ? iK.y : iK.x) : (right ? iK.w : iK.z);
-          #ifdef BREAKS
-            // arms whose wheel has been torn off hang down, bent backwards
-            if (kind < 2.5 && off((kind < 1.5 ? 4.0 : 6.0) + (right ? 1.0 : 0.0))) { p += w * w * vec3(-0.30, -0.15, right ? -0.10 : 0.10) + w * vec3(0.0, 0.02 * sin(p.x * 40.0), 0.0); return; }
-          #endif
-          if (kind < 2.5) p.y += w * dy;
-          else if (kind < 3.5) { vec3 c = vec3(0.4, 0.578, 0.0), k = vec3(-0.9131, 0.4078, 0.0); float a = clamp(iR.x * 5.5, -2.4, 2.4) * w; p = c + spin(p - c, k, a); n = spin(n, k, a); }
-          else if (kind < 4.5) { vec3 c = vec3(-0.03, 0.6, 0.0); p = c + spin(spin(p - c, vec3(0.0, 1.0, 0.0), iR.y), vec3(1.0, 0.0, 0.0), iR.z); n = spin(spin(n, vec3(0.0, 1.0, 0.0), iR.y), vec3(1.0, 0.0, 0.0), iR.z); }
-          else { p.y += dy; if (kind < 5.5) { vec3 c = vec3(1.8, 0.36, right ? 0.835 : -0.835); p = c + spin(p - c, vec3(0.0, 1.0, 0.0), iR.x); n = spin(n, vec3(0.0, 1.0, 0.0), iR.x); } }
-        }`)
+        ${RIG}`)
       .replace("#include <beginnormal_vertex>", /* glsl */ `#include <beginnormal_vertex>
         vec3 rigged = position; rig(rigged, objectNormal);
         #ifdef BREAKS
           breaks(rigged);
         #endif
-        vZ = vec4(mod(aD.x + 0.01, 32.0), 0.0, 0.0, 0.0); vA = iA; vB = iB; vC = iC; vH = iH; vH.w = iH.w; vZ.y = iR.w;
+        vZ = vec4(mod(aD.x + 0.01, 32.0), 0.0, 0.0, 0.0); vA = iA; vB = iB; vC = iC; vH = iH; vH.w = iH.w; vZ.y = iR.w; vZ.w = floor(aD.x / 32.0 + 0.001);
         #ifdef BREAKS
           vZ.z = hurtOf();
         #endif
@@ -107,11 +95,13 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
       .replace("#include <common>", /* glsl */ `#include <common>
         flat varying vec4 vA, vB, vC, vH, vZ; varying vec3 vP, vNo; varying vec3 vD; flat varying vec3 vEye;
         uniform highp sampler2DArray uSheet; uniform sampler2D uDetail, uText;
-        const vec2 ATLAS = vec2(${f(TEXT.w)}, ${f(TEXT.h)});`)
+        const vec2 ATLAS = vec2(${f(TEXT.w)}, ${f(TEXT.h)});
+        const vec3 KNOB[8] = vec3[8](vec3(0.55, 0.012, 0.012), vec3(0.62, 0.40, 0.012), vec3(0.02, 0.33, 0.05), vec3(0.015, 0.10, 0.50), vec3(0.62), vec3(0.60, 0.14, 0.008), vec3(0.13), vec3(0.018));`)
+      .replace("void main() {", `${DASH}\nvoid main() {`)
       .replace("#include <color_fragment>", /* glsl */ `
         zone = floor(vZ.x); glow = vec3(0.0); bumpH = 0.0; selfAo = vD.x; cc = 0.0; ccr = 0.05; mtl = 0.0;
         px = max(1e-5, max(length(dFdx(vP)), length(dFdy(vP))));
-        if (vC.w > 0.5 && zone > 3.5 && zone < 4.5) discard; // the camera is inside this helmet
+        if (mod(vC.w, 2.0) > 0.5 && (zone > 3.5 && zone < 4.5 || vZ.w > 3.5 && vZ.w < 4.5)) discard; // the camera is inside this helmet
         float side = vP.z < 0.0 ? -1.0 : 1.0, az = abs(vP.z);
         vec2 bodyUv = vec2((vP.x + 2.5) / 5.5, vD.z * 0.66667);
         vec2 q = bodyUv;
@@ -119,7 +109,8 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
         else if (zone > 8.5 && zone < 9.5) q = vec2(0.5 + clamp(az, 0.002, 0.498) * 0.5, vP.x > -2.245 && vP.y < 0.853 ? (512.0 + 128.0 * clamp((-1.96 - vP.x) / 0.3, 0.02, 0.98)) / 768.0 : (640.0 + 128.0 * clamp((-2.23 - vP.x) / 0.185, 0.02, 0.98)) / 768.0);
         else if (zone > 9.5 && zone < 10.5) q = vec2(0.75 + 0.125 * clamp((-1.93 - vP.x) / 0.56, 0.01, 0.99), (512.0 + 256.0 * clamp((0.94 - vP.y) / 0.65, 0.01, 0.99)) / 768.0);
         else if (zone > 13.5 && zone < 14.5) q = vec2(0.875 + 0.125 * clamp((2.81 - vP.x) / 0.55, 0.01, 0.99), (512.0 + 256.0 * clamp((0.335 - vP.y) / 0.3, 0.01, 0.99)) / 768.0);
-        else if (zone > 11.5 && zone < 12.5) q = vec2((0.9 + 2.5) / 5.5, 0.1);
+        else if (zone > 11.5 && zone < 12.5 || zone > 25.5 && zone < 28.5) q = vec2((0.9 + 2.5) / 5.5, 0.1);
+        else if (zone > 14.5 && zone < 15.5) q = vec2((-0.55 + 2.5) / 5.5, 0.05);
         vec4 sheet = texture(uSheet, vec3(q, vA.x));
         bool painted = zone < 0.5 || (zone > 7.5 && zone < 10.5) || (zone > 13.5 && zone < 14.5);
 
@@ -204,24 +195,29 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
         }
         else if (zone < 5.5) { pc = vec3(0.10, 0.004, 0.003); glow = vec3(8.0, 0.10, 0.04) * vB.w; cc = 1.0; }
         else if (zone < 6.5) { pc = mix(vec3(0.012), vec3(0.72, 0.68, 0.02), mod(vA.w, 2.0)); rgh = 0.4; }
-        else if (zone < 7.5) {
-          // steering wheel: rev lights and gear come from the recorded telemetry
-          vec2 d = vP.xy - vec2(0.4, 0.578); vec2 s = vec2(vP.z / 0.058, (d.x * 0.4078 + d.y * 0.9131 - 0.01) / 0.04);
-          pc = vec3(0.012); rgh = 0.5; cc = 0.0;
-          float i = floor((s.x * 0.5 + 0.5) * 15.0), cx = abs(fract((s.x * 0.5 + 0.5) * 15.0) - 0.5);
-          if (s.y > 0.68 && s.y < 0.94 && cx < 0.36) glow = (i < 5.0 ? vec3(0.05, 1.0, 0.1) : i < 10.0 ? vec3(1.0, 0.05, 0.03) : vec3(0.12, 0.2, 1.0)) * (i < vZ.y * 15.0 ? 2.6 : 0.03);
-          if (abs(s.x) < 0.6 && s.y > -0.8 && s.y < 0.52) {
-            glow = vec3(0.006, 0.010, 0.016); vec2 t = vec2(s.x / 0.62 + 0.5, (0.42 - s.y) / 1.1);
-            float gear = floor(vA.w * 0.5);
-            if (t.x > 0.02 && t.x < 0.98 && t.y > 0.02 && t.y < 0.98) glow += vec3(1.0, 0.95, 0.75) * textureLod(uText, (vec2(gear * ${f(DW)}, ${f(digitTop)}) + t * vec2(${f(DW)}, ${f(DH)})) / ATLAS, 0.0).r;
-            if (abs(s.x) > 0.36) glow += vec3(0.1, 0.5, 0.6) * step(0.55, fract(s.y * 3.2)) * step(0.4, fract(s.x * 9.0)) * 0.5;
-          } else if (abs(s.x) > 0.64 && s.y < 0.6) { vec2 b = fract(vec2(s.x * 3.0, s.y * 1.6)) - 0.5; float k = floor(s.y * 1.6) + floor(s.x * 3.0); if (length(b) < 0.3) pc = mod(k, 3.0) < 0.5 ? vec3(0.6, 0.03, 0.02) : mod(k, 3.0) < 1.5 ? vec3(0.02, 0.3, 0.6) : vec3(0.6, 0.45, 0.02); }
-        }
+        else if (zone < 7.5) { pc = vec3(0.008); rgh = 0.2; cc = 0.35; ccr = 0.08; glow = screen(onWheel(), vA.w, vZ.y, floor(vC.w * 0.5)); }
         else if (zone < 11.5) { pc = vec3(0.75, 0.78, 0.8); mtl = 1.0; rgh = 0.05; cc = 0.0; }
-        else if (zone < 12.5) { // race suit: dark cloth with folds and team-coloured sleeves
-          float fold = 0.5 * (texture2D(uNoise, vP.xy * 1.9).g + texture2D(uNoise, vP.zy * 1.9 + 0.31).g); float cuff = smoothstep(0.30, 0.31, vP.x);
-          pc = mix(sheet.rgb * 0.42, vec3(0.012), cuff) * (0.7 + 0.6 * fold); rgh = 0.92; cc = 0.0; bumpH = (fold - 0.5) * 0.012; }
-        else if (zone > 14.5) {
+        else if (zone < 12.5) { // race suit: cloth in the team's colour, a band of the second one round the arms
+          float fold = 0.5 * (texture2D(uNoise, vP.xy * 1.9).g + texture2D(uNoise, vP.zy * 1.9 + 0.31).g);
+          pc = mix(sheet.rgb * 0.55 + 0.004, vB.rgb * 0.6 + 0.01, step(0.5, vD.y)) * (0.75 + 0.5 * fold); rgh = 0.92; cc = 0.0; sheen = 0.6; bumpH = (fold - 0.5) * 0.008; }
+        else if (zone > 14.5 && zone < 15.5) { // halo: painted outside, black towards the driver
+          float k = smoothstep(0.4, 0.6, vD.y);
+          pc = mix(vec3(0.013), mix(carbon, sheet.rgb, sheet.a), k); mtl = vA.z * k * sheet.a; rgh = mix(0.55, mix(0.62, 0.36, vA.y), k); cc = mix(0.12, mix(0.25, 1.0, vA.y), k); ccr = mix(0.3, mix(0.35, 0.05, vA.y), k); sheen = mix(0.5, 1.0, k); }
+        else if (zone > 16.5 && zone < 17.5) { // the steering wheel's face
+          pc = mix(vec3(0.0125) * mix(1.0, weave, 0.35), vec3(0.62), printed(onWheel())); rgh = 0.55; cc = 0.1; ccr = 0.4; }
+        else if (zone > 17.5 && zone < 18.5) { pc = vec3(0.017); rgh = 0.82; cc = 0.0; sheen = 0.7; }
+        else if (zone > 25.5 && zone < 26.5) { // gloves: knitted back in the team's colour, suede inside
+          vec2 k = fract((abs(vNo.y) > 0.6 ? vP.xz : vP.xy) / 0.0021) - 0.5; float knit = 1.0 - smoothstep(0.15, 0.5, px / 0.0021);
+          vec3 back = sheet.rgb * 0.42 + 0.006, hem = vB.rgb * 0.7 + 0.01;
+          pc = vD.y > 0.75 ? hem : vD.y > 0.12 ? back : vec3(0.018); pc *= 1.0 - 0.5 * knit * dot(k, k) * 4.0 * step(0.12, vD.y); rgh = 0.9; cc = 0.0; sheen = 0.5; }
+        else if (zone > 26.5 && zone < 27.5) { // belts
+          float rib = 1.0 - smoothstep(0.2, 0.6, px / 0.0016), k = mod(vA.x, 3.0);
+          pc = (k < 0.5 ? vec3(0.30, 0.012, 0.014) : k < 1.5 ? vec3(0.02, 0.045, 0.20) : vec3(0.035)) * (1.0 - 0.45 * rib * abs(fract(vP.z / 0.0016) - 0.5) * 2.0); rgh = 0.8; cc = 0.0; sheen = 0.6; }
+        else if (zone > 27.5 && zone < 28.5) { // cushion: a painted lid on dark foam
+          float k = edge((vD.y - 0.5) * 0.012), grain = texture2D(uNoise, vP.xz * 6.0 + vP.y * 5.0).g; pc = mix(vec3(0.011) * (0.7 + 0.6 * grain), sheet.rgb * 0.8, k) * (1.0 - 0.6 * edge(0.0012 - abs((vD.y - 0.5) * 0.012))); rgh = mix(0.85, 0.5, k); cc = 0.3 * k; ccr = 0.3; sheen = mix(0.5, 0.9, k); }
+        else if (zone > 28.5 && zone < 29.5) { float i = floor(vD.y * 8.0); pc = KNOB[int(clamp(i < 4.0 && vP.z < 0.0 ? mod(i + 2.0, 6.0) : i, 0.0, 7.0))]; rgh = 0.45; cc = 0.3; ccr = 0.25; }
+        else if (zone > 29.5) { pc = vec3(0.0125) * mix(1.0, weave, 0.5); rgh = 0.62; cc = 0.0; sheen = 0.5; }
+        else if (zone > 15.5 && zone < 16.5) {
           // a broken end: torn layers of carbon round a honeycomb core
           vec2 h = vP.zy / 0.011; h.x += 0.5 * mod(floor(h.y), 2.0); vec2 c = fract(h) - 0.5; float cell = smoothstep(0.30, 0.46, max(abs(c.x), abs(c.y)));
           float n = texture2D(uNoise, vP.zy * 7.0).g, f = texture2D(uNoise, vec2(vP.z * 31.0, vP.y * 3.0)).r;

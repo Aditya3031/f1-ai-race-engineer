@@ -9,11 +9,13 @@
 import * as THREE from "three";
 import type { CarState, Harm } from "@/lib/replay/motion";
 import type { Manifest } from "@/lib/replay/types";
-import { BREAKS, breakShadow, twice, type Broken } from "./breaks";
+import { BREAKS, twice, type Broken } from "./breaks";
 import { AXLE_F, AXLE_R, HINGE, TRACK_F, TRACK_R, WHEEL_R, type CarLevel } from "./car";
 import { bodyMaterial, wheelMaterial } from "./carlook";
+import { told } from "./dash";
 import { COMPOUNDS, type CarPaint } from "./paint";
 import type { Quality } from "./quality";
+import { carShadow } from "./rig";
 import { SafetyCar, type Coupe } from "./safetycar";
 import type { WorldUniforms } from "./shared";
 import { SHINE } from "./shine";
@@ -46,7 +48,7 @@ export class Field {
   readonly rubber: THREE.Material;
   /** what is told to the shader of each car: more when cars can break */
   readonly keys: string[];
-  private shadow: THREE.Material | null;
+  private shadow: THREE.Material;
   readonly poses: CarPose[];
   /** estimated brake heat of each car, 0..1 */
   readonly heat: Float32Array;
@@ -68,7 +70,7 @@ export class Field {
   constructor(manifest: Manifest, private facts: CarFacts, private cars: CarState[], private q: Quality, W: WorldUniforms, model: CarLevel[] | Broken[], paint: CarPaint, coupe: Coupe | null = null) {
     const N = manifest.drivers.length, breaks = "loose" in model[0];
     this.keys = breaks ? [...LOOKS, "iD"] : LOOKS;
-    this.shadow = breaks ? breakShadow() : null;
+    this.shadow = carShadow(breaks ? BREAKS : "");
     this.spin = new Float32Array(cars.length);
     this.heat = new Float32Array(cars.length);
     this.poses = cars.map(() => ({ m: new THREE.Matrix4(), pos: new THREE.Vector3(), q: new THREE.Quaternion(), fwd: new THREE.Vector3(1, 0, 0), right: new THREE.Vector3(0, 0, 1), up: new THREE.Vector3(0, 1, 0) }));
@@ -108,7 +110,7 @@ export class Field {
       m.frustumCulled = false;
       m.castShadow = m.receiveShadow = true;
       m.renderOrder = -5; // nearest first
-      if (this.shadow && mat === bm) m.customDepthMaterial = this.shadow;
+      if (mat === bm) m.customDepthMaterial = this.shadow;
       m.count = 0;
       this.group.add(m);
       return m;
@@ -126,6 +128,7 @@ export class Field {
     for (const k of this.keys) { attrs[k] = new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute; g.setAttribute(k, attrs[k]); }
     driver.frustumCulled = false;
     driver.castShadow = driver.receiveShadow = true;
+    driver.customDepthMaterial = this.shadow;
     driver.renderOrder = -5;
     this.other = { i, car, driver, attrs };
     this.group.add(car.group, driver);
@@ -206,9 +209,9 @@ export class Field {
   /** What tells one car from another, and what its driver is doing. */
   colours(A: Lod["attrs"], k: number, i: number, t: number, wet: number, noHelmet: boolean) {
     const c = this.cars[i], P = this.looks[i], rainLight = wet > 0.25 || c.inPit || c.harm?.dead ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0, gear = Math.max(0, Math.min(8, c.gear ?? 0));
-    A.iA.setXYZW(k, P.layer, P.gloss, P.metal, P.second + 2 * gear);
+    A.iA.setXYZW(k, P.layer, P.gloss, P.metal, told(P.second, gear, c.speed, c.charge));
     A.iB.setXYZW(k, P.ink.r, P.ink.g, P.ink.b, rainLight);
-    A.iC.setXYZW(k, P.number.r, P.number.g, P.number.b, noHelmet ? 1 : 0);
+    A.iC.setXYZW(k, P.number.r, P.number.g, P.number.b, (noHelmet ? 1 : 0) + 2 * ((c.place ?? 0) + 64 * (c.lap ?? 0)));
     A.iH.setXYZW(k, P.helmet.r, P.helmet.g, P.helmet.b, i);
     A.iR.setXYZW(k, c.steer, clamp(c.steer * 1.6, -0.4, 0.4), (c.latAccel / 9.81) * 0.03, clamp((c.rpm - 9000) / 2800, 0, 1));
     const h = c.harm;
@@ -254,12 +257,12 @@ export class Field {
   }
 }
 
-/** Helmet, suit and gloves out of the usual car, without the steering wheel between the hands. */
+/** Helmet, arms, chest and belts out of the usual car, without the steering wheel between the hands or the legs below it. */
 function driverOf(body: THREE.BufferGeometry) {
   const P = body.getAttribute("position").array, D = body.getAttribute("aD").array, I = body.index!.array, keep: number[] = [];
   for (let t = 0; t < I.length; t += 3) {
-    const i = I[t], zone = D[i * 4] % 32, kind = D[i * 4] >> 5, z = (P[I[t] * 3 + 2] + P[I[t + 1] * 3 + 2] + P[I[t + 2] * 3 + 2]) / 3;
-    if (zone === 4 || zone === 12 || (kind === 3 && zone === 2 && Math.abs(z) > 0.098)) keep.push(I[t], I[t + 1], I[t + 2]);
+    const i = I[t], zone = D[i * 4] % 32, kind = D[i * 4] >> 5;
+    if (kind === 4 || kind === 7 || ((zone === 12 || zone === 27) && P[i * 3] < 0.4)) keep.push(I[t], I[t + 1], I[t + 2]);
   }
   return share(body).setIndex(keep);
 }

@@ -2,7 +2,7 @@
 import { emptySample } from "@/lib/replay/data";
 import type { CarState } from "@/lib/replay/motion";
 import type { ReplayDriver } from "@/lib/replay/types";
-import { CG, ORIGIN, TICK, type Car } from "./car";
+import { CG, ORIGIN, STORE, TICK, type Car } from "./car";
 import { quatOf, spun } from "./rigid";
 
 const HALF_BASE = 1.8, HALF_TRACK = 0.81;
@@ -126,6 +126,7 @@ export class Rig {
     }
     o.speed = Math.hypot(o.vx, o.vy) * 3.6;
     o.gear = c.gear;
+    o.charge = c.ers / STORE;
     o.brake = c.stop > 0.04;
     o.drs = c.flap > 0.5;
     o.s = c.mid.s;

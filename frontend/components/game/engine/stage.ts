@@ -184,7 +184,7 @@ export class GameStage extends BaseStage {
   /** Everything that depends on the state of the race, in order. */
   step(dt: number, moved: number) {
     const { field, eye, cars, play } = this, { session } = play, { W, scenery, lamps } = this.world, t = session.t, w = session.weather;
-    session.entries.forEach((e, i) => { if (e.out) cars[i].shown = false; else this.rigs[i].draw(e.car, this.f); });
+    session.entries.forEach((e, i) => { if (e.out) cars[i].shown = false; else { this.rigs[i].draw(e.car, this.f); cars[i].place = e.pos; cars[i].lap = Math.max(0, e.laps + 1); } });
     this.sky2(t, w.rain);
     W.uWet.value = w.wet;
     W.uRain.value = w.rain;

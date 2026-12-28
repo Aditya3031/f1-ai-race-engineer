@@ -8,7 +8,7 @@ import { RaceClock } from "@/lib/replay/clock";
 import { emptySample, type ReplayData } from "@/lib/replay/data";
 import { Director, placeTowers } from "@/lib/replay/director";
 import { Motion } from "@/lib/replay/motion";
-import { airAt, cloudAt, lapAt, wetnessAt } from "@/lib/replay/timing";
+import { airAt, cloudAt, lapAt, lastAt, wetnessAt } from "@/lib/replay/timing";
 import { BaseStage } from "./base";
 import { Cameras } from "./cameras";
 import { Effects } from "./effects";
@@ -131,6 +131,9 @@ export class Stage extends BaseStage {
     motion.update(t);
     field.place();
     cameras.update(t, dt, dtRace, this.clock.speed);
+    const seen = motion.cars[cameras.onboard];
+    // lap and place as recorded, for the screen on the steering wheel; the battery's charge is not known
+    if (seen?.d) { seen.lap = lapAt(seen.d, t).lap; seen.place = (lastAt(seen.d.positions, t) ?? seen.d.positions[0])?.[1] ?? 0; }
     field.update(t, dtRace, cameras.camera, cameras.focus, w.wet, cameras.shot?.kind === "cockpit" ? cameras.onboard : -1, cameras.onboard);
     scenery.trees.update(cameras.camera.position, this.q.name === "ultra" ? 260 : this.q.name === "high" ? 170 : 90);
     const sh = cameras.shot;

@@ -3,6 +3,7 @@ import json
 import os
 from lib import *
 from bodywork import bodywork
+from cockpit import cockpit
 from detail import details
 from floor import floor, tail
 from running import AF, AR, R, TF, TR, duct, suspension, wheel
@@ -12,11 +13,13 @@ KEEP = os.environ.get("CAR_KEEP", "")
 
 
 def keep(car):
-    """Halo, driver, headrest and steering wheel of the first model: see ../keep.mjs."""
+    """The helmet of the first model: see ../keep.mjs."""
     o = json.load(open(KEEP))[car.L]
     v, n = np.array(o["pos"]).reshape(-1, 3), np.array(o["nor"]).reshape(-1, 3)
     zone, kind, weight, f = np.array(o["zone"]), np.array(o["kind"]), np.array(o["weight"]), np.array(o["idx"]).reshape(-1, 3)
     for z, k in sorted(set(zip(zone.tolist(), kind.tolist()))):
+        if z != Z["helmet"]:
+            continue
         q = f[(zone[f[:, 0]] == z) & (kind[f[:, 0]] == k)]
         ids = np.unique(q)
         at = -np.ones(len(v), int)
@@ -36,6 +39,7 @@ def build(level):
     duct(car, True)
     duct(car, False)
     details(car)
+    cockpit(car)
     if KEEP:
         keep(car)
     car.turned = outside(car.parts)

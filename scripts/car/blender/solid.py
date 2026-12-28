@@ -70,7 +70,7 @@ def outward(f, p, e=3e-3):
 
 
 def polygons(f, lo, hi, step, share=1.0):
-    """Triangles of the surface f = 0 inside a box; `share` of them are kept, fewest where it is flat."""
+    """Triangles of the surface f = 0 inside a box; `share` of them are kept, or that many when it is above 1, fewest where it is flat."""
     lo, hi = np.asarray(lo, float), np.asarray(hi, float)
     n = np.ceil((hi - lo) / step).astype(int) + 1
     X = np.stack(np.meshgrid(*[lo[k] + step * np.arange(n[k]) for k in range(3)], indexing="ij"), -1).reshape(-1, 3)
@@ -84,6 +84,8 @@ def polygons(f, lo, hi, step, share=1.0):
     o = bpy.data.objects.new("s", me)
     bpy.context.scene.collection.objects.link(o)
     o.modifiers.new("t", "TRIANGULATE")
+    if share > 1:
+        share /= len(T) + 2 * len(Q)
     if share < 1:
         o.modifiers.new("d", "DECIMATE").ratio = share
     e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()

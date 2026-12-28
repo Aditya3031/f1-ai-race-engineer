@@ -48,6 +48,10 @@ export interface CarState extends CarSample {
   latAccel: number;
   /** metres to the next car ahead on the road */
   aheadM: number;
+  /** shown on the steering wheel where they are known: place in the race, lap, battery 0..1 */
+  place?: number;
+  lap?: number;
+  charge?: number;
   /** only the game knows these: slope across the car, each wheel's height above its plane, and how far each has turned */
   bank?: number;
   lift?: Float32Array;

@@ -4,9 +4,10 @@
  * the eye: they fly, land and stay on the road, and nobody's race depends on them.
  */
 import * as THREE from "three";
-import { breakShadow, twice, type Broken } from "@/components/replay/engine/breaks";
+import { BREAKS, twice, type Broken } from "@/components/replay/engine/breaks";
 import { carLight } from "@/components/replay/engine/carlook";
 import { share, type Field } from "@/components/replay/engine/field";
+import { carShadow } from "@/components/replay/engine/rig";
 import { liteTier, type WorldUniforms } from "@/components/replay/engine/shared";
 import { NOSE, partShape, REAR, WHEEL, WING_L, WING_R } from "@/lib/game/damage";
 import type { Loose, Session } from "@/lib/game/session";
@@ -35,7 +36,7 @@ export class Wreck {
   private paths = new Map<number, Trace>();
 
   constructor(private field: Field, model: Broken[], W: WorldUniforms, track: Track, many: number) {
-    const shadow = breakShadow(), bin = (g: THREE.BufferGeometry, mat: THREE.Material, keys: string[], cast: THREE.Material | null): Bin => {
+    const shadow = carShadow(BREAKS), bin = (g: THREE.BufferGeometry, mat: THREE.Material, keys: string[], cast: THREE.Material | null): Bin => {
       const attrs: Attrs = {}, mesh = new THREE.InstancedMesh(g, mat, SLOTS);
       for (const k of keys) g.setAttribute(k, (attrs[k] = slot(SLOTS)));
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

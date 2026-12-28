@@ -17,7 +17,7 @@ const STUMP = 5, STUMP_L = 6;
 /** the nose comes off here, the wing this far from the middle */
 export const BULKHEAD = 2.15, WING_AT = 0.21;
 /** zone of the cut faces in carlook.ts */
-const TORN = 15;
+const TORN = 16;
 
 type Arr = Float32Array | Int8Array | Uint8Array;
 export interface Raw { /** positions first */ attrs: { array: Arr; size: number }[]; idx: ArrayLike<number> }
@@ -236,10 +236,3 @@ export const BREAKS = /* glsl */ `
     p.x -= along * along * 0.42 * c; p.y += c * along * (0.05 * sin(p.x * 31.0) - 0.05); p.z += c * along * (0.10 + 0.04 * sin(p.x * 43.0));
   }`;
 
-/** What casts a car's shadow: the same shape as what is seen. */
-export function breakShadow() {
-  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nattribute vec4 aD;${BREAKS}`).replace("#include <begin_vertex>", "vec3 transformed = position; breaks(transformed);"); };
-  m.customProgramCacheKey = () => "car-breaks";
-  return m;
-}

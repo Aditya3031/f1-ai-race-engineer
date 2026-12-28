@@ -11,8 +11,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 PI = math.pi
-Z = dict(paint=0, carbon=1, satin=2, metal=3, helmet=4, light=5, tcam=6, screen=7, wingF=8, wingR=9, plateR=10, glass=11, suit=12, glow=13, plateF=14, halo=15, tread=20, side=21, rim=22, cover=23, nut=24, barrel=25)
-RIG = dict(fixed=0, armF=1, armR=2, wheel=3, head=4, upF=5, upR=6)
+Z = dict(paint=0, carbon=1, satin=2, metal=3, helmet=4, light=5, tcam=6, screen=7, wingF=8, wingR=9, plateR=10, glass=11, suit=12, glow=13, plateF=14, halo=15, torn=16, face=17, grip=18, tread=20, side=21, rim=22, cover=23, nut=24, barrel=25, glove=26, belt=27, foam=28, button=29, tub=30)
+RIG = dict(fixed=0, armF=1, armR=2, wheel=3, head=4, upF=5, upR=6, driver=7)
 
 A = lambda *p: np.array(p, float)
 mix = lambda a, b, t: a + (b - a) * t

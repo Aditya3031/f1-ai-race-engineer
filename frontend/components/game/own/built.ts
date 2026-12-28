@@ -10,9 +10,16 @@ export const BUILT: Built[] = [
 
 export const builtCar = (id: string) => BUILT.find((b) => b.id === id) ?? null;
 export async function builtFile(b: Built, lite: boolean): Promise<Blob> {
-  const r = await fetch(lite ? b.lite : b.file);
-  if (!r.ok) throw new Error(`The ${b.name} could not be loaded.`);
-  return r.blob();
+  // several megabytes: a connection that drops on the way gets two more tries
+  for (let left = 2; ; left--) {
+    try {
+      const r = await fetch(lite ? b.lite : b.file);
+      if (r.ok) return await r.blob();
+      if (r.status < 500) left = 0;
+    } catch { /* the line dropped */ }
+    if (left <= 0) throw new Error(`The ${b.name} could not be loaded.`);
+    await new Promise((go) => setTimeout(go, 700));
+  }
 }
 /** Those whose files are there. */
 export const builtHere = async () => (await Promise.all(BUILT.map(async (b) => ((await fetch(b.file, { method: "HEAD" }).catch(() => null))?.ok ? b : null)))).filter((b): b is Built => !!b);

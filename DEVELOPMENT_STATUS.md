@@ -1,6 +1,6 @@
 # Development status: Formula 1 simulation overhaul
 
-Last updated: 29 December 2026. Branch `race-replay-3d`. The live site has everything up to `c4bd229` (29 December); online play there still needs a hosted race server.
+Last updated: 29 December 2026. Branch `race-replay-3d`. The live site has everything up to `9355fbd` (29 December); online play there still needs a hosted race server.
 
 "Done" means tested, by an automatic test or by measuring it, and where it can be seen also looked at in the running game.
 Everything else is listed as unfinished.
@@ -26,6 +26,7 @@ and on the race server, and gives the same result at 20 to 240 pictures a second
 | The edges of the picture smeared while driving (motion blur, worst at the sides), and tarmac lost its grain at speed | Fixed in the game, measured in six cameras; race replays keep their blur |
 | A square patch and two dark smudges on the road behind a fast car | Fixed |
 | Lettering on the McLaren's halo and mirrors sinks partly into the surface | Open |
+| A dropped connection while a detailed car was downloading silently gave the standard car | Fixed: two more tries |
 | No Ackermann steering geometry (both front wheels turn by the same angle) | Open |
 | Locking and spinning wheels of *other people's* cars are not sent online | Open |
 

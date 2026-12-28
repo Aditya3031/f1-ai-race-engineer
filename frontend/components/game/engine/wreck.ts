@@ -24,6 +24,9 @@ const slot = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(
 /** order of the parts in breakable() */
 const KIND = new Map([[WING_L, 1], [WING_R, 2], [NOSE, 3], [REAR, 4]]);
 
+/** a front wing with its nose in somebody's hands */
+export interface Carried { at: THREE.Matrix4; car: number; fresh: boolean }
+
 export class Wreck {
   readonly group = new THREE.Group();
   readonly shards: Shards;
@@ -65,7 +68,7 @@ export class Wreck {
   }
 
   /** f: how far this picture is between the last two ticks; `own`: the player's own car file, whose parts look like it */
-  update(s: Session, cars: CarState[], t: number, dt: number, f: number, wet: number, cam: THREE.PerspectiveCamera, me: number, own: OwnCar | null) {
+  update(s: Session, cars: CarState[], t: number, dt: number, f: number, wet: number, cam: THREE.PerspectiveCamera, me: number, own: OwnCar | null, noses: Carried[] = []) {
     const all = [...this.parts.flat(), ...this.wheels.flat()];
     for (const b of all) b.n = 0;
     own?.shed(0, null);
@@ -76,6 +79,24 @@ export class Wreck {
       if (own && l.car === me && own.shed(l.part, M.compose(AT, TURN, ONE))) continue;
       const near = AT.distanceTo(cam.position) * (cam.fov / 40), level = near < 14 ? 0 : near < 60 ? 1 : 2;
       if (l.part >= WHEEL) this.wheel(l, level, t); else this.part(l, level, t, wet);
+    }
+    // noses on their way from a car or to it
+    for (const { at, car, fresh } of noses) {
+      const h = cars[car].harm;
+      for (const part of [NOSE, WING_L, WING_R]) {
+        if (!fresh && h && h.lost & part) continue;
+        const o = partShape(part).at;
+        if (own && car === me && own.shed(part, M.copy(at).multiply(MOVE.makeTranslation(o[0], o[2], -o[1])))) continue;
+        AT.setFromMatrixPosition(at);
+        const near = AT.distanceTo(cam.position) * (cam.fov / 40), b = this.parts[Math.min(near < 14 ? 0 : near < 60 ? 1 : 2, this.parts.length - 1)][KIND.get(part)! - 1];
+        if (b.n >= SLOTS) continue;
+        const i = b.n++, A = b.attrs;
+        b.mesh.setMatrixAt(i, at);
+        this.field.colours(A, i, car, t, wet, false);
+        A.iK.setXYZW(i, 0, 0, 0, 0);
+        A.iR.setXYZW(i, 0, 0, 0, 0);
+        if (fresh || !h) A.iD.setXYZW(i, 0, 100.99, 100.99, 100.99); else A.iD.setXYZW(i, h.lost & 3, twice(h.wingL, h.wingR), twice(h.nose, 1), 100.99);
+      }
     }
     for (const b of all) {
       b.mesh.count = b.n;

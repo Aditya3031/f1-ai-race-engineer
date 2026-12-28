@@ -667,7 +667,7 @@ export class Session {
       p.taken = p.phase === "in" && this.entries.some((o) => o !== e && o.pilot && o.pilot.team === p.team && (o.pilot.phase === "box" || (o.pilot.phase === "in" ? o.pilot.m > p.m : o.pilot.m > p.m && o.pilot.m < p.box + 8)));
       if (p.arrived(c)) {
         p.phase = "box";
-        p.left = p.work = this.service(e);
+        this.service(e, p);
         this.say(e, "box");
       } else if (p.phase === "in" && p.m > p.box + 5 && c.speed < 3) {
         // slid past its crew: drive on and try again next time round
@@ -720,15 +720,16 @@ export class Session {
   private say(e: Entry, state: PitState, why?: Why, v?: number) { this.notes.push({ t: this.t, kind: "pit", car: e.id, state, tyre: e.nextTyre, why, v }); }
 
   /** How long the crew will need, s: a good stop takes two seconds, some go wrong; penalties are waited out first. */
-  private service(e: Entry) {
+  private service(e: Entry, p: Pilot) {
     let t = 2.05 + 1.5 * this.rand() ** 3;
-    if (!e.human && e.limping) return t;
+    p.wait = 0;
+    if (!e.human && e.limping) { p.left = p.work = t; return; }
     if (this.rand() < 0.045) t += 1.5 + 3 * this.rand();
     if (e.car.wing < 0.97) t += 4.5;
     if (e.car.body < 0.9) t += 2.5;
     const owed = e.penalty - e.fixed;
-    if (owed > 0) { t += owed; e.penalty -= owed; e.served += owed; }
-    return t;
+    if (owed > 0) { t += owed; e.penalty -= owed; e.served += owed; p.wait = owed; }
+    p.left = p.work = t;
   }
 
   /** Nobody coming down the lane whom the car would pull out in front of? */

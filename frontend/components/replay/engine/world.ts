@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { CircuitModel } from "@/lib/replay/circuit";
 import type { Manifest } from "@/lib/replay/types";
 import { loadCar, type CarLevel } from "./car";
+import { loadCrew, type CrewKit } from "./crew";
 import { loadCoupe, type Coupe } from "./safetycar";
 import { buildGround, buildWater, classMap, groundMaterial } from "./ground";
 import { Lamps } from "./lamps";
@@ -28,6 +29,7 @@ export interface World {
   model: CarLevel[];
   paint: CarPaint;
   coupe: Coupe;
+  crew: CrewKit;
 }
 
 /** too fine, too small or too bright to be worth drawing into reflections */
@@ -52,8 +54,8 @@ export function openRenderer(canvas: HTMLCanvasElement) {
 export async function buildWorld(r: THREE.WebGLRenderer, circuit: CircuitModel, cast: Manifest, info: TrackInfo, q: Quality, night: boolean, onStage: (s: string, f: number) => void): Promise<World> {
   const low = q.name === "low";
   setTier(low ? 0 : 1);
-  const [surfaces, sheets, model, paint, , coupe] = await Promise.all([
-    loadSurfaces(circuit.biome, low ? 512 : 1024), loadTreeSheets(q.name === "high" || q.name === "ultra"), loadCar(), loadPaint(cast, low || q.name === "medium"), loadPeople(), loadCoupe(),
+  const [surfaces, sheets, model, paint, , coupe, crew] = await Promise.all([
+    loadSurfaces(circuit.biome, low ? 512 : 1024), loadTreeSheets(q.name === "high" || q.name === "ultra"), loadCar(), loadPaint(cast, low || q.name === "medium"), loadPeople(), loadCoupe(), loadCrew(),
   ]);
   const W = worldUniforms(surfaces);
   onStage("Painting the ground", 0.5);
@@ -81,5 +83,5 @@ export async function buildWorld(r: THREE.WebGLRenderer, circuit: CircuitModel, 
   }
   if (wall) scenery.casters.push(wall);
   reflect(group);
-  return { r, circuit, q, W, group, scenery, lamps, model, paint, coupe };
+  return { r, circuit, q, W, group, scenery, lamps, model, paint, coupe, crew };
 }

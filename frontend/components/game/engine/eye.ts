@@ -48,6 +48,9 @@ export class Eye {
   private swung = 0;
   private round = 1;
   private off = 0;
+  /** to which side the chasing camera steps while the crew works on the car, +1 right, and how far it has got */
+  lane = 0;
+  private halt = 0;
   private tower = -1;
   private pan = 0;
   private tilt = 0;
@@ -78,10 +81,10 @@ export class Eye {
       // a car that has been thrown is followed the way it flies; one that has stopped for good is walked round
       const want = done ? this.yaw : over ? (v > 4 ? Math.atan2(car.vy, car.vx) : this.yaw) : car.heading + clamp(slip, -0.6, 0.6) * 0.45;
       this.yaw = cut ? (done ? car.heading : want) : this.yaw + turn(want - this.yaw) * soft(over || done ? 0.6 : 0.15);
-      const far = kind === "far" ? 2.6 : 0;
+      const far = kind === "far" ? 2.6 : 0, halt = (this.halt = cut ? (car.served ? 1 : 0) : this.halt + ((car.served ? 1 : 0) - this.halt) * soft(0.4));
       this.aside(done, over || done || v < 9, dt, cut);
-      const a = this.yaw + Math.PI + this.swing;
-      this.arm += (6.1 + (over ? 2.6 : done ? 1.2 : 0) + far + 1.1 * fast + clamp(car.accel, -45, 12) * 0.02 - this.arm) * soft(0.3);
+      const a = this.yaw + Math.PI + this.swing + this.lane * halt * 0.85;
+      this.arm += (6.1 + 0.7 * halt + (over ? 2.6 : done ? 1.2 : 0) + far + 1.1 * fast + clamp(car.accel, -45, 12) * 0.02 - this.arm) * soft(0.3);
       this.lean += (clamp(car.latAccel, -45, 45) * 0.0009 - this.lean) * soft(0.25);
       // the road's own bumps stay out of the picture; its hills do not
       // from below, a car that flies is seen to fly
@@ -91,13 +94,13 @@ export class Eye {
       const open = this.open(a), clear = open < 1 ? Math.max(0.2, open * (1 + 0.5 / this.arm) - 0.5 / this.arm) : 1;
       this.room = cut || clear < this.room ? clear : this.room + (clear - this.room) * soft(0.45);
       const arm = this.arm * this.room;
-      cam.position.set(MID.x + Math.cos(a) * arm, this.lift + 1.62 + (over ? 0.5 : 0) + far * 0.24 + 0.2 * fast + (1 - this.room) * 1.8 - Math.tan(car.grade) * arm * 0.75, MID.z - Math.sin(a) * arm);
+      cam.position.set(MID.x + Math.cos(a) * arm, this.lift + 1.62 + (over ? 0.5 : 0) + 1.25 * halt + far * 0.24 + 0.2 * fast + (1 - this.room) * 1.8 - Math.tan(car.grade) * arm * 0.75, MID.z - Math.sin(a) * arm);
       const g = this.c.ground(cam.position.x, -cam.position.z) + 0.5;
       if (cam.position.y < g) cam.position.y = g;
       if (over || done) A.set(0, 0.45, 0); else A.copy(pose.pos).addScaledVector(flat, 6).setY(this.lift + 0.78 + Math.tan(car.grade) * 6).sub(MID);
       this.gaze.lerp(A, cut ? 1 : soft(over || done || this.off > 0 ? 0.16 : 1e-3));
       this.off = over || done ? 0.6 : Math.max(0, this.off - dt);
-      A.copy(this.gaze).add(MID);
+      A.copy(this.gaze).multiplyScalar(1 - 0.9 * halt).add(MID);
       up.addScaledVector(S.set(-flat.z, 0, flat.x), -this.lean);
       fov = 47 + 15 * fast + clamp(car.accel, -50, 14) * 0.05;
     } else if (kind === "tv") {

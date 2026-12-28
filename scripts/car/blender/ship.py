@@ -9,7 +9,7 @@ swap = lambda v: np.stack([v[:, 0], -v[:, 2], v[:, 1]], 1)
 
 class Ship:
     def __init__(self):
-        self._got, self.repeat, self.ao = {}, {}, {}
+        self._got, self.repeat, self.ao, self.rig = {}, {}, {}, {}
 
     def add(self, name, v, k, n):
         """Corners, triangles and normals of a piece; a name "group:material" belongs to a part that is drawn several times."""
@@ -110,18 +110,22 @@ class Ship:
                 bpy.data.objects.remove(q)
 
     def write(self, path, zones, body):
-        """The raw file for ../pack.mjs: everything that keeps its place as `body`, then each part that is drawn several times."""
+        """
+        The raw file for ../pack.mjs: everything that keeps its place as `body`, then each part that is drawn several
+        times. zones: a list of materials, or their numbers as a function; self.rig: weight and mask of a piece's corners.
+        """
+        number = zones if callable(zones) else zones.index
         groups = {}
         for z, (v, k, n) in self.parts.items():
             g, m = z.split(":") if ":" in z else (body, z)
-            groups.setdefault(g, []).append((v, k, n, np.full(len(v), zones.index(m)), self.ao[z]))
+            groups.setdefault(g, []).append((v, k, n, np.full(len(v), number(m)), self.ao[z], *self.rig.get(z, (np.zeros(len(v)), np.zeros(len(v))))))
         head, blob = [], b""
         for g, all_ in groups.items():
             at = np.cumsum([0] + [len(p[0]) for p in all_])
-            v, n, z, ao = (np.concatenate([p[i] for p in all_]) for i in (0, 2, 3, 4))
+            v, n, z, ao, weight, mask = (np.concatenate([p[i] for p in all_]) for i in (0, 2, 3, 4, 5, 6))
             k = np.concatenate([p[1] + o for p, o in zip(all_, at)])
             head.append([g, len(v), len(k) * 3])
-            blob += v.astype("<f4").tobytes() + n.astype("<f4").tobytes() + np.stack([z, ao, z * 0, z * 0, z * 0]).astype("<f4").tobytes() + k.astype("<u4").tobytes()
+            blob += v.astype("<f4").tobytes() + n.astype("<f4").tobytes() + np.stack([z, ao, z * 0, weight, mask]).astype("<f4").tobytes() + k.astype("<u4").tobytes()
         h = json.dumps(head).encode()
         h += b" " * (-len(h) % 4)
         with open(path, "wb") as f:

@@ -12,6 +12,7 @@ import type { Manifest } from "@/lib/replay/types";
 import { rng, type CircuitModel, type LinePoint } from "@/lib/replay/circuit";
 import type { Figures } from "./people";
 import { ring, type Pt } from "./scenery";
+import { FRAME, LIGHT } from "./stop";
 import type { Signs } from "./signs";
 import { FIN, frame, type Yard } from "./works";
 
@@ -38,6 +39,42 @@ export function garageFronts(c: CircuitModel): Map<string, Front> {
   return out;
 }
 
+/** Where the mapped outline reaches over the lane, the garage doors stand so far back under the upper floor, m. */
+function setback(c: CircuitModel, f: Front) {
+  const pit = c.pit!;
+  let near = 99;
+  for (let u = 0; u <= f.L; u += 4) {
+    const q = pit.nearest(f.a[0] + f.e[0] * u, f.a[1] + f.e[1] * u, 48);
+    if (q >= 0) near = Math.min(near, (pit.x[q] - f.a[0] - f.e[0] * u) * f.n[0] + (pit.y[q] - f.a[1] - f.e[1] * u) * f.n[1]);
+  }
+  return Math.min(9, Math.max(0, 7.4 - near));
+}
+/** Metres from (x, y) to the garage doors, straight along (dx, dy). */
+export function garageDoor(c: CircuitModel, x: number, y: number, dx: number, dy: number): number | null {
+  let best: number | null = null;
+  for (const f of garageFronts(c).values()) {
+    const back = setback(c, f), px = f.a[0] - f.n[0] * back - x, py = f.a[1] - f.n[1] * back - y, to = -(dx * f.n[0] + dy * f.n[1]);
+    if (to < 0.8) continue;
+    const d = -(px * f.n[0] + py * f.n[1]) / to, u = (x + dx * d - f.a[0]) * f.e[0] + (y + dy * d - f.a[1]) * f.e[1];
+    if (d > 2 && d < 14 && u > -1 && u < f.L + 1 && (best === null || d < best)) best = d;
+  }
+  return best;
+}
+
+/** The way into the garage nearest to (x, y): the middle of its door, and the direction out of it. */
+export function garageBay(c: CircuitModel, x: number, y: number): { x: number; y: number; nx: number; ny: number } | null {
+  let best: { x: number; y: number; nx: number; ny: number } | null = null, least = 16;
+  for (const f of garageFronts(c).values()) {
+    const back = setback(c, f), n = Math.max(1, Math.round(f.L / 6)), bw = f.L / n, i = Math.max(0, Math.min(n - 1, Math.floor(((x - f.a[0]) * f.e[0] + (y - f.a[1]) * f.e[1]) / bw))), u = (i + 0.5) * bw;
+    const px = f.a[0] + f.e[0] * u - f.n[0] * back, py = f.a[1] + f.e[1] * u - f.n[1] * back, d = Math.hypot(px - x, py - y);
+    if (d < least) { least = d; best = { x: px, y: py, nx: f.n[0], ny: f.n[1] }; }
+  }
+  return best;
+}
+
+/** Cars stop so far beside the painted middle of the lane, towards the garages, m. */
+const ASIDE = 3.2;
+
 export function buildPits(c: CircuitModel, m: Manifest, fronts: Map<string, Front>, yard: Yard, signs: Signs, figs: Figures, night: boolean, height: number) {
   const pit = c.pit;
   if (!pit) return;
@@ -53,13 +90,7 @@ export function buildPits(c: CircuitModel, m: Manifest, fronts: Map<string, Fron
 
   for (const f of fronts.values()) {
     const n = Math.max(1, Math.round(f.L / 6)), bw = f.L / n;
-    // where the mapped outline reaches over the lane, the garage doors stand back under the upper floor
-    let near = 99;
-    for (let u = 0; u <= f.L; u += 4) {
-      const q = pit.nearest(f.a[0] + f.e[0] * u, f.a[1] + f.e[1] * u, 48);
-      if (q >= 0) near = Math.min(near, (pit.x[q] - f.a[0] - f.e[0] * u) * f.n[0] + (pit.y[q] - f.a[1] - f.e[1] * u) * f.n[1]);
-    }
-    const back = Math.min(9, Math.max(0, 7.4 - near));
+    const back = setback(c, f);
     // the lane slopes, so every bay stands at the lane's own height beside it
     const level = (u: number) => { const q = pit.nearest(f.a[0] + f.e[0] * u, f.a[1] + f.e[1] * u, 48); return q < 0 ? f.z : pit.z[q]; };
     const at = (u: number) => frame(f.a[0] - f.n[0] * back, f.a[1] - f.n[1] * back, level(u), f.e, f.n);
@@ -137,20 +168,36 @@ export function buildPits(c: CircuitModel, m: Manifest, fronts: Map<string, Fron
   }
 
   for (const b of boxes) {
-    const i = Math.min(pit.n - 1, Math.round(b.s / pit.step));
+    const i = Math.min(pit.n - 2, Math.floor(b.s / pit.step)), part = b.s / pit.step - i, cx = pit.x[i] + (pit.x[i + 1] - pit.x[i]) * part, cy = pit.y[i] + (pit.y[i + 1] - pit.y[i]) * part, cz = pit.z[i] + (pit.z[i + 1] - pit.z[i]) * part;
     c.centre.project(pit.x[i], pit.y[i], P);
     const side = Math.sign((c.centre.x[P.i] - pit.x[i]) * -pit.ty[i] + (c.centre.y[P.i] - pit.y[i]) * pit.tx[i]) || 1;
     const room = Math.abs(P.lat) - (P.lat > 0 ? c.left[P.i] : c.right[P.i]) - 5.2;
     // out = away from the track, towards the garages; so the frame's front faces the lane
     const nrm: Pt = [pit.ty[i] * side, -pit.tx[i] * side], along: Pt = [-nrm[1], nrm[0]];
-    const F = frame(pit.x[i], pit.y[i], pit.z[i], along, nrm), w = yard.at(pit.x[i], pit.y[i]);
-    // painted box where the cars stopped
-    w.use(b.l.primary, FIN.paint, 0.6);
-    const line = (u: number, d: number, su: number, sd: number) => w.face(F(u - su / 2, 0.03, d + sd / 2), F(u + su / 2, 0.03, d + sd / 2), F(u + su / 2, 0.03, d - sd / 2), F(u - su / 2, 0.03, d - sd / 2));
-    line(0, 1.35, 6.6, 0.1);
-    line(0, -1.35, 6.6, 0.1);
+    const F = frame(cx, cy, cz, along, nrm), w = yard.at(cx, cy);
+    // painted box where the cars stop: along it the way they come in, across it a line for each axle; `side` is the way they face
+    const line = (u: number, d: number, su: number, sd: number) => w.face(F(u - su / 2, 0.03, ASIDE + d + sd / 2), F(u + su / 2, 0.03, ASIDE + d + sd / 2), F(u + su / 2, 0.03, ASIDE + d - sd / 2), F(u - su / 2, 0.03, ASIDE + d - sd / 2));
+    w.use(lum(b.l.primary) < 0.16 ? b.l.secondary : b.l.primary, FIN.paint, 0.6);
+    for (const d of [-1.22, 1.22]) line(-side * 0.25, d, 6.3, 0.12);
+    line(-side * 3.35, 0, 0.12, 2.32);
     w.use("#e8e8e6", FIN.paint, 0.6);
-    for (const u of [-2.9, 0.7, 2.9]) line(u, 0, 0.1, 2.6);
+    line(side * 2.2, 0, 0.12, 2.9);
+    for (const d of [-0.81, 0.81]) { line(side * 1.8, d, 0.05, 0.5); line(-side * 1.8, d, 0.05, 0.5); }
+    line(side * 2.75, 0, 1.0, 0.1);
+    // arms from the garage wall carry the air lines and, ahead of the driver, the light that lets the car go
+    const wall = garageDoor(c, cx + nrm[0] * ASIDE, cy + nrm[1] * ASIDE, nrm[0], nrm[1]), far = ASIDE + (wall ?? 2.55), near = ASIDE - FRAME[2] - 0.15, top = FRAME[0], [lx, ly, lz] = LIGHT;
+    w.use("#2a2d31", FIN.paint, 0.4, 0.6);
+    for (const u of [-FRAME[1], FRAME[1]]) {
+      w.box(F, u, top, (far + near) / 2, 0.1, 0.13, far - near + 0.1);
+      if (wall === null) w.box(F, u, top / 2, far, 0.1, top, 0.1);
+      else { w.box(F, u, top + 0.16, far - 0.03, 0.2, 0.75, 0.08); w.bar(F(u, top + 0.5, far - 0.05), F(u, top + 0.05, far - 1.5), 0.05); }
+      for (const d of [-FRAME[2], FRAME[2]]) w.box(F, u, top - 0.1, ASIDE + d, 0.09, 0.14, 0.09);
+    }
+    for (const d of [far - 1.5, ASIDE + 0.2]) w.box(F, 0, top, d, FRAME[1] * 2, 0.1, 0.08);
+    w.box(F, side * (lx + FRAME[1]) / 2, top, ASIDE - lz, lx - FRAME[1], 0.09, 0.08);
+    w.box(F, side * lx, (top + ly) / 2, ASIDE - lz, 0.07, top - ly, 0.07);
+    w.use(b.l.primary, FIN.paint, 0.35).box(F, 0, top + 0.16, ASIDE + 1.02, 2.76, 0.22, 0.05);
+    w.use("#0c0d0f", FIN.paint, 0.45).box(F, side * (lx + 0.01), ly - 0.01, ASIDE - lz, 0.12, 0.46, 0.7);
     if (room < 1.4) continue;
     // team stand on the wall
     const at = -(5.2 + Math.min(room * 0.5, 1.2)) + 0.95;

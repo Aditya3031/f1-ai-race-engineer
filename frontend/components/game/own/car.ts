@@ -155,7 +155,7 @@ export class OwnCar {
    * @param body where the car is, leaning and pitching; `road` the same without that, which the wheels follow
    * @param o steering angle, how far each wheel is pushed up, turned and pressed flat, sideways drag, blur 0..1
    */
-  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number; tyre: string; lamp: number; harm?: Harm }) {
+  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { bare?: number; steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number; tyre: string; lamp: number; harm?: Harm }) {
     this.live.uRing.value.set(RING[o.tyre] ?? RING.SOFT);
     this.live.uLamp.value = o.lamp;
     const h = o.harm, lost = h?.lost ?? 0;
@@ -176,6 +176,7 @@ export class OwnCar {
         continue;
       }
       const j = (k - SPIN) % 4, w = this.model.wheels![j], still = k >= HOLD, flat = o.flat[j] + (h ? h.flat[j] * 0.05 : 0), roll = o.turn ? o.turn[j] : o.spin, bent = h ? h.bend[j] : 0, side = w.at[2] > 0 ? 1 : -1;
+      if (!still && o.bare && o.bare & (1 << j)) { M.makeScale(0, 0, 0).toArray(p.m.array); p.m.needsUpdate = true; continue; }
       if (lost & (WHEEL << j)) {
         // gone, or dragged along on its tethers
         if (lost & (HANGS << j)) M.compose(V.set(w.at[0] - 0.34, w.r * 0.84, w.at[2] * 1.08), Q.setFromAxisAngle(Y, side * 0.7).multiply(Q2.setFromAxisAngle(X, -side * 0.95)).multiply(this.tilt[j]), ONE).premultiply(road); else M.makeScale(0, 0, 0);

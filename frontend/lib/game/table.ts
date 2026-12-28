@@ -25,7 +25,7 @@ export interface Table {
   rows: Row[];
   crews: Crew[];
   /** cars in the pit lane: id, phase, seconds of work, seconds left */
-  pits: [number, number, number, number][];
+  pits: [number, number, number, number, number][];
   best: { car: number; time: number } | null;
   sectors: number[];
   /** race control: flags and where they are shown */
@@ -46,7 +46,7 @@ export function tableOf(s: Session): Table {
       id: e.id, wear: [...e.car.wear].map((v) => num(v, 2)), core: [...e.car.core].map((v) => Math.round(v)), fuel: num(e.car.fuel, 1), ers: Math.round(e.car.ers / 1e4),
       plan: e.plan, stint: e.stint, sectors: e.bestSector.map((v) => num(v)), strikes: e.strikes, owes: [...e.owes].flatMap(([id, t]) => [id, num(t, 2)]),
     })),
-    pits: s.entries.filter((e) => e.pilot).map((e) => [e.id, P.indexOf(e.pilot!.phase), num(e.pilot!.work, 2), num(e.pilot!.left, 2)]),
+    pits: s.entries.filter((e) => e.pilot).map((e) => [e.id, P.indexOf(e.pilot!.phase), num(e.pilot!.work, 2), num(e.pilot!.left, 2), e.pilot!.wait]),
     best: s.bestLap, sectors: s.bestSector.map((v) => num(v)), control: s.control.state,
   };
 }
@@ -91,7 +91,7 @@ export function take(s: Session, t: Table, me: number) {
     const p = t.pits.find((q) => q[0] === e.id);
     if (!p || !s.lane) { e.pilot = null; continue; }
     e.pilot ??= new Pilot(s.lane, s.garage(e), e.car);
-    e.pilot.phase = P[p[1]] ?? "in"; e.pilot.work = p[2]; e.pilot.left = p[3];
+    e.pilot.phase = P[p[1]] ?? "in"; e.pilot.work = p[2]; e.pilot.left = p[3]; e.pilot.wait = p[4];
   }
   s.control.state = t.control;
   s.bestLap = t.best;

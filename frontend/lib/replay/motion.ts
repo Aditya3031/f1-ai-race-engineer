@@ -64,6 +64,11 @@ export interface CarState extends CarSample {
   knock?: number;
   knockX?: number;
   knockY?: number;
+  /** in the pits: wheels that are off the car, a bit for each, and those already changed with the number of their compound */
+  bare?: number;
+  fresh?: [number, number] | null;
+  /** its crew is at work on it */
+  served?: boolean;
 }
 
 const G = 9.81;

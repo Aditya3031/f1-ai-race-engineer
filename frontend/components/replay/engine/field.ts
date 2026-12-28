@@ -35,7 +35,7 @@ export interface Other {
   group: THREE.Object3D;
   /** how far its seat is from the usual car's */
   seat: THREE.Vector3;
-  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number; tyre: string; lamp: number; harm?: Harm }): void;
+  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { bare?: number; steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number; tyre: string; lamp: number; harm?: Harm }): void;
 }
 
 export class Field {
@@ -198,7 +198,7 @@ export class Field {
     driver.setMatrixAt(0, M1.makeTranslation(car.seat).premultiply(this.poses[i].m));
     driver.instanceMatrix.needsUpdate = true;
     car.place(this.poses[i].m, M2, V3.setFromMatrixColumn(M2, 1), {
-      steer: c.steer, lift: c.lift, turn: c.turn, spin: this.spin[i], flat: [-1, 1, -1, 1].map((s) => press * (1 + g * 0.09 * s)), drag: g * -0.0045, blur: clamp((v - 5) / 16, 0, 1), tyre: this.facts.tyre(c, t, i),
+      bare: c.bare, steer: c.steer, lift: c.lift, turn: c.turn, spin: this.spin[i], flat: [-1, 1, -1, 1].map((s) => press * (1 + g * 0.09 * s)), drag: g * -0.0045, blur: clamp((v - 5) / 16, 0, 1), tyre: this.facts.tyre(c, t, i),
       lamp: wet > 0.25 || c.inPit || c.harm?.dead ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0, harm: c.harm,
     });
   }
@@ -244,8 +244,10 @@ export class Field {
         // gone, or dragged along on its tethers
         if (h.lost & (256 << j)) m.makeRotationY((side < 0 ? Math.PI : 0) + side * 0.7).multiply(M3.makeRotationX(-0.95)).multiply(M3.makeRotationZ(1)).setPosition(ax - 0.34, 0.3, tz * 1.08).premultiply(w); else m.makeScale(0, 0, 0);
       }
+      // taken off in the pits; the new ones may be of another kind
+      if (c.bare && c.bare & (1 << j)) m.makeScale(0, 0, 0);
       (front ? lod.wf : lod.wr).setMatrixAt(k * 2 + (j % 2), m);
-      (front ? A.tf : A.tr).setXYZW(k * 2 + (j % 2), comp, blur, this.heat[i] * (front ? 1 : 0.75), turn);
+      (front ? A.tf : A.tr).setXYZW(k * 2 + (j % 2), c.fresh && c.fresh[0] & (1 << j) ? c.fresh[1] : comp, blur, this.heat[i] * (front ? 1 : 0.75), turn);
       (front ? A.vf : A.vr).setXYZW(k * 2 + (j % 2), P.ring.r, P.ring.g, P.ring.b, -drag * side);
       (front ? A.uf : A.ur).setXYZW(k * 2 + (j % 2), up.x, up.y, up.z, flat);
     }

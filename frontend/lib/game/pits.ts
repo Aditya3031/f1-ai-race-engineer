@@ -85,7 +85,7 @@ export class PitLane {
       this.mid[j] = -(this.x[j] - p.x[i]) * p.ty[i] + (this.y[j] - p.y[i]) * p.tx[i];
     }
     for (let j = 2; j < N - 2; j++) this.k[j] = (this.tx[j - 2] * this.ty[j + 2] - this.ty[j - 2] * this.tx[j + 2]) / (4 * STEP);
-    const path = (m: number) => { let j = 0; while (j < N - 1 && S[j] < m) j++; return j * STEP; };
+    const path = (m: number) => { let j = 1; while (j < N - 1 && S[j] < m) j++; return (j - 1 + clamp((m - S[j - 1]) / (S[j] - S[j - 1] || 1), 0, 1)) * STEP; };
     this.limit = [path(facts.pitLimit[0]), path(facts.pitLimit[1])];
     this.start = path(0); this.end = path(p.length);
     this.boxes = TEN.map((_, b) => path(facts.box + facts.boxGap * b));
@@ -156,6 +156,8 @@ export class Pilot {
   /** seconds of work left, and all of it */
   left = 0;
   work = 0;
+  /** of that a penalty, during which nobody touches the car */
+  wait = 0;
   /** somebody is still in the box: wait behind */
   taken = false;
   /** ready to go and still held up, s */
@@ -213,6 +215,7 @@ export class Pilot {
       const dx = p.x[j] + (p.x[j + 1] - p.x[j]) * w - p.ty[j] * l - car.x, dy = p.y[j] + (p.y[j + 1] - p.y[j]) * w + p.tx[j] * l - car.y, across = -dx * Math.sin(car.yaw) + dy * Math.cos(car.yaw);
       out.steer = clamp(Math.atan((2 * 3.6 * across) / Math.max(4, dx * dx + dy * dy)) / 0.36, -1, 1) * (1 - b) + out.steer * b;
     }
+    if (this.phase === "box") out.steer = 0;
     return out;
   }
 

@@ -24,6 +24,7 @@ import { Color } from "three";
 import type { TrackStatus } from "@/lib/replay/types";
 import { OwnCar } from "../own/car";
 import type { OwnModel } from "../own/read";
+import { PitCrews } from "./crews";
 import { Eye } from "./eye";
 import { Guide } from "./guide";
 import { Wreck } from "./wreck";
@@ -111,6 +112,7 @@ export class GameStage extends BaseStage {
   readonly tape: Tape;
   /** what has come off cars */
   readonly wreck: Wreck;
+  readonly crews: PitCrews;
   private constructor(world: World, readonly track: Track, readonly play: Play, readonly field: Field, cars: CarState[], rigs: Rig[], epoch: number, model: Broken[], private readonly coats: Color[]) {
     super(world, epoch);
     this.circuit = world.circuit;
@@ -121,10 +123,12 @@ export class GameStage extends BaseStage {
     this.guide = new Guide(track, world.circuit);
     this.tape = new Tape(play.session);
     this.wreck = new Wreck(field, model, world.W, track, world.q.name === "low" ? 160 : world.q.name === "medium" ? 320 : 600);
-    this.scene.add(field.group, this.effects.group, this.guide.mesh, this.wreck.group);
+    this.crews = new PitCrews(world, track, play.session.lane, field, world.q);
+    this.scene.add(field.group, this.effects.group, this.guide.mesh, this.wreck.group, this.crews.art.group);
     this.sky.wind.set(6, -3);
     this.eye = new Eye(world.circuit, placeTowers(world.circuit, world.scenery.blockers, world.scenery.trees.canopy));
     this.eye.sight = track.sight.bind(track);
+    this.eye.lane = track.garageSide;
     // television cameras on the pit wall: one beside the box, others along the lane
     const { lane } = play.session;
     if (lane) this.eye.booth = (at) => {
@@ -193,6 +197,7 @@ export class GameStage extends BaseStage {
     const flag: TrackStatus = session.phase === "flag" || session.phase === "done" ? "FINISHED" : control.flag === "vsc" ? "VSC" : control.flag !== "green" ? "SC" : "GREEN";
     // the lamps over the line follow the start procedure, counted the way the scenery expects it
     scenery.update(session.lights ? session.lights - 5.7 : 31 + t, flag, flag !== "GREEN" ? 0 : control.calls ? t - control.since : 1e3, eye.camera.position, (s) => control.yellow(s));
+    this.crews.update(session, cars, this.f, moved, eye.camera);
     field.place();
     const i = this.watching >= 0 ? this.watching : play.me, car = cars[i];
     eye.fit = i === play.me ? this.dressed : null;
@@ -203,7 +208,7 @@ export class GameStage extends BaseStage {
     this.air.track = w.track;
     this.effects.update(t, dt, moved, this, field, eye.camera, w, this.sky, eye.onboard >= 0, eye.focus);
     cars.forEach((c, k) => { const v = c.knock ?? 0; if (v > 2 && c.shown && this.coats[k]) this.wreck.burst(c, field.poses[k], v, this.coats[k]); c.knock = 0; });
-    this.wreck.update(session, cars, t, moved, this.f, w.wet, eye.camera, play.me, this.dressed);
+    this.wreck.update(session, cars, t, moved, this.f, w.wet, eye.camera, play.me, this.dressed, this.crews.noses);
     if (lamps && this.sky.night) this.sky.keyDir.copy(lamps.update(eye.focus, this.sky.sun.intensity));
     this.sky.aim(eye.focus, eye.focusRadius);
     this.sky.near(eye.focus);
@@ -229,6 +234,7 @@ export class GameStage extends BaseStage {
   dispose() {
     this.own?.dispose();
     this.wreck.dispose();
+    this.crews.dispose();
     super.dispose();
     this.onFrame = null;
   }

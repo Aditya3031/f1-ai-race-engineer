@@ -6,6 +6,7 @@
 import { G, idle, Limits, MU, R, TICK, type Assists, type Car, type Controls } from "./car";
 import { Craft } from "./racecraft";
 import { spot, type Track } from "./track";
+import { RUBBER } from "./tyres";
 
 const BRAKE = 19500, POWER = 625e3;
 export const HELP: Assists = { tc: 2, abs: 2, auto: true, stability: 0.5, steering: 1, lean: 0, slow: 0 };
@@ -17,8 +18,14 @@ export interface Skill {
   error: number;
   /** 0 patient .. 1 dives in */
   attack: number;
+  /** how firmly a place is defended, how well it goes in the rain, how gently it treats its tyres, 0 .. 1; 0.5 where nothing is said */
+  defend?: number;
+  wet?: number;
+  care?: number;
 }
 
+/** grip left unused with nobody near: about half a second to a second a lap */
+const SAVE = 0.022;
 /** paths are bent no tighter than over this many metres, or seconds of driving; and how often tight places are asked for again */
 const SOFT = 14, SOFT_T = 0.5, ASK = 3;
 /** fastest move across the road a path is planned with, m/s */
@@ -83,6 +90,13 @@ export class Driver {
   slips = 0;
   slip = 0;
   private rash = 0;
+  /** 0 flat out .. 1 saving tyres and brakes, and what the race asks for at the moment */
+  ease = 0;
+  calm = 0;
+  /** blue flags: somebody a lap ahead wants to come by */
+  yields = false;
+  /** share of the grip in use, as the others see it */
+  using = 0.97;
   readonly can = new Limits();
 
   constructor(readonly track: Track, public skill: Skill, private seed: number) { this.stride = track.step * SKIP; }
@@ -194,6 +208,14 @@ export class Driver {
   beside(x: number) { return this.read(this.side, x); }
   speed(x: number) { return this.read(this.plan, x); }
 
+  /** Share of the car's grip this driver uses just now: it goes with the rain, with tyres that get too hot, and with how much there is to win. */
+  private share(car: Car) {
+    const { skill } = this, care = skill.care ?? 0.5, wet = Math.min(1, (car.water[0] + car.water[1] + car.water[2] + car.water[3]) * 1.5);
+    this.ease += Math.max(-TICK / 1.5, Math.min(TICK / 6, this.calm - this.ease));
+    const boil = Math.max(0, Math.min(1, (Math.max(car.core[0], car.core[1], car.core[2], car.core[3]) - RUBBER[car.tyre].hi + 6) / 14));
+    return (this.using = skill.pace * (1 + 0.03 * ((skill.wet ?? 0.5) - 0.5) * wet) * (1 - SAVE * this.ease * (0.7 + 0.6 * care)) * (1 - 0.022 * care * boil * (1 - 0.6 * this.bold)));
+  }
+
   drive(car: Car): Controls {
     const { out, track } = this, { line, n } = track, v = car.speed, on = this.where(car);
     if (Math.abs((this.mood += (this.rand() - 0.5) * 0.02)) > 1) this.mood = Math.sign(this.mood);
@@ -202,7 +224,7 @@ export class Driver {
     else if (this.slips && !this.quiet && v > 30 && this.rand() < this.slips * TICK * (0.0004 + 0.0022 * this.skill.error) * (this.pressed ? 0.4 : 1) * (car.gripNow() < 0.8 ? 2 : 1)) { this.slip = 1.4 + 1.8 * this.rand(); this.rash = 0.07 + 0.13 * this.rand() ** 2; }
     // a bent suspension pulls the car off its line: slower
     const bent = Math.max(Math.abs(car.bend[0]), Math.abs(car.bend[1]), Math.abs(car.bend[2]), Math.abs(car.bend[3]));
-    this.look(car, (1 - 0.32 * Math.max(0, bent - 0.08)) * this.skill.pace * (1 - 0.02 * this.skill.error * (1 + this.mood)) * (1 + 0.014 * this.bold + (this.slip > 0 ? this.rash : 0)));
+    this.look(car, (1 - 0.32 * Math.max(0, bent - 0.08)) * this.share(car) * (1 - 0.02 * this.skill.error * (1 + this.mood)) * (1 + 0.014 * this.bold + (this.slip > 0 ? this.rash : 0)));
     // glide to the wanted offset without jerks: gently back to the line, quickly to pass or to make room
     const quick = this.pressed || this.hurry, slew = Math.min(v * 0.12, Math.max(quick ? 5.2 : 2.6, Math.abs(this.drift) + 1.5)), hard = (this.pressed ? 15 : quick ? 10 : 6) * TICK, turn = this.back(hard / TICK * 0.85, v), want = turn ? turn * Math.max(5.2, slew) : Math.max(-slew, Math.min(slew, this.drift + (this.here - this.off) * (this.pressed ? 2.6 : 1.7))), step = Math.max(-hard, Math.min(hard, want - this.rate));
     this.rate += step;
@@ -217,6 +239,7 @@ export class Driver {
       out.steer = low * (1 - w) + out.steer * w;
     }
     this.pace(car, out, 1);
+    if (this.yields && v > 35 && Math.abs(on.k) < 0.004) out.throttle = Math.min(out.throttle, 0.25);
     // running wide with the front tyres already doing all they can: only less speed helps
     if (this.wide > 0 && v > 12) { out.throttle *= Math.max(0, 1 - this.wide * 1.2); if (this.wide > 1.5) out.brake = Math.max(out.brake, Math.min(0.3, (this.wide - 1.5) * 0.12)); }
     return out;

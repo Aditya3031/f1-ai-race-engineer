@@ -3,17 +3,17 @@
  * and positions travel as bytes, many times a second. Whatever arrives from outside is
  * checked here before anybody uses it.
  */
-import { idle, STATE, type Car, type Controls } from "./car";
+import { clicks, CLICKS, idle, STATE, type Car, type Controls } from "./car";
 import type { Entry, Session } from "./session";
 
 /** raised whenever old and new no longer understand each other */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 /** ticks between two snapshots */
 export const EVERY = 2;
 
 // ------------------------------------------------------------------ controls: browser to server
 
-const INPUT = 1, SNAP = 2, STEP = 7;
+const INPUT = 1, SNAP = 2, STEP = 8;
 /** Controls as the server will read them: both sides have to work with the same numbers. */
 export function quantize(c: Controls, o: Controls): Controls {
   const n = (v: number, lo: number) => (v >= lo && v <= 1 ? v : v > 1 ? 1 : v < lo ? lo : 0);
@@ -23,6 +23,7 @@ export function quantize(c: Controls, o: Controls): Controls {
   o.up = c.up & 255; o.down = c.down & 255;
   o.ers = c.ers === 0 || c.ers === 2 ? c.ers : 1;
   o.drs = !!c.drs; o.limiter = !!c.limiter; o.reverse = !!c.reverse;
+  o.bal = clicks(c.bal);
   return o;
 }
 /** The controls of consecutive ticks, the first of them for tick `first`. */
@@ -37,7 +38,7 @@ export function writeInputs(first: number, list: Controls[]): Uint8Array {
     b[o + 2] = Math.round(c.throttle * 255);
     b[o + 3] = Math.round(c.brake * 255);
     b[o + 4] = c.ers | (c.drs ? 4 : 0) | (c.limiter ? 8 : 0) | (c.reverse ? 16 : 0);
-    b[o + 5] = c.up; b[o + 6] = c.down;
+    b[o + 5] = c.up; b[o + 6] = c.down; b[o + 7] = clicks(c.bal) + CLICKS;
   }
   return b;
 }
@@ -50,7 +51,7 @@ export function readInputs(b: Uint8Array): { first: number; list: Controls[] } |
     c.throttle = b[o + 2] / 255;
     c.brake = b[o + 3] / 255;
     c.ers = Math.min(2, f & 3); c.drs = !!(f & 4); c.limiter = !!(f & 8); c.reverse = !!(f & 16);
-    c.up = b[o + 5]; c.down = b[o + 6];
+    c.up = b[o + 5]; c.down = b[o + 6]; c.bal = clicks(b[o + 7] - CLICKS);
     list.push(c);
   }
   return { first: d.getUint32(1), list };

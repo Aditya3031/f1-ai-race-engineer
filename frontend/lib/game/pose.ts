@@ -18,6 +18,8 @@ export class Pose {
   /** how fast each wheel turns, rad/s, and how far its tyre is pressed flat, m */
   readonly whirl = new Float64Array(4);
   readonly press = new Float64Array(4);
+  /** the worst flat place on its tyres, 0..1 */
+  thump = 0;
   /** off its wheels: how it lies in the air */
   loose = false;
   readonly q = [0, 0, 0, 1];
@@ -34,6 +36,7 @@ export class Pose {
       this.slip[i] = c.slip[i];
       this.whirl[i] = c.w[i];
       this.press[i] = Math.min(0.034, c.bears(i) / TYRE);
+      this.thump = Math.max(i ? this.thump : 0, c.spot[i]);
       // a wheel without load hangs from the car instead of staying on the road
       this.lift[i] += Math.max(0, -c.rides(i));
     }
@@ -130,6 +133,7 @@ export class Rig {
       o.slip![i] = b.slip[i];
       o.whirl![i] = mix(a.whirl[i], b.whirl[i], f);
       o.press![i] = mix(a.press[i], b.press[i], f);
+      o.thump = b.thump;
       o.under![i] = c.on[i].kind;
     }
     o.scrape = b.scrape;

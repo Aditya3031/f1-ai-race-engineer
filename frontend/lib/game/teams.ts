@@ -28,12 +28,13 @@ export const TEAMS: Team[] = [
   { name: "Mercedes", short: "Mercedes", color: "#27F4D2", pace: 0.997 },
 ];
 
-const d = (number: number, code: string, name: string, team: string, pace: number, error: number, attack: number): Racer => ({ number, code, name, team, skill: { pace, error, attack } });
+const d = (number: number, code: string, name: string, team: string, pace: number, error: number, attack: number, defend: number, wet: number, care: number): Racer => ({ number, code, name, team, skill: { pace, error, attack, defend, wet, care } });
+/** pace, how often something goes wrong, passing, defending, rain, looking after tyres */
 export const RACERS: Racer[] = [
-  d(4, "NOR", "Lando Norris", "McLaren", 0.996, 0.3, 0.55), d(81, "PIA", "Oscar Piastri", "McLaren", 0.996, 0.2, 0.6),
-  d(16, "LEC", "Charles Leclerc", "Ferrari", 0.996, 0.35, 0.65), d(44, "HAM", "Lewis Hamilton", "Ferrari", 0.993, 0.25, 0.6),
-  d(1, "VER", "Max Verstappen", "Red Bull Racing", 1, 0.1, 0.9), d(22, "TSU", "Yuki Tsunoda", "Red Bull Racing", 0.985, 0.5, 0.7),
-  d(63, "RUS", "George Russell", "Mercedes", 0.996, 0.2, 0.65), d(12, "ANT", "Kimi Antonelli", "Mercedes", 0.988, 0.5, 0.6),
+  d(4, "NOR", "Lando Norris", "McLaren", 0.996, 0.3, 0.55, 0.45, 0.6, 0.6), d(81, "PIA", "Oscar Piastri", "McLaren", 0.996, 0.2, 0.6, 0.6, 0.4, 0.55),
+  d(16, "LEC", "Charles Leclerc", "Ferrari", 0.996, 0.35, 0.65, 0.6, 0.45, 0.5), d(44, "HAM", "Lewis Hamilton", "Ferrari", 0.993, 0.25, 0.6, 0.65, 0.8, 0.85),
+  d(1, "VER", "Max Verstappen", "Red Bull Racing", 1, 0.1, 0.9, 0.95, 0.95, 0.6), d(22, "TSU", "Yuki Tsunoda", "Red Bull Racing", 0.985, 0.5, 0.7, 0.5, 0.45, 0.35),
+  d(63, "RUS", "George Russell", "Mercedes", 0.996, 0.2, 0.65, 0.7, 0.65, 0.45), d(12, "ANT", "Kimi Antonelli", "Mercedes", 0.988, 0.5, 0.6, 0.4, 0.55, 0.4),
 ];
 /** cars on a full grid */
 export const FIELD = RACERS.length;

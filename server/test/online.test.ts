@@ -105,7 +105,7 @@ describe("online", { concurrency: 6 }, () => {
         await until("back in the car", () => d.race?.driving, 9000);
         assert.equal(d.race!.me, seat);
         await wait(2500);
-        assert.ok(d.race!.miss < 0.05 && Math.abs(d.race!.session.green - p.room.session!.green) < 1e-3, "the same race");
+        assert.ok(d.race!.miss < 0.05 && Math.abs(d.race!.session.green - p.room.session!.green) < 1e-3, `the same race: off by ${d.race!.miss.toFixed(3)} m, start ${d.race!.session.green} against ${p.room.session!.green}`);
       } finally { d.close(); }
     } finally { c.close(); await p.end(); }
   });

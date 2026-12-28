@@ -67,7 +67,7 @@ export class Scene {
     // somebody in the pit lane is not in anybody's way, until about to come out
     this.solid[k] = solid && (joining || !(t.p >= 0 && t.beyond > 1)) ? 1 : 0;
     // how good it is in corners: known for the computer's drivers, watched for people
-    if (!human) this.pace[k] = Math.sqrt((ai.skill.pace * car.gripNow()) / this.share);
+    if (!human) this.pace[k] = Math.sqrt((ai.using * car.gripNow()) / this.share);
     else if (limit[on.i] < 70) this.pace[k] += (clamp(v / limit[on.i], 0.7, 1.08) - this.pace[k]) * 0.02;
     let x = 0, i = on.i;
     const far = 2 * Math.max(10, v), most = (v + 2) / this.pace[k], jump = 4;
@@ -237,7 +237,7 @@ export class Craft {
       const o = this.trash[this.marked++], t = away / Math.max(4, v - l.v), moves = Math.min(t, 1.2);
       o.s = l.s; o.d = l.d + l.w * moves; o.r = 1.05 + l.r + Math.min(0.8, Math.abs(l.w) * 0.1); o.left = line.left[l.i]; o.right = line.right[l.i]; o.t = t;
     }
-    if (threat > 0.25 && this.guarded <= 0 && !d.pressed && skill.attack > 0.3) { this.guard = inside; this.guarded = 6; }
+    if (threat > 0.25 && this.guarded <= 0 && !d.pressed && (skill.defend ?? 0.5) > 0.25) { this.guard = inside; this.guarded = 6; }
     if (this.guarded <= 0 || corner) this.guard = 0;
     // the battery is filled until it is good for an attack or a defence, then spent on the straights
     const store = f.cars[me].ers, open = f.free[me] > 0.9;
@@ -248,7 +248,7 @@ export class Craft {
     const cost = (off: number) => {
       let sum = Math.abs(off) * dear + Math.abs(off - d.goal) * 0.2;
       if (lapped) sum += Math.max(0, 3 - Math.abs(off)) * 1.2;
-      if (this.guard) sum += Math.abs(off - (this.guard > 0 ? L - 1.9 : R + 1.9)) * 0.42 * skill.attack;
+      if (this.guard) sum += Math.abs(off - (this.guard > 0 ? L - 1.9 : R + 1.9)) * 0.5 * (skill.defend ?? 0.5);
       for (let q = 0; q < this.known; q++) {
         const o = this.who[q], along = this.from[q], beside = off - f.d[o];
         if (Math.abs(along) < LONG + 1) {

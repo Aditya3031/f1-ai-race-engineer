@@ -26,6 +26,8 @@ export const R = 0.36;
 /** height of the centre of gravity */
 export const CG = 0.3;
 const DRY = 800, IYAW = 1050, IPITCH = 1000, IROLL = 170, IWHEEL = 1.35;
+/** size of the brake discs against the front ones */
+const DISC = [1, 1, 0.88, 0.88];
 /** a blow turns the whole car, wheels included */
 const IR = 330, IP = 1250;
 /** how far a bent wheel points aside, and how much lower a corner sits on a flat tyre or without its wheel */
@@ -43,6 +45,10 @@ export const RPM_IDLE = 4500, RPM_MAX = 12500, RPM_SHIFT = 11900;
 const ICE = 620e3, MGU = 120e3;
 export const STORE = 4e6;
 const BRAKE = 19500;
+/** share of the braking the front axle does, what one click moves, and the most clicks either way */
+export const BIAS = 0.56, CLICK = 0.005, CLICKS = 8;
+/** whole clicks of brake balance, within what the car allows */
+export const clicks = (v: number) => (v >= -CLICKS && v <= CLICKS ? Math.round(v) : v > CLICKS ? CLICKS : v < -CLICKS ? -CLICKS : 0);
 
 export interface Controls {
   /** -1 right .. 1 left */
@@ -57,8 +63,10 @@ export interface Controls {
   ers: number;
   limiter: boolean;
   reverse: boolean;
+  /** brake balance in clicks: + more to the front, - more to the rear */
+  bal: number;
 }
-export const idle = (): Controls => ({ steer: 0, throttle: 0, brake: 0, up: 0, down: 0, drs: false, ers: 1, limiter: false, reverse: false });
+export const idle = (): Controls => ({ steer: 0, throttle: 0, brake: 0, up: 0, down: 0, drs: false, ers: 1, limiter: false, reverse: false, bal: 0 });
 
 export interface Assists {
   /** 0 off, 1 some, 2 full */
@@ -76,7 +84,7 @@ export interface Assists {
 }
 export const ASSISTS: Record<"easy" | "medium" | "hard", Assists> = {
   easy: { tc: 2, abs: 2, auto: true, stability: 1, steering: 1, lean: 0.7, slow: 0.75 },
-  medium: { tc: 1, abs: 1, auto: true, stability: 0.6, steering: 1, lean: 0.6, slow: 0 },
+  medium: { tc: 1, abs: 1, auto: true, stability: 0.8, steering: 1, lean: 0.6, slow: 0 },
   hard: { tc: 0, abs: 0, auto: false, stability: 0, steering: 0.5, lean: 0, slow: 0 },
 };
 
@@ -92,7 +100,7 @@ export interface Climate {
 }
 
 const NUM = ["x", "y", "z", "vx", "vy", "vz", "yaw", "yr", "pitch", "pr", "roll", "rr", "steer", "rpm", "gear", "shift", "want", "fuel", "ers", "flap", "wingL", "wingR", "nose", "tail", "body", "rear", "power", "lost", "ups", "downs", "revT", "mode"] as const;
-const ARR = ["w", "zg", "surf", "core", "wear", "disc", "bend", "flat"] as const;
+const ARR = ["w", "zg", "surf", "core", "wear", "disc", "bend", "flat", "spot", "turn", "rash", "scar"] as const;
 /** the last eight say whether it is off its wheels, how it lies in the air and how it turns */
 export const STATE = NUM.length + ARR.length * 4 + 8;
 
@@ -138,6 +146,12 @@ export class Car {
   /** wheels knocked out of line, -1 (points right) .. 1, and tyres losing air, 0..1 */
   readonly bend = new Float64Array(4);
   readonly flat = new Float64Array(4);
+  /** rubber ground flat by a locked wheel, 0..1, and the angle of that place from the road */
+  readonly spot = new Float64Array(4);
+  readonly turn = new Float64Array(4);
+  /** graining: the surface torn while the inside was cold, 0..1; it can be driven off. Blisters: cooked from inside, 0..1; they stay */
+  readonly rash = new Float64Array(4);
+  readonly scar = new Float64Array(4);
   /** off its wheels: flying, rolling over or lying on its back */
   thrown: Rigid | null = null;
 
@@ -147,7 +161,7 @@ export class Car {
   age = 0;
   /** 0 low .. 1 high */
   wingLevel = 0.5;
-  bias = 0.56;
+  bias = BIAS;
   readonly on: Touch[] = [touch(), touch(), touch(), touch()];
   readonly mid: Touch = touch();
   readonly load = new Float64Array(4);
@@ -158,6 +172,7 @@ export class Car {
   readonly fx = new Float64Array(4);
   readonly fy = new Float64Array(4);
   private readonly heat = new Float64Array(4);
+  private readonly skid = new Float64Array(4);
   private readonly grip = new Float64Array(4).fill(1);
   private readonly wetG = new Float64Array(4).fill(1);
   readonly water = new Float64Array(4);
@@ -351,7 +366,7 @@ export class Car {
     this.age = 0;
     this.surf.fill(t);
     this.core.fill(t);
-    this.wear.fill(0);
+    for (const a of [this.wear, this.spot, this.turn, this.rash, this.scar]) a.fill(0);
   }
 
   /** Most grip the tyres can give now against a perfect dry medium, for drivers who plan ahead. */
@@ -408,6 +423,7 @@ export class Car {
     }
     this.flap += Math.max(-dt * 8, Math.min(dt * 6, (c.drs ? 1 : 0) - this.flap));
     this.mode = c.ers;
+    this.bias = BIAS + CLICK * clicks(c.bal);
 
     for (let i = 0; i < 4; i++) {
       if (this.flat[i] > 0 && this.flat[i] < 1) this.flat[i] = Math.min(1, this.flat[i] + dt * 0.5);
@@ -420,11 +436,17 @@ export class Car {
       const cool = (24 + 0.95 * v) * (S - air.air) + (30 + 1.1 * v) * (1 + 3.4 * d) * (S - air.track + 12 * d);
       this.surf[i] += ((0.66 * slide * r.heat - cool - 260 * (S - K)) * dt) / 3000;
       this.core[i] += ((260 * (S - K) + roll - 24 * (K - air.air)) * dt) / 13500;
-      const hot = 1 + Math.max(0, S - r.hi) * 0.02;
-      this.wear[i] = Math.min(1.2, this.wear[i] + slide * 3.0e-8 * r.wear * air.abrasion * hot * this.pace * dt * (d > 0.1 && r.lo > 60 ? 0.5 : 1) * (d < 0.05 && r.lo < 60 ? 3 : 1));
-      this.grip[i] = air.grip * r.grip * tempGrip(r, 0.6 * S + 0.4 * K) * wearGrip(this.wear[i]);
+      const hot = 1 + Math.max(0, S - r.hi) * 0.02, rub = slide * 3.0e-8 * r.wear * air.abrasion * hot * this.pace * dt * (d > 0.1 && r.lo > 60 ? 0.5 : 1) * (d < 0.05 && r.lo < 60 ? 3 : 1);
+      this.wear[i] = Math.min(1.2, this.wear[i] + rub * (1 + 0.5 * this.scar[i]));
+      // sliding on a tyre that is cold inside tears its surface into grains; once it is warm the same sliding wipes them off
+      const cold = Math.max(0, Math.min(1, (r.lo - 9 - K) / 16)) * (1 - Math.min(1, d * 8));
+      this.rash[i] = Math.max(0, Math.min(1, this.rash[i] + rub * (GRAIN * cold * (1 - this.rash[i]) - WIPE * (1 - cold) * this.rash[i])));
+      if (K > r.hi) this.scar[i] = Math.min(1, this.scar[i] + ((K - r.hi) / 20) * this.pace * dt * COOK);
+      // a locked wheel grinds one place flat, and that place hits the road once a turn from then on
+      if (this.skid[i] > 0) { this.spot[i] = Math.min(1, this.spot[i] + (this.skid[i] / SUB) * GRIND * (1 - 0.8 * Math.min(1, d * 6)) * dt); this.turn[i] = 0; this.skid[i] = 0; }
+      this.grip[i] = air.grip * r.grip * tempGrip(r, 0.6 * S + 0.4 * K) * wearGrip(this.wear[i]) * (1 - 0.045 * this.rash[i]) * (1 - 0.06 * this.scar[i]) * (1 - 0.035 * this.spot[i]);
       // brakes
-      this.disc[i] += (this.work[i] / SUB - (16 + 2.1 * v) * (this.disc[i] - air.air)) * (dt / 2300);
+      this.disc[i] += (this.work[i] / SUB - (DISC[i] * (7 + 0.78 * v)) * (this.disc[i] - air.air)) * (dt / (DISC[i] * 1050));
       this.work[i] = 0;
     }
     this.fuel = Math.max(0, this.fuel - 0.0278 * (0.04 + 0.96 * this.gas) * dt * this.burn * (this.gear ? 1 : 0.3));
@@ -462,7 +484,7 @@ export class Car {
       zg[i] += (t.gx * vx + t.gy * vy) * h;
       zg[i] += Math.max(-0.05, Math.min(0.05, (t.z - zg[i]) * 0.42));
       if (Math.abs(t.z - zg[i]) > 0.4) zg[i] = t.z;
-      const gone = this.lost & (WHEEL << i), s = (squash[i] = C0[i] + zg[i] - (this.z + AX[i] * this.pitch + TY[i] * this.roll) - (gone ? DROP : FLAT * this.flat[i]));
+      const gone = this.lost & (WHEEL << i), s = (squash[i] = C0[i] + zg[i] - (this.z + AX[i] * this.pitch + TY[i] * this.roll) - (gone ? DROP : FLAT * this.flat[i] + (this.spot[i] > 0.02 ? DENT * this.spot[i] * Math.max(0, Math.cos(this.turn[i])) ** 4 : 0)));
       const rate = Math.max(-1.5, Math.min(1.5, (zg[i] - was) / h - (this.vz + AX[i] * this.pr + TY[i] * this.rr)));
       let f = s > 0 ? KS[i] * s + DS[i] * rate : 0;
       const low = s - C0[i] - 0.05;
@@ -502,7 +524,7 @@ export class Car {
 
     // --- tyres
     const sf = Math.sin(this.steer), cf = Math.cos(this.steer), { w, grip, wetG } = this;
-    const bite = BRAKE * c.brake * (1 - 0.22 * Math.max(0, Math.min(1, (this.disc[0] - 1000) / 250)));
+    const bite = BRAKE * c.brake;
     // a limited-slip differential passes torque to the slower wheel
     const lock = Math.max(-1, Math.min(1, (w[2] - w[3]) * 0.12)) * (60 + 0.32 * Math.abs(axle));
     let X = 0, Y = 0, N = 0, P = 0, Q = 0, fz = 0, sx = 0, sy = 0, gas = 0, stop = 0;
@@ -522,10 +544,10 @@ export class Car {
       const mu = MU * WIDE[i] * Math.max(0.6, 1 - LOADS * (F / 4000 - 1)) * grip[i] * wetG[i] * off * (1 - 0.55 * flat), top = mu * F;
       const kx = (w[i] * R - vl) / den / KP, ky = vs / den / AP[i], s = Math.hypot(kx, ky), f = s > 1e-4 ? (top * curve(s)) / s : top * 2.72;
       const spare = Math.sqrt(Math.max(0, top * top - this.fy[i] ** 2)) * R;
-      let drive = 0, hold = (bite * (front ? this.bias : 1 - this.bias)) / 2;
+      let drive = 0, hold = ((bite * (front ? this.bias : 1 - this.bias)) / 2) * biting(this.disc[i]);
       if (!front) {
         drive = axle / 2 + (i === 2 ? -lock : lock);
-        if (a.tc && drive > 0) { const lim = spare * (a.tc > 1 ? 0.9 : 1.06) + 25; if (drive > lim) drive = lim; }
+        if (a.tc && drive > 0) { const lim = spare * (a.tc > 1 ? 0.9 : 0.97) + 25; if (drive > lim) drive = lim; }
         gas += drive;
       }
       if (a.abs && hold > 0 && V > 4) { const lim = Math.max(0, spare * (a.abs > 1 ? 0.92 : 1.06) + (front ? 0 : Math.min(0, drive))); if (hold > lim) hold = lim; }
@@ -535,11 +557,14 @@ export class Car {
       const br = (h * (hold + 6)) / J;
       o = Math.abs(o) <= br ? 0 : o - Math.sign(o) * br;
       w[i] = o;
+      if (this.spot[i] > 0.02) { this.turn[i] += o * h; if (Math.abs(this.turn[i]) > Math.PI) this.turn[i] -= 2 * Math.PI * Math.sign(this.turn[i]); }
       this.work[i] += hold * Math.abs(o);
       const k2 = (o * R - vl) / den / KP, Fx0 = f * k2, Fy0 = -f * ky;
       this.slip[i] = Math.hypot(k2, ky);
       this.slipX[i] = k2;
-      this.heat[i] += Math.hypot(Fx0 * k2 * KP, Fy0 * ky * AP[i]) * den;
+      const rubs = Math.hypot(Fx0 * k2 * KP, Fy0 * ky * AP[i]) * den;
+      this.heat[i] += rubs;
+      if (hold > 0 && Math.abs(vl) > 6 && Math.abs(o) * R < 0.12 * Math.abs(vl) && kind < GRASS) this.skid[i] += rubs;
       // loose ground also has to be ploughed through
       const plough = ((kind === GRAVEL ? 0.3 + 0.006 * V : kind === GRASS ? 0.05 : 0.012) + 0.03 * flat) * F / Math.max(2, Math.hypot(bx, by));
       let fx = Fx0 * cd - Fy0 * sd, fy = Fx0 * sd + Fy0 * cd;
@@ -630,6 +655,10 @@ export class Car {
 }
 
 const P = [0, 0, 0];
+/** how quickly tyres grain, clean up, blister and are ground flat, and how deep a flat spot is, m: set by hand so that they matter within a stint */
+const GRAIN = 9, WIPE = 26, COOK = 0.012, GRIND = 1.7e-6, DENT = 0.0075;
+/** how well a brake disc works at its temperature: carbon needs some heat, and fades when it glows */
+export const biting = (t: number) => 1 - 0.24 * Math.max(0, Math.min(1, (t - 1000) / 250)) - 0.22 * Math.max(0, Math.min(1, (190 - t) / 140));
 
 /** Gear for a speed. */
 export function best(v: number) {

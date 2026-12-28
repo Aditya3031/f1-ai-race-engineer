@@ -3,7 +3,7 @@
  * for driving alone or against the computer; the game server runs the same code when
  * people race each other, and there its word is final.
  */
-import { ASSISTS, Car, CG, H, idle, ORIGIN, SUB, TICK, type Assists, type Controls } from "./car";
+import { ASSISTS, Car, CG, clicks, H, idle, ORIGIN, SUB, TICK, type Assists, type Controls } from "./car";
 import { pair, sweep, touched } from "./collide";
 import { crippled, crush, fault, HANGS, partShape, WHEEL, Zone, type Fault } from "./damage";
 import { quatOf, Rigid, spun } from "./rigid";
@@ -150,6 +150,8 @@ export class Entry {
   /** how long all four wheels have been over the white line, s */
   wide = 0;
   strikes = 0;
+  /** seconds spent in front of a car that is a lap ahead, right behind this one */
+  blue = 0;
   stuck = 0;
   /** a stop is wanted at the end of this lap, and the tyres for it */
   pitRequested = false;
@@ -459,6 +461,7 @@ export class Session {
       if (this.t > this.green + 15) for (const e of entries) if (!e.out && !e.pilot && e.car.speed < 7) { const on = e.ai.where(e.car), v = e.car; scene.litter.push({ i: on.i, s: on.s, d: on.d, v: v.vx * on.tx + v.vy * on.ty, w: 0, r: 1 + 1.9 * Math.abs(Math.sin(v.yaw) * on.tx - Math.cos(v.yaw) * on.ty) }); }
     }
     entries.forEach((e, k) => scene.put(k, e.car, e.ai, e.prog, !e.out && e.ghost <= 0, e.steered, !!e.pilot && e.pilot.m > this.lane!.end - 90));
+    if (this.n % 30 === 0) this.moods();
     // the safety car is one more on the road
     const sc = this.control.safety, m = entries.length;
     if (sc?.shown) {
@@ -593,6 +596,7 @@ export class Session {
     k.brake = share(c.brake, 0);
     k.up = c.up & 255; k.down = c.down & 255;
     k.drs = !!c.drs; k.limiter = !!c.limiter; k.reverse = !!c.reverse;
+    k.bal = clicks(c.bal);
     k.ers = c.ers === 0 || c.ers === 2 ? c.ers : 1;
     if (e.assists.lean > 0 || e.assists.slow > 0) e.ai.aid(e.car, k, e.assists);
     return k;
@@ -933,6 +937,39 @@ export class Session {
   /** Seconds left in practice or qualifying, or null when nobody counts them. */
   get left() { const m = this.setup.minutes; return this.setup.mode === "race" || this.setup.mode === "trial" || !m ? null : Math.max(0, m * 60 - this.t); }
 
+  /** Who is about to lap this car: blue flags are waved while there is somebody. */
+  lapping(e: Entry): Entry | null {
+    const L = this.track.length, near = 16 + e.car.speed * 0.8;
+    if (e.retired || e.finished || e.pilot) return null;
+    for (const o of this.entries) {
+      if (o === e || o.retired || o.pilot || o.dead || o.prog - e.prog < 0.6 * L) continue;
+      const back = this.track.gap(o.car.mid.s, e.car.mid.s);
+      if (back > 0 && back < near && o.car.speed > e.car.speed - 8) return o;
+    }
+    return null;
+  }
+
+  /**
+   * Who drives flat out and who saves tyres: whoever leads with room behind goes no faster than it has to,
+   * whoever sees somebody ahead goes after them, and towards the end everybody gives everything.
+   */
+  private moods() {
+    const { order, setup } = this, race = setup.mode === "race" && this.phase === "run", last = Math.max(1, Math.round(setup.laps * 0.15));
+    for (const e of order) {
+      const o = race ? this.lapping(e) : null;
+      e.ai.yields = !!o;
+      if (!o || !this.control.racing) { e.blue = Math.max(0, e.blue - 0.25); continue; }
+      const was = e.blue;
+      e.blue += 0.5;
+      if (was < IGNORED && e.blue >= IGNORED) { this.penalize(e, 5, "Ignoring blue flags"); e.blue = 0; }
+    }
+    order.forEach((e, i) => {
+      if (!race || e.laps < 1 || setup.laps - e.laps <= last || e.retired) { e.ai.calm = 0; return; }
+      const next = order.slice(i + 1).find((o) => !o.retired), back = next ? this.behind(next, e) : 99, safe = Math.max(0, Math.min(1, (back - 1.3) / 1.2)), far = i ? e.interval : 99;
+      e.ai.calm = safe * (far > 12 ? 1 : far > 7 ? 0.5 : 0);
+    });
+  }
+
   /** Positions and gaps. */
   private rank() {
     const race = this.setup.mode === "race", { order } = this;
@@ -966,6 +1003,8 @@ export class Session {
     return this.t - e.lapT - b;
   }
 }
+/** seconds in the way of a car that laps this one before race control has had enough */
+const IGNORED = 14;
 const HELD: Controls = { ...idle(), brake: 1 };
 /** wheels that spin for a moment */
 const SPIN: Assists = { ...HELP, tc: 0 };

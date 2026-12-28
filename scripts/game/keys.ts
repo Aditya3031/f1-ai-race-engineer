@@ -16,7 +16,7 @@ const [key = "63", lean = "0", slow = "0", old = ""] = process.argv.slice(2);
 const track = await loadTrack(Number(key)), c = track.c.centre, LATE = 11;
 
 function lap(pace: number, T: number) {
-  const s = new Session(track, { circuit: Number(key), mode: "trial", laps: 1, minutes: 0, seats: [{ racer: 1, human: true, assists: { ...ASSISTS.easy, lean: Number(lean), slow: Number(slow) } }], weather: DRY, level: 1, damage: 1, wear: 1, burn: 1, seed: 1 });
+  const s = new Session(track, { circuit: Number(key), mode: "trial", laps: 1, minutes: 0, seats: [{ racer: 1, human: true, assists: { ...ASSISTS[(process.env.LEVEL ?? "easy") as "easy"], lean: Number(lean), slow: Number(slow), ...JSON.parse(process.env.A ?? "{}") } }], weather: DRY, level: 1, damage: 1, wear: 1, burn: 1, seed: 1 });
   const e = s.entries[0], car = e.car, hands = new Hands(), seen: number[][] = [], P: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
   const where: string[] = [];
   const hist: string[] = [];
@@ -60,6 +60,7 @@ function lap(pace: number, T: number) {
     if (process.env.TRACE) { hist.push(`${t.toFixed(2)} s${car.mid.s.toFixed(0)} v${(car.speed * 3.6).toFixed(0)}/${(s.ideal.v[track.at(car.mid.s)] * 3.6).toFixed(0)} off ${off.toFixed(1)} key ${left ? "L" : right ? "R" : "-"}${gas ? "g" : ""}${brake ? "b" : ""} hand ${hands.steer.toFixed(2)} fed ${e.fed.steer.toFixed(2)} need ${bend(track, car).toFixed(2)} wheel ${car.steer.toFixed(3)} slipF ${car.slip[0].toFixed(2)} slipR ${car.slip[2].toFixed(2)} yr ${car.yr.toFixed(2)} ay ${car.accY.toFixed(0)} beta ${Math.atan2(car.v, car.u).toFixed(3)}`); if (out && !shown && t > 14) { shown = true; console.log(hist.slice(-240).filter((_, i) => i % 8 === 0).join("\n")); } }
   }
   time = e.last?.time ?? NaN;
+  if (process.env.TYRES) console.log(`  flat ${[...car.spot].map((v) => (v * 100).toFixed(0))} %, graining ${[...car.rash].map((v) => (v * 100).toFixed(0))} %, wear ${[...car.wear].map((v) => (v * 100).toFixed(0))} %, discs ${[...car.disc].map((v) => v.toFixed(0))}`);
   return { T, time, rms: Math.sqrt(sq / n), worst, wide, resets, hits, rate: presses / t, where };
 }
 for (const pace of (process.env.PACE ?? "0.8,0.88,0.95").split(",").map(Number)) {

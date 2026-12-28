@@ -59,6 +59,8 @@ export interface CarState extends CarSample {
   /** how fast each wheel turns, rad/s, and how far the load on it presses its tyre flat, m */
   whirl?: Float32Array;
   press?: Float32Array;
+  /** how hard a tyre with a flat place thumps, 0..1 */
+  thump?: number;
   /** slip of each tyre against its best (it slides beyond 1), what each wheel stands on (see lib/game/track), the floor touching the road 0..1 */
   slip?: Float32Array;
   under?: Uint8Array;

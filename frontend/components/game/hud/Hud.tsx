@@ -41,7 +41,7 @@ const LEDS = Array.from({ length: 15 }, (_, i) => (i < 5 ? "#25e06a" : i < 10 ? 
 
 /** Revs, gear, speed, battery and DRS, laid out like the screen on a steering wheel. */
 function Dash({ stage }: { stage: GameStage }) {
-  const leds = useRef<(HTMLSpanElement | null)[]>([]), gear = useRef<HTMLSpanElement>(null), speed = useRef<HTMLSpanElement>(null), gas = useRef<HTMLDivElement>(null), stop = useRef<HTMLDivElement>(null), wheel = useRef<HTMLDivElement>(null), bat = useRef<HTMLDivElement>(null), pct = useRef<HTMLSpanElement>(null), mode = useRef<HTMLSpanElement>(null), drs = useRef<HTMLDivElement>(null);
+  const share = useRef<HTMLSpanElement>(null), leds = useRef<(HTMLSpanElement | null)[]>([]), gear = useRef<HTMLSpanElement>(null), speed = useRef<HTMLSpanElement>(null), gas = useRef<HTMLDivElement>(null), stop = useRef<HTMLDivElement>(null), wheel = useRef<HTMLDivElement>(null), bat = useRef<HTMLDivElement>(null), pct = useRef<HTMLSpanElement>(null), mode = useRef<HTMLSpanElement>(null), drs = useRef<HTMLDivElement>(null);
   usePaint(stage, () => {
     const e = stage.shown, c = e.car, h = e === stage.me ? e.hands : { throttle: c.gas, brake: c.stop, steer: c.steer * 3 }, k = Math.max(0, Math.min(15, Math.ceil(((c.rpm - 8600) / 3200) * 15))), flash = c.rpm > 11800 && performance.now() % 120 < 55;
     leds.current.forEach((el, i) => { if (el) el.style.opacity = i < k && !flash ? "1" : "0.13"; });
@@ -55,6 +55,7 @@ function Dash({ stage }: { stage: GameStage }) {
     bat.current!.style.background = e.ctl.ers === 2 ? "#ffd21f" : e.ctl.ers === 0 ? "#25e06a" : "#e9edf2";
     text(pct.current, `${Math.round(b * 100)}%`);
     text(mode.current, e.ctl.ers === 2 ? "Overtake" : e.ctl.ers === 0 ? "Recharging" : "Battery");
+    text(share.current, `Brakes ${(c.bias * 100).toFixed(1)}% front`);
     const open = c.flap > 0.5, d = drs.current!;
     d.style.background = open ? "#25e06a" : "transparent";
     d.style.color = open ? "#04140a" : e.drsOk ? "#25e06a" : "rgba(255,255,255,.28)";
@@ -63,6 +64,7 @@ function Dash({ stage }: { stage: GameStage }) {
   return (
     <section aria-label="Car" className="w-[300px] bg-black/70 px-4 pb-3 pt-3 text-white">
       <div className="flex justify-between" aria-hidden>{LEDS.map((c, i) => <span key={i} ref={(el) => { leds.current[i] = el; }} className="h-[11px] w-[11px] rounded-full" style={{ background: c, opacity: 0.13 }} />)}</div>
+      <div className="mt-1.5 text-right text-[12px] leading-none text-neutral-300"><span ref={share} className="tabular-nums">Brakes 56.0% front</span></div>
       <div className="mt-1 flex items-end">
         <span ref={gear} className="w-[74px] font-display text-[92px] font-black leading-[0.86]">1</span>
         <div className="flex-1 leading-none">
@@ -87,13 +89,14 @@ function Dash({ stage }: { stage: GameStage }) {
 
 /** Seen from over the driver's head, what matters most stands where the eyes are: on the halo. */
 function Near({ stage }: { stage: GameStage }) {
-  const leds = useRef<(HTMLSpanElement | null)[]>([]), gear = useRef<HTMLSpanElement>(null), speed = useRef<HTMLSpanElement>(null), pct = useRef<HTMLSpanElement>(null), ring = useRef<SVGCircleElement>(null), drs = useRef<HTMLSpanElement>(null);
+  const leds = useRef<(HTMLSpanElement | null)[]>([]), gear = useRef<HTMLSpanElement>(null), speed = useRef<HTMLSpanElement>(null), pct = useRef<HTMLSpanElement>(null), ring = useRef<SVGCircleElement>(null), drs = useRef<HTMLSpanElement>(null), share = useRef<HTMLParagraphElement>(null);
   usePaint(stage, () => {
     const e = stage.shown, c = e.car, k = Math.max(0, Math.min(15, Math.ceil(((c.rpm - 8600) / 3200) * 15))), flash = c.rpm > 11800 && performance.now() % 120 < 55, b = c.ers / STORE, open = c.flap > 0.5;
     leds.current.forEach((el, i) => { if (el) el.style.opacity = i < k && !flash ? "1" : "0.15"; });
     text(gear.current, c.gear < 0 ? "R" : c.gear === 0 ? "N" : String(c.gear));
     text(speed.current, String(Math.round(Math.abs(c.speed) * 3.6)));
     text(pct.current, String(Math.round(b * 100)));
+    text(share.current, `Brakes ${(c.bias * 100).toFixed(1)}% front`);
     ring.current!.style.strokeDashoffset = (100 - 100 * b).toFixed(1);
     ring.current!.style.stroke = e.ctl.ers === 2 ? "#ffd21f" : c.flow > 0 ? "#25e06a" : "#e9edf2";
     drs.current!.style.color = open ? "#04140a" : e.drsOk ? "#25e06a" : "rgba(255,255,255,.3)";
@@ -110,6 +113,7 @@ function Near({ stage }: { stage: GameStage }) {
         <span ref={gear} className="w-[60px] text-center font-display text-[66px] font-black leading-[0.86]">1</span>
         <span className="flex w-[62px] flex-col items-end leading-none"><span ref={speed} className="font-display text-[34px] font-bold leading-[0.95] tabular-nums">0</span><span ref={drs} className="mt-0.5 px-1.5 font-display text-[16px] font-black leading-tight">DRS</span></span>
       </div>
+      <p ref={share} className="mt-1 text-center text-[11px] leading-none tabular-nums text-neutral-300">Brakes 56.0% front</p>
     </section>
   );
 }
@@ -122,10 +126,12 @@ function Figures({ stage, scale }: { stage: GameStage; scale: (origin: string) =
 
 /** White while whole, then yellow, orange and red. */
 const ill = (v: number, quiet = 0.35) => (v > 0.93 ? `rgba(255,255,255,${quiet})` : v > 0.75 ? "#ffd84a" : v > 0.45 ? "#ff9a1f" : "#ff3b20");
+const glows = (t: number) => (t < 190 ? "#6f8fb5" : t < 650 ? "#8b9098" : t < 1000 ? "#ff9a1f" : "#ff3b20");
 /** Tyre temperature by colour and how much of each is worn away; what is damaged on the car. */
 function Tyres({ stage }: { stage: GameStage }) {
   useBeat(stage, 4);
   const me = stage.shown, c = me.car, r = RUBBER[c.tyre], next = me.stint + 1 < me.plan.length && !me.finished && stage.play.session.weather.wet < 0.08 ? me.laps - c.age + me.plan[me.stint].laps : 0;
+  const spot = Math.max(...c.spot), rash = Math.max(...c.rash), scar = Math.max(...c.scar), disc = Math.max(...c.disc), ail = spot > 0.12 ? "Flat spot" : scar > 0.12 ? "Blistering" : rash > 0.16 ? "Graining" : disc > 1130 ? "Brakes too hot" : disc < 170 && c.speed > 30 ? "Brakes cold" : "";
   const tint = (t: number) => { const k = t < r.lo ? (t - r.lo) / 30 : t > r.hi ? (t - r.hi) / 25 : 0; return k < 0 ? `color-mix(in srgb, #3f8cff ${Math.min(100, -k * 100)}%, #35c46a)` : `color-mix(in srgb, #ff3b20 ${Math.min(100, k * 100)}%, #35c46a)`; };
   return (
     <section aria-label="Tyres" className="flex items-center gap-3 bg-black/70 px-3 py-2.5 text-white">
@@ -139,6 +145,10 @@ function Tyres({ stage }: { stage: GameStage }) {
           <g key={i} transform={`rotate(${(-c.bend[i] * 24).toFixed(0)} ${x + 6} ${y + 13})`}>
             {Math.abs(c.bend[i]) > 0.08 && <path d={`M${i % 2 ? x : x + 12} ${y + 13} H${i % 2 ? 44 : 28}`} stroke={ill(1 - Math.abs(c.bend[i]))} strokeWidth="3" />}
             <rect x={x} y={y} width={i < 2 ? 12 : 14} height="26" fill={c.flat[i] ? "none" : tint(0.5 * (c.core[i] + c.surf[i]))} stroke={c.flat[i] ? "#ff3b20" : "none"} strokeWidth="2.5" />
+            {/* the brake disc beside its wheel: grey when cool, orange at work, white hot when it fades */}
+            <rect x={i % 2 ? x - 3.5 : x + (i < 2 ? 12.5 : 14.5)} y={y + 7} width="3" height="12" fill={glows(c.disc[i])} />
+            {c.spot[i] > 0.08 && <path d={`M${x} ${y + 26} h${i < 2 ? 12 : 14}`} stroke="#ffffff" strokeWidth={1.5 + 3 * c.spot[i]} />}
+            {(c.rash[i] > 0.12 || c.scar[i] > 0.08) && [4, 9, 14, 19].map((q) => <path key={q} d={`M${x + 2} ${y + q} h${i < 2 ? 8 : 10}`} stroke={c.scar[i] > 0.08 ? "#5a1208" : "#10240f"} strokeWidth="1.6" strokeDasharray="2 1.5" />)}
           </g>
         )))}
       </svg>
@@ -147,6 +157,7 @@ function Tyres({ stage }: { stage: GameStage }) {
         <div className="mt-1 text-[12px] text-neutral-300">{c.age} {c.age === 1 ? "lap" : "laps"} old</div>
         <div className="mt-0.5 font-display text-[22px] font-bold tabular-nums">{Math.round((1 - Math.min(1, Math.max(...c.wear))) * 100)}%</div>
         <div className="text-[12px] text-neutral-300">tread left</div>
+        {ail && <div className="mt-1 text-[12px] font-semibold text-[#ffd84a]">{ail}</div>}
         {next > 0 && <div className="mt-1 text-[12px] text-neutral-300">Stop: lap <b className="font-semibold text-white">{next}</b></div>}
       </div>
     </section>
@@ -297,7 +308,10 @@ function Flags({ stage }: { stage: GameStage }) {
   const owed = drives ? [...e.owes][0] : undefined, slow = c.flag === "vsc" || c.flag === "sc", first = c.flag === "restart" && c.first === e;
   const front = c.first === e ? (c.safety?.onRoad ? c.safety.car : null) : s.order.slice(0, e.pos - 1).reverse().find((o) => !o.retired && !o.pilot)?.car, back = front ? s.track.gap(e.car.mid.s, front.mid.s) : 1e3, queued = c.flag === "sc" && back > 0 && back < 75;
   const again = race && c.flag === "green" && c.calls > 0 && s.t - c.since < 5, here = race && drives && !e.pilot && c.flag === "green" && c.yellow(e.car.mid.s) && s.t > s.green + 12;
-  if (!slow && c.flag === "green" && !again && !here && !owed) return null;
+  const seen = useRef({ n: 0, t: -99 });
+  if (e.strikes !== seen.current.n) seen.current = { n: e.strikes, t: e.strikes % 3 === 2 ? s.t : -99 };
+  const warned = race && drives && s.t - seen.current.t < 6 && s.t >= seen.current.t, laps = race && drives ? s.lapping(e) : null;
+  if (!slow && c.flag === "green" && !again && !here && !owed && !warned && !laps) return null;
   const fast = slow && drives && !e.pilot && e.slack < -0.15, title = again ? "Green flag" : here ? "Yellow flag" : c.flag === "vsc" ? "Virtual safety car" : c.flag === "restart" ? "Safety car is in" : c.flag === "green" ? "" : "Safety car";
   const line = fast ? "Too fast, slow down" : again ? "Racing again" : here ? "Slow down, no overtaking" : c.flag === "vsc" ? (c.ends ? "It ends in a moment, be ready" : "No overtaking, keep the number green") : c.flag === "sc" ? (queued ? "Stay in the queue" : "No overtaking, catch up with the queue") : c.flag === "in" ? "It comes in at the end of this lap" : first ? "You set the pace now. Go when you like" : "No overtaking before the finish line";
   return (
@@ -309,6 +323,8 @@ function Flags({ stage }: { stage: GameStage }) {
         </div>
         <p className={`px-4 py-0.5 text-[16px] text-white ${fast ? "bg-[#c81400] font-semibold" : "bg-black/80"}`}>{line}</p>
       </div>}
+      {laps && <div className="flex items-stretch"><span className="bg-[#1457e6] px-4 py-1 font-display text-[28px] font-black leading-[1.05] text-white">Blue flag</span><span className="flex items-center bg-black/80 px-3 text-[16px] text-white">Let {laps.racer.name} by</span></div>}
+      {warned && <div className="flex items-stretch"><span className="w-[58px]" style={{ background: "linear-gradient(to bottom right, #000 50%, #fff 50.5%)" }} aria-hidden /><span className="flex items-center bg-black/80 px-3 py-1.5 text-[16px] text-white"><b className="mr-2">Black and white flag</b>Track limits. The next one costs 5 seconds</span></div>}
       {owed && <p className="bg-[#c81400] px-4 py-1 text-[18px] font-semibold text-white">Let {s.entries[owed[0]].racer.name} by again: {Math.max(0, Math.ceil(BACK - (s.t - owed[1])))} s, or 5 seconds are added</p>}
     </div>
   );

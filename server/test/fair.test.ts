@@ -36,9 +36,9 @@ describe("fair play", { concurrency: 8 }, () => {
   test("only pages of ours may connect", async () => { const p = raw("http://evil.test"); await until("refused", () => p.code); assert.equal(s.links.size >= 0, true); });
 
   test("controls survive the trip exactly, and nonsense is made harmless", () => {
-    const list = Array.from({ length: 50 }, (_, i) => quantize({ steer: Math.sin(i), throttle: (i % 7) / 6, brake: (i % 5) / 4, up: i, down: 255 - i, drs: i % 2 > 0, ers: i % 3, limiter: i % 4 > 1, reverse: i % 9 === 0 }, idle()));
+    const list = Array.from({ length: 50 }, (_, i) => quantize({ steer: Math.sin(i), throttle: (i % 7) / 6, brake: (i % 5) / 4, up: i, down: 255 - i, drs: i % 2 > 0, ers: i % 3, limiter: i % 4 > 1, reverse: i % 9 === 0, bal: (i % 17) - 8 }, idle()));
     assert.deepEqual(readInputs(writeInputs(123456, list)), { first: 123456, list });
-    assert.deepEqual(quantize({ steer: NaN, throttle: 1e9, brake: -5, up: 300, down: -1, drs: 1 as unknown as boolean, ers: 77, limiter: false, reverse: false }, idle()), { steer: 0, throttle: 1, brake: 0, up: 44, down: 255, drs: true, ers: 1, limiter: false, reverse: false });
+    assert.deepEqual(quantize({ steer: NaN, throttle: 1e9, brake: -5, up: 300, down: -1, drs: 1 as unknown as boolean, ers: 77, limiter: false, reverse: false, bal: 99 }, idle()), { steer: 0, throttle: 1, brake: 0, up: 44, down: 255, drs: true, ers: 1, limiter: false, reverse: false, bal: 8 });
     assert.equal(readInputs(new Uint8Array([1, 0, 0, 0, 0, 9])), null);
     assert.equal(readInputs(new Uint8Array(0)), null);
   });

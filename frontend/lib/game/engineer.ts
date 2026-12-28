@@ -58,7 +58,7 @@ export class Engineer {
       if (race && s.setup.laps - me.laps === 1) this.say("last", "Last lap.", 3, 60);
     } else if (n.kind === "limits") {
       const k = n.v ?? 0;
-      this.say("limits", k >= 3 ? `Track limits, number ${k}. Keep it inside the white line.` : "Track limits. All four wheels were over the line.", 2, 6);
+      this.say("limits", k % 3 === 2 ? "Black and white flag for track limits. The next one costs five seconds." : k >= 3 ? `Track limits, number ${k}. Keep it inside the white line.` : "Track limits. All four wheels were over the line.", 2, 6);
     } else if (n.kind === "invalid" && !race) this.say("invalid", "All four wheels over the line. This lap won't count.", 2, 6);
     else if (n.kind === "finish" && !race) this.say("finish", me.best ? `That's the session. P${me.pos} with a ${clockText(me.best.time)}.` : "That's the session. No lap of yours counted.", 3, 60, me.pos <= 3);
     else if (n.kind === "finish") this.say("finish", me.pos === 1 ? "You've won it. Brilliant drive." : `P${me.pos} at the flag. Bring it home.`, 3, 60, me.pos <= 3);
@@ -99,6 +99,7 @@ export class Engineer {
     }
     if (s.phase !== "run" || me.finished || me.retired) return;
     if (s.control.flag === "green" && race && !me.pilot && t > s.green + 12 && s.control.yellow(c.mid.s)) this.say("yellow", "Yellow flag. Something is in the way here. Slow down and don't pass anybody.", 3, 40);
+    if (race && s.lapping(me)) this.say("blue", `Blue flags. ${s.lapping(me)!.racer.name.split(" ").pop()} is behind you, a lap ahead. Let them by on the next straight.`, 3, 30);
     if (c.power < 0.75) this.say("power", "We're losing power. The engine is damaged.", 2, 90);
     const wear = Math.max(...c.wear), hot = Math.max(...c.core), w = s.weather;
     if (wear > 0.72) this.say("worn", `Tyres are nearly gone, ${Math.round(wear * 100)} percent worn.`, 2, 90);
@@ -116,6 +117,11 @@ export class Engineer {
       if (behind && !behind.retired && !behind.pilot && behind.interval < 1 && behind.interval > 0) this.say("behind", `${behind.racer.name.split(" ").pop()} is ${s1(behind.interval)} behind you.`, 1, 45);
       if (ahead && !ahead.finished && !ahead.retired && !ahead.pilot && me.interval < 1.6 && me.interval > 0) this.say("ahead", me.interval < 1 && me.laps >= 1 && w.wet < 0.12 ? `${s1(me.interval)} to ${ahead.racer.name.split(" ").pop()}. You'll have DRS.` : `${ahead.racer.name.split(" ").pop()} is ${s1(me.interval)} ahead.`, 1, 45);
     }
+    const flat = [...c.spot].indexOf(Math.max(...c.spot)), rash = Math.max(...c.rash), scar = Math.max(...c.scar);
+    if (c.spot[flat] > 0.12) this.say(`flat ${Math.floor(c.spot[flat] * 2.5)}`, c.spot[flat] > 0.6 ? `That ${CORNER[flat]} is badly flat-spotted. You'll feel it all the way; new tyres would cure it.` : `Lock-up. There's a flat spot on the ${CORNER[flat]}. ${flat < 2 && me.car.bias > 0.545 ? `Move the brakes to the rear a little.` : "Easier on the first touch of the brakes."}`, 2, 600);
+    else if (scar > 0.2) this.say("blister", "The tyres are blistering. They've been too hot for too long.", 2, 240);
+    else if (rash > 0.25) this.say("grain", "The tyres are graining. Drive gently until they are warm inside and it will clean up.", 1, 180);
+    if (Math.max(...c.disc) > 1180) this.say("discs", "Brakes are very hot, they'll fade. Lift earlier before the big stops.", 2, 90);
     if (c.fuel < 1.2 && c.fuel > 0) this.say("fuel", "Fuel is critical.", 2, 120);
   }
 }

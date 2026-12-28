@@ -212,7 +212,7 @@ export class Eye {
   private shake(car: CarState, t: number, dt: number, v: number) {
     let want = 0;
     for (let i = 0; i < 4; i++) want += [0, 0.22, 0.05, 0.2, 0.3][car.under?.[i] ?? 0];
-    want *= smoothstep(6, 40, v);
+    want = (want + 0.75 * (car.thump ?? 0)) * smoothstep(6, 40, v);
     if (car.knock) this.rough = Math.min(2.5, this.rough + car.knock * 0.16);
     this.rough += (want - this.rough) * (1 - Math.exp(-dt * (want > this.rough ? 18 : 6)));
     const fast = smoothstep(25, 90, v), on = this.onboard >= 0, k = (on ? 0.0005 : 0.0006) * fast * fast + (on ? 0.0036 : 0.0044) * this.rough;

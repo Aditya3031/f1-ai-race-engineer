@@ -5,12 +5,12 @@
  * pressed position at a hand's pace. Pads and wheels are passed on as they are. Whatever
  * was touched last is in charge. Every action can be mapped to something else.
  */
-import { idle, type Controls } from "@/lib/game/car";
+import { CLICKS, idle, type Controls } from "@/lib/game/car";
 import { Hands } from "@/lib/game/hands";
 
 export const ACTIONS = [
   ["left", "Steer left"], ["right", "Steer right"], ["gas", "Accelerate"], ["brake", "Brake"], ["up", "Gear up"], ["down", "Gear down"],
-  ["drs", "Open DRS"], ["ers", "Overtake power"], ["save", "Recharge battery"], ["reverse", "Reverse"], ["limiter", "Pit speed limiter"], ["pit", "Request pit stop"], ["tyre", "Select next tyre"], ["view", "Next camera"],
+  ["drs", "Open DRS"], ["ers", "Overtake power"], ["save", "Recharge battery"], ["reverse", "Reverse"], ["limiter", "Pit speed limiter"], ["ahead", "Brakes more to the front"], ["astern", "Brakes more to the rear"], ["pit", "Request pit stop"], ["tyre", "Select next tyre"], ["view", "Next camera"],
   ["back", "Look back"], ["rewind", "Turn back time (hold)"], ["replay", "See the last crash again"], ["rescue", "Back on the road"], ["radio", "Team radio (online)"], ["pause", "Pause"],
 ] as const;
 export type Action = (typeof ACTIONS)[number][0];
@@ -21,7 +21,7 @@ export interface Mapping { keys: Record<Action, string[]>; pads: Record<string, 
 
 const KEYS: Record<Action, string[]> = {
   left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], gas: ["ArrowUp", "KeyW"], brake: ["ArrowDown", "KeyS"], up: ["KeyE"], down: ["KeyQ"],
-  drs: ["Space"], ers: ["ShiftLeft", "ShiftRight"], save: ["KeyX"], reverse: ["KeyZ"], limiter: ["KeyL"], pit: ["KeyT"], tyre: ["KeyY"], view: ["KeyC"], back: ["KeyB"], rewind: ["KeyF"], replay: ["KeyG"], rescue: ["KeyR"], radio: ["KeyV"], pause: ["Escape", "KeyP"],
+  drs: ["Space"], ers: ["ShiftLeft", "ShiftRight"], save: ["KeyX"], reverse: ["KeyZ"], limiter: ["KeyL"], ahead: ["Period"], astern: ["Comma"], pit: ["KeyT"], tyre: ["KeyY"], view: ["KeyC"], back: ["KeyB"], rewind: ["KeyF"], replay: ["KeyG"], rescue: ["KeyR"], radio: ["KeyV"], pause: ["Escape", "KeyP"],
 };
 const stick = (a: number, to: number): Bind => ({ a, from: 0, to });
 /** the layout browsers call "standard": Xbox, PlayStation and most others */
@@ -54,7 +54,7 @@ export const value = (p: Gamepad, b: Bind | undefined) => {
 };
 export const pads = () => (typeof navigator === "undefined" || !navigator.getGamepads ? [] : [...navigator.getGamepads()].filter((p): p is Gamepad => !!p?.connected));
 
-const TAPS = new Set<Action>(["replay", "up", "down", "drs", "view", "rescue", "pause", "limiter", "pit", "tyre", "radio"]);
+const TAPS = new Set<Action>(["replay", "up", "down", "drs", "view", "rescue", "pause", "limiter", "ahead", "astern", "pit", "tyre", "radio"]);
 
 export class Input {
   readonly ctl: Controls = idle();
@@ -101,6 +101,8 @@ export class Input {
     else if (a === "down") c.down = (c.down + 1) & 255;
     else if (a === "drs") c.drs = !c.drs;
     else if (a === "limiter") c.limiter = !c.limiter;
+    else if (a === "ahead") c.bal = Math.min(CLICKS, c.bal + 1);
+    else if (a === "astern") c.bal = Math.max(-CLICKS, c.bal - 1);
     this.onTap?.(a);
   }
   private held(a: Action) { return this.map.keys[a].some((k) => this.down.has(k)); }

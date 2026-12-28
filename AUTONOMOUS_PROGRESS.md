@@ -18,6 +18,10 @@ Read this first to continue the work. Kept up to date after every milestone.
 | Opponents | 19 computer drivers that race, overtake, defend, stop for tyres and react to rain |
 | Race rules | Start lights, track limits, penalties, DRS, pit lane, tyre strategy, qualifying, sprint, points |
 | Crashes | Damage by part (each half of the front wing, nose, rear wing, four suspensions, floor, engine), parts that break off and lie on the road, punctures from debris, cars thrown into the air and over, a crash camera, retirements. Computer drivers steer around debris and wrecks; badly bent cars retire in their garage. The same crash on every screen online. Your own car files break apart too |
+| Turning back time | Hold F: everything runs backwards for up to 25 seconds, let go and it goes on from there exactly as it was. Unlimited, three times or off; such a lap sets no record; never online |
+| Tyre marks | Locked, sliding and spinning tyres leave black marks, wheels cut ruts into sand and grass, bare corners scratch the road |
+| Ghost car | In time trial and practice a see-through car drives the player's own best lap (kept in the browser, dry and wet apart) or the computer's lap, with the gap to it on the clock |
+| Starts | Revs follow the throttle on the grid, computer drivers react after 0.2 to 0.5 s and some spin their wheels. Without help the brake holds the car: letting go before the lights go out costs 5 seconds, and the throttle decides how well one gets away |
 | Race control | Yellow flags, virtual safety car, a real safety car that leads the field and lets it go again; breakdowns and driver mistakes; the same on every screen online |
 | Pit crew | 22 modelled people with a real skeleton: jacks, wheel guns, old wheels off, new wheels on, a new nose, tape on a torn side, a release light. Wrecked computer cars are rolled into their garage (where they end up has not been checked in a picture yet) |
 | Car model | Drawn in Blender by the scripts in `scripts/car/blender`: modelled cockpit with a working display and shift lights, a driver whose arms follow the wheel, exhaust with heat colours, rain light made of single lamps, wings that break off. 264,000 triangles close up, 6,000 far away, 710 kB to load |
@@ -32,13 +36,16 @@ Read this first to continue the work. Kept up to date after every milestone.
 - 20 computer cars, 4 to 5 laps with full damage: 0 to 3 light touches a race, nothing broken. Seven pieces of debris on the racing line: 30 broken parts over three circuits before the drivers looked out for them, 3 after.
 - Safety car with 20 computer cars, 6 laps, one car left on the road: seen leading the field at Sakhir and Interlagos, no contact; at Spa only yellow flags and the virtual safety car came up in the test races. Online: 5 cm from where the server has it.
 - Pit crew: ready 4.8 s after the call; hands and feet within 7 cm of what they hold while walking, about 1 cm at work; 145 pictures a second during a stop (High).
-- Tests (28 Dec 2026): online 8 of 8, fair play 6 of 6, championship 2 of 2, physics 6 of 6.
+- Turning back time: 0.6 to 1 ms for each note of the race (five a second, 20 cars), 0.2 to 0.4 ms to put one back; the next 15 seconds are identical to the first time.
+- The computer's ghost lap is worked out in 0.1 to 0.2 s while loading; a saved lap takes 19 to 29 KB.
+- Speed four seconds after the lights without help: 124 km/h with 30 % throttle, 153 with 45 %, 119 with 60 %, 102 with full throttle; launch control 149.
+- Tests (28 Dec 2026): online 8 of 8, fair play 6 of 6, championship 2 of 2, physics 6 of 6, rewind 2 of 2, start 5 of 5.
 
 ## Next, in this order
 
-1. The generic 2026 car (CC-BY, may be published with credit) reduced and added to the garage; drivers' names on the cars.
-2. Mechanics still missing: rewinding a mistake, tyre marks on the road, a ghost of the best lap, jump starts.
-3. Career for one player on the same season books (`frontend/lib/game/season.ts`), sound sliders wired to the engine, crash sounds.
+1. Crashes: an instant replay from trackside cameras (go back with `Rewind`, run forward with the recorded controls), tyre barriers that give way, sounds of impacts, tyres, gravel and wheel guns, sound sliders wired up, controller vibration.
+2. Drivers' names on the cars; the generic 2026 car (CC-BY, may be published with credit) reduced and added to the garage.
+3. Career for one player on the same season books (`frontend/lib/game/season.ts`).
 4. Checks: replay after `levelHairpins` and the moved pit boxes, weak graphics (Low, Intel), phone size, controller, memory, production frame rates.
 5. Documents: DEVLOG, ROADMAP status table, hand-over note.
 
@@ -57,11 +64,13 @@ Read this first to continue the work. Kept up to date after every milestone.
 cd frontend; npm run dev -- -p 3011
 # race server for online play on this computer (port 3020)
 cd server; npm install; npm run dev
-# tests: physics, online, fair play, championship
+# tests: physics, online, fair play, championship, rewind, start
 node server/build.mjs test physics
 node server/build.mjs test online
 node server/build.mjs test fair
 node server/build.mjs test season
+node server/build.mjs test rewind
+node server/build.mjs test start
 # a race without pictures: circuit (7, 14, 63), laps, cars, level, seed, rain
 node server/build.mjs run scripts/game/race.ts 63 5 20
 # what different crashes do to a car

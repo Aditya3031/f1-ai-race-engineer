@@ -230,13 +230,13 @@ def headrest_top(y):
 
 
 def lights():
-    c = "Rear_Wing"
-    # lights at the rear edge of both rear wing endplates
-    rows = []
-    for x, i in ((-2.3490, 0.0), (-2.3560, 0.0), (-2.3585, 0.0012), (-2.3592, 0.0032)):
-        q = rbox(-0.0065 + i, 0.0065 - i, 0.695 + i, 0.812 - i, 0.0030)
-        rows.append(np.column_stack([np.full(len(q), x), q]))
-    return rows
+    """Two rows of red lamps on the rear edge of each rear wing endplate, behind one clear strip."""
+    import wings
+    side = lambda z: np.interp(z, wings.RW_SIDE.even(200)[:, 1], wings.RW_SIDE.even(200)[:, 0])
+    z = np.linspace(0.650, 0.790, 40)
+    path = np.column_stack([np.full(40, -2.3755), side(z), z])
+    bar("Endplate light housing", path, 0.0058, "Rear_Wing", "Black plastic", 16, (1.0, 1.0), n=40)
+    bar("Endplate light", path[1:-1] + A(-0.0036, 0, 0), 0.0046, "Rear_Wing", "Red lens", 16, (1.0, 1.0), n=38)
 
 
 def build():
@@ -246,3 +246,4 @@ def build():
     chassis_top()
     body_screws()
     ducts()
+    lights()

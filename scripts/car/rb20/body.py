@@ -56,6 +56,13 @@ COVER = table([
     (-1.715, "0,60.9 1.4,60.9 2.8,60.9 4.1,60.8 5.3,60.8 6.3,60.7 7.2,60.7 8.0,60.6 8.7,60.6 9.3,60.6"),
 ])
 
+# the ridge as photographed stands higher than the sections above: lift in cm along the car, fading out towards the shoulder
+LIFT = tab([(-1.715, 0), (-1.6, 1.4), (-1.5, 3.2), (-1.3, 4.6), (-1.1, 4.5), (-0.9, 4.6), (-0.8, 3.8), (-0.7, 2.8), (-0.6, 1.2), (-0.5, 0.2), (-0.4, 0), (0, 0)])
+for _row in COVER:
+    _row[:, 2] += LIFT(_row[:1, 0])[0, 0] / 100 * A(1, 0.90, 0.70, 0.45, 0.25, 0.10, 0.03, 0, 0, 0)
+# the black fin on the ridge: top edge from where it leaves the ridge to its rear corner, then down
+FIN = [(-0.985, 0.905), (-1.010, 0.916), (-1.120, 0.886), (-1.210, 0.862), (-1.300, 0.838), (-1.390, 0.814), (-1.440, 0.8015), (-1.530, 0.790), (-1.548, 0.7865), (-1.553, 0.780), (-1.546, 0.735), (-1.536, 0.680)]
+
 # ---- shoulder, wall, valley, sidepod with its overhanging lip, undercut. 23 columns, see NAMES
 NAMES = ["gulley", "rise", "shoulder in", "shoulder top", "shoulder out", "shoulder edge", "wall top", "waist", "wall low", "valley in", "valley", "valley out",
          "crest in", "crest", "crest out", "side top", "side high", "side", "side low", "chine", "undercut", "undercut in", "floor"]
@@ -151,6 +158,9 @@ def build():
     q = Panel(P, o)
     q.cut(lambda V: -0.3812 - V[:, 0]).rim(0.0008, 0.010)
     q.put("Engine cover", "Bodywork", "Paint")
+    ridge = c.at(rows(c, -0.985, -1.536, 0.02), np.linspace(0, 0.001, 2))[:, 0]
+    under = [(x, z - 0.012) for x, _, z in ridge[::-1]]
+    plate("Fin", FIN + under[1:], lambda x, z: 0.0062 + 0 * x, "Bodywork", "Carbon satin", mirror=False)
     # ---------------- shoulder and sidepod
     u = np.concatenate([np.linspace(0, p.u_at(0.94, 0.35), 34)[:-1], rows(p, 0.94, -1.712, 0.0075, 0.35)])
     P = p.at(u, cols(p, 0, 22, 0.005))

@@ -6,7 +6,7 @@ Every wheel part has the wheel's centre as its origin, so that it can be steered
 from kit import *
 
 R = 0.360
-AXLES = {"front": dict(x=1.775, inner=0.655, tread=0.305), "rear": dict(x=-1.775, inner=0.545, tread=0.405)}
+AXLES = {"front": dict(x=1.800, inner=0.655, tread=0.305), "rear": dict(x=-1.800, inner=0.545, tread=0.405)}
 OUT = 1.000
 
 

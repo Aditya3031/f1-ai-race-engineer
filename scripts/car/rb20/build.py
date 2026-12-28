@@ -18,6 +18,7 @@ def make(modules):
     kit.clear()
     for m in modules:
         importlib.import_module(m).build()
+    importlib.import_module("fit").apply()
 
 
 def save(path):

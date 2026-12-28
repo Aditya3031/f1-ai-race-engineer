@@ -19,6 +19,9 @@ def make(modules):
     for m in modules:
         importlib.import_module(m).build()
     importlib.import_module("fit").apply()
+    if modules == MODULES:
+        importlib.import_module("livery").build()
+        importlib.import_module("materials").build()
 
 
 def save(path):

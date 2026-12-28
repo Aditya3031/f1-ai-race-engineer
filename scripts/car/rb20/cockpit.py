@@ -45,8 +45,8 @@ def headrest():
     p.put("Headrest pad", C, "Foam", False)
     # two straps to pull the headrest out, and its fixing pins
     for s in (1,):
-        bar("Headrest pin", [(0.725, 0.170, 0.640), (0.725, 0.170, 0.652)], 0.006, C, "Red plastic", 24)
-        bar("Headrest rear pin", [(0.040, 0.215, 0.750), (0.040, 0.215, 0.7625)], 0.006, C, "Red plastic", 24)
+        bar("Headrest pin", [(0.725, 0.170, 0.640), (0.7252, 0.170, 0.652)], 0.006, C, "Red plastic", 24)
+        bar("Headrest rear pin", [(0.040, 0.215, 0.750), (0.0402, 0.215, 0.7625)], 0.006, C, "Red plastic", 24)
 
 
 def rear_deck():

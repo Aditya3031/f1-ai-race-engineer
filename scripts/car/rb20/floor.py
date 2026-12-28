@@ -79,7 +79,7 @@ def fences(under):
         b = 0.030 * ((z - 0.215) / 0.17) ** 2 * smooth(0.62, 1.05, x)
         return np.stack([x, yf(x)[:, 0] - b, z], -1)
 
-    plate("Floor outer vane", o, 0.0055, "Aerodynamics", "Paint carbon", bend)
+    plate("Floor outer vane", o, 0.0055, "Aerodynamics", "Carbon satin", bend)
     q = np.linspace(0, 1, 60)
     for n, line in enumerate([[(1.178, 0.170), (1.05, 0.196), (0.90, 0.248), (0.75, 0.318), (0.58, 0.402)], [(1.178, 0.300), (1.05, 0.323), (0.90, 0.375), (0.75, 0.444), (0.58, 0.532)], [(1.080, 0.452), (1.00, 0.480), (0.92, 0.504), (0.84, 0.530), (0.78, 0.552)]]):
         C = Curve([(x, y, 0) for x, y in line])(q)
@@ -132,8 +132,8 @@ def edge():
         z = float(np.interp(a, x[::-1], z0[::-1]))
         bar(f"Edge wing bracket {int(-a * 100)}", [(a + 0.012, yy - 0.092, z + 0.022), (a + 0.004, yy - 0.074, z + 0.0225), (a - 0.004, yy - 0.055, z + 0.010), (a - 0.010, yy - 0.040, z + 0.0035)], 0.0030, "Aerodynamics", "Carbon", 12, (1.4, 0.8), n=18)
     # floor stay
-    bar("Floor stay", [(-1.300, 0.585, 0.128), (-1.170, 0.508, 0.330)], 0.0032, "Aerodynamics", "Titanium", 16)
-    spin("Floor stay foot", [(0.0, 0.010), (0.006, 0.010), (0.0085, 0.006), (0.0085, -0.004), (0.0, -0.004)], "Aerodynamics", "Titanium", 24, (-1.300, 0.585, 0.128), "z", True)
+    bar("Floor stay", [(-1.232, 0.600, 0.128), (-1.142, 0.400, 0.402)], 0.0032, "Aerodynamics", "Titanium", 16)
+    spin("Floor stay foot", [(0.0, 0.010), (0.006, 0.010), (0.0085, 0.006), (0.0085, -0.004), (0.0, -0.004)], "Aerodynamics", "Titanium", 24, (-1.232, 0.600, 0.128), "z", True)
 
 
 def plank():

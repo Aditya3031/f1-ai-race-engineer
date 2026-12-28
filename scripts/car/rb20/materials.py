@@ -24,7 +24,7 @@ PLAIN = {
     "Rauch yellow": ((0.93, 0.50, 0.012), 0, 0.42, 0.3, 0.28),
     "Pink dim": ((0.62, 0.10, 0.26), 0, 0.42, 0.3, 0.28),
     "Blue": ((0.010, 0.045, 0.32), 0, 0.42, 0.3, 0.28),
-    "Navy": ((0.013, 0.019, 0.048), 0, 0.42, 0.3, 0.28),
+    "Navy": ((0.0115, 0.0152, 0.0335), 0, 0.42, 0.3, 0.28),
     "Tag green": ((0.0, 0.19, 0.085), 0, 0.42, 0.3, 0.28),
     "Tag red": ((0.62, 0.010, 0.016), 0, 0.42, 0.3, 0.28),
     "Black ink": ((0.006, 0.006, 0.007), 0, 0.45, 0.3, 0.28),
@@ -185,14 +185,14 @@ def build():
         n.look(Base_Color=c, Roughness=0.25, Emission_Color=c, Emission_Strength=e, Coat_Weight=1.0, Coat_Roughness=0.05)
         n.flat(c)
 
-    navy = (0.0125, 0.0185, 0.047)
+    navy = (0.0115, 0.0152, 0.0335)
     satin("Paint", navy)
     satin("Paint carbon", navy)
     carbon("Carbon")
     carbon("Carbon wing", base=0.024, rough=0.36, coat=0.35, coat_rough=0.22)
     carbon("Carbon satin", base=0.013, rough=0.46, coat=0.15, coat_rough=0.32, contrast=0.28, depth=0.05)
     carbon("Suspension carbon", tow=0.0018, base=0.013, rough=0.36, coat=0.4, coat_rough=0.2, contrast=0.3, depth=0.04)
-    carbon("Cover", tow=0.0020, base=0.010, rough=0.44, coat=0.2, coat_rough=0.3, contrast=0.2, depth=0.03)
+    carbon("Cover", tow=0.0020, base=0.011, rough=0.40, coat=0.3, coat_rough=0.24, contrast=0.05, depth=0.0)
 
     # brake discs: carbon that has been hot, turned rings and fine fibres
     n = Nodes("Carbon disc")

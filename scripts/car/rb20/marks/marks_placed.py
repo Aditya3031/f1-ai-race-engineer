@@ -122,7 +122,11 @@ far('Sui blade','sui',Q("0,0 1.796,0 1.796,1 0,1","1632,953 1676,954 1675,976 16
 place('ORACLE deflector','oracle',Q("0,0 7.69,0 7.69,1 0,1","1601,752 1678,752 1678,764 1601,764"),'n12',['Cockpit deflector'],both=False)
 place('Sui halo','sui',Q("0,.66 .689,.66 .344,0 .344,1 1.733,.344 1.70,.918","1880.6,445 1910,446 1893,417 1897,460 1948,431 1946,460"),'n12',['Halo hoop'],kind='affine')
 hp=['Halo hoop','Halo pillar','Halo fairing','Sidepod and shoulder']
-ontop('TAG halo',tg,612.,92.4,front=False,on=hp)
+# the sign bends over the rear edge of the hub: laid on from above and behind
+def tilted(name,L,x,z,s,deg,on,lift=.35):
+    c,q=np.cos(np.radians(deg)),np.sin(np.radians(deg)); L=MK.one(L); b=unary_union([g for _,g in L]).bounds; t=x*c+z*q
+    for i,(paint,g) in enumerate(L): add(f"{name} {i+1}",apply(affinity.affine_transform(g,[-s,0,0,-s,s*(b[0]+b[2])/2,t+s*b[1]]),lambda q:q,2.),'plane',on,paint,'marks',side=0,lift=lift+.05*i,simp=.02,frame=[[float(-2*q),0,float(2*c)],[0,1,0],[float(c),0,float(q)],[float(q),0,float(-c)]])
+tilted('TAG halo',tg,612.,898.5,92.4,32,hp)
 place('ORACLE halo','oracle',Q("0,0 0,1 3.84,0 3.84,1 7.69,0 7.69,1","1743.5,732.5 1749,740 1729,738.5 1736,747.5 1717.5,749 1727.5,756.5"),'n48',hp)
 place('BYBIT halo','bybit',Q("0,.229 0,1 3,.229 3,1","1816,730.5 1812.5,740.6 1755.5,730.5 1766.7,742"),'n48',hp)
 MK.M['handle']=[('White',MK.text('arialbd.ttf','@REDBULLRACING',bold=.012,h=1.))]
@@ -150,7 +154,7 @@ SCREWS.append(dict(name='Panel screws',on=['Sidepod and shoulder','Engine cover'
 # ---- tyres: sidewall marks measured on the wheels of photo 10, angles clockwise from the top of the word P ZERO
 RT=294.; dg=np.pi/180
 def arc(a,b,r0,r1): t=np.linspace(a,b,max(3,int((b-a)/1.5)))*dg*RT; return Polygon(np.r_[np.c_[t,np.full(len(t),-r1)],np.c_[t[::-1],np.full(len(t),-r0)]])
-def let(ch,mid,w,h=43.): g=MK.glyph('verdanaz.ttf',ch)[0]; return MK.fit(g,(mid-w/2)*dg*RT,-h/2,(mid+w/2)*dg*RT,h/2)
+def let(ch,mid,w,h=43.): g=MK.glyph('verdanaz.ttf',ch)[0]; g=g.buffer((g.bounds[3]-g.bounds[1])*.018,join_style=2); return MK.fit(g,(mid-w/2)*dg*RT,-h/2,(mid+w/2)*dg*RT,h/2)
 pz=[('Compound',unary_union([let('P',-32,12.5),let('Z',-12.5,14.5),let('E',3.5,12.5),let('R',17.5,12.5),let('O',30.5,12.)]))]
 pir=[('Compound',MK.fit(MK.norm(MK.M['pirelli'])[0][1],166*dg*RT,-15.5,202*dg*RT,15.5))]
 ar=[('Compound',unary_union([arc(67,155.5,-10.5,10.5),arc(224.5,303.5,-10.5,10.5)]+[MK.poly(((m-1.6)*dg*RT,0),((m)*dg*RT,-8),((m+1.6)*dg*RT,0),((m)*dg*RT,8)) for m in (63,220)]))]
@@ -214,3 +218,15 @@ place('Racing oval',ov,None,'n20',['Nose','Nose tip'],both=False,px=True,fliprig
 # ---- the panel with the cooling louvres is bare carbon
 add('Louvre panel',Polygon([(-497,660),(-764,660),(-764,740),(-497,740)]).buffer(-6).buffer(6),'side',SIDE,'Carbon satin','paint',side=1,lift=.12,mirror=True)
 MAT.update({'Nose tip':'Carbon wing','Airbox mouth':'Yellow','Airbox underside':'Yellow','Roll hoop strut':'Yellow','Rear deck':'Yellow'})
+
+# ---- nose tip: four round fixing recesses, photo 12
+for i,(x,y,z) in enumerate(((3005,51.5,235.4),(3132,56.5,169.4))):
+    for s in (1,-1): add(f"Nose tip recess {i+1} {'L' if s>0 else 'R'}",MK.ell(s*y,x*.7660-z*.6428,7.6,7.6),'plane',['Nose tip','Nose'],'Black ink','paint',side=0,lift=.15,simp=.02,frame=[[1.607,0,1.915],[0,1,0],[.7660,0,-.6428],[-.6428,0,-.7660]])
+# ---- blank panel behind the louvres and the fasteners of both, photo 48
+add('Blank panel joint',Polygon([(-765,635),(-953,635),(-953,728),(-765,728)]).buffer(-8).buffer(8).exterior.buffer(.6),'side',SIDE,'Seam','paint',side=1,lift=.12,mirror=True)
+SCREWS.append(dict(name='Louvre screws',on=['Sidepod and shoulder'],side=1,mirror=True,r=3.4,frame=[[-.7,50.,.69],[-1,0,0],[0,0,-1],[0,-1,0],49.45],at=[[-(x+700.),-(z-690.)] for x,z in ((-491,741),(-626,747),(-737,747),(-501,652),(-625,650),(-763,631),(-912,714))]))
+
+# ---- the paint ends below the names: lower sidepod, tail and chassis side are bare carbon; edge traced on photos 10 and 48
+# (the piece of the chassis edge behind the front tyre is hidden in every photo and simply continued)
+place('Bare carbon pod',[('Carbon satin',Polygon(P("1841,1186 1936,1216 2023,1234 2110,1241 2232,1244 2514,1247 2546,1238 2579,1216 2618,1173 2692,1192 2722,1171 2753,1162 2805,1159 2883,1163 2961,1190 3100,1215 3100,1500 1470,1500 1470,1103 1702,1099 1763,1142")).buffer(-5).buffer(10).buffer(-5))],None,'n10',['Sidepod and shoulder','Engine cover'],px=True,flipright=False,group='paint',lift=.10)
+place('Bare carbon chassis',[('Carbon satin',Polygon(P("1839,1080 1736,1080 1578,1080 1421,1092 1239,1118 1079,1160 999,1190 999,1500 1839,1500")))],None,'n48',['Survival cell'],px=True,flipright=False,group='paint',lift=.10)

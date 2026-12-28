@@ -164,6 +164,8 @@ def build():
     q.cut(lambda V: V[:, 0] - SEAM - 0.0006).rim(0.0005, 0.010)
     # air for the driver: a small opening in the black tip
     q.cut(lambda V: np.where(V[:, 2] > 0.2, -poly(np.abs(V), [(3.034, -0.02), (3.034, 0.0095), (2.992, 0.0175), (2.992, -0.02)], 0.0025, (0, 1)), 0.05)).rim(0.0015, 0.02, only=q.ncut)
+    # below the wing's middle the tip would show under it (photo 12): the wing itself closes the front
+    q.cut(lambda V: np.where(V[:, 0] > 3.02, V[:, 2] - 0.1865, 1.0), rim=False)
     q.put("Nose tip", "Chassis", "Paint")
     q = Panel(P, outward(P, (2.4, 0, 0.35)))
     q.cut(lambda V: SEAM - 0.0006 - V[:, 0]).rim(0.0005, 0.010)

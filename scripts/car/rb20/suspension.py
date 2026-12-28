@@ -60,7 +60,7 @@ def deflector():
         P[i] = np.column_stack([c + np.cos(a) * r * -1, y, 0.360 + np.sin(a) * r])
     p = Panel(P, 1 if normals(P)[75, 10, 1] < 0 else -1)
     p.border().rim(0.0014, 0.0042)
-    p.put("Front tyre deflector", "Suspension", "Paint carbon")
+    p.put("Front tyre deflector", "Suspension", "Carbon satin")
     q = Panel(P - normals(P) * p.out * 0.0042, -p.out)
     q.put("Front tyre deflector, outside", "Suspension", "Carbon")
 

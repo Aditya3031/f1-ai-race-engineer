@@ -43,11 +43,19 @@ Read this first to continue the work. Kept up to date after every milestone.
 - Tests (28 Dec 2026): online 8 of 8, fair play 6 of 6, championship 2 of 2, physics 6 of 6, rewind 2 of 2, start 5 of 5, replay 1 of 1.
 - Finished copy, Ultra, 20 cars at Interlagos in the evening, 1600x900: 85 pictures a second on the start straight, longest gap 42 ms.
 
+## Car in Blender (current phase; no game features until it is finished)
+
+- **First car: Red Bull RB20, car 1, Austria 2024.** Code in `scripts/car/rb20`, report in [docs/cars/rb20/QUALITY_REPORT.md](docs/cars/rb20/QUALITY_REPORT.md), audit in [docs/cars/AUDIT.md](docs/cars/AUDIT.md).
+- Geometry: complete (3.9 million triangles). Livery: complete apart from the small signs named in the report. Materials: complete, procedural. Ten studio pictures, editable .blend and three game versions: in `cars/rb20` beside the repository.
+- Texture status: the far game version has one baked 4096 px sheet; the nearer ones have plain materials and no carbon weave. Next task: the known differences in the report (floor channel, valley floor, chassis width at the front), then bake the weave, then a version of about 10,000 triangles for cars far away.
+- After that: the next car.
+- The mark placements (`scripts/car/rb20/marks`) need the reference photographs and solved cameras, which are not in the repository; their result, `livery.json`, is.
+
 ## Next, in this order
 
 1. What the owner says after the playtest of 28 Dec 2026 (finished copy on port 3012).
 2. Tyre barriers that give way. The physics is written (`cushions()` in `frontend/lib/game/collide.ts`, `padsOf()` in `frontend/lib/replay/barriers.ts`) but switched off: a session has to hand every car the same `dents` map, note it for rewind and send it online. The drawing (single stacks and blocks that move) is still to do.
-3. The owner's brief of 28 Dec 2026: ten team cars of their own in Blender, one after the other, each with its real shape, livery, sponsors, numbers and driver details, compared with photos before the next one starts. For each: collect references, model, UV, livery, materials, renders from all sides, three levels of detail, .glb, into the game, a progress file. Order: Red Bull RB21, McLaren MCL39, Ferrari SF-25, Mercedes W16, Aston Martin AMR25, Alpine A525, Williams FW47, Racing Bulls VCARB 02, Haas VF-25, Kick Sauber C45. Never call a car exact where it has not been compared with references. Team and sponsor marks belong to their owners: ask before publishing them.
+3. The owner's brief of 28 Dec 2026: ten team cars of their own in Blender, one after the other, each with its real shape, livery, sponsors, numbers and driver details, compared with photos before the next one starts. For each: collect references, model, UV, livery, materials, renders from all sides, three levels of detail, .glb, into the game, a progress file. Order: Red Bull RB20 (2024, changed from RB21 because of the better references), then McLaren MCL39, Ferrari SF-25, Mercedes W16, Aston Martin AMR25, Alpine A525, Williams FW47, Racing Bulls VCARB 02, Haas VF-25, Kick Sauber C45. Never call a car exact where it has not been compared with references. Team and sponsor marks belong to their owners: ask before publishing them.
 4. Sounds of impacts, tyres, gravel and wheel guns, sound sliders wired up, controller vibration.
 5. The generic 2026 car (CC-BY, may be published with credit) reduced and added to the garage; career for one player on the same season books (`frontend/lib/game/season.ts`).
 6. Checks: replay after `levelHairpins` and the moved pit boxes, weak graphics (Low, Intel), phone size, controller, memory, production frame rates.

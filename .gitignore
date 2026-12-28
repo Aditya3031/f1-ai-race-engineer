@@ -43,6 +43,3 @@ server/dist/
 
 # What a running game server keeps: its secret key and the championships
 server/data/
-
-# Car models with real sponsor marks: kept on this computer, not published
-frontend/public/replay/car/rb20*.glb

@@ -37,9 +37,13 @@ def group(o):
 dg = bpy.context.evaluated_depsgraph_get()
 decals = [o for o in bpy.data.collections["Decals"].all_objects if o.type == "MESH"]
 D = {o.name for o in decals}
-KIND = sorted(((e["name"], e["group"]) for e in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "livery.json"), encoding="utf-8"))["areas"]), key=lambda e: -len(e[0]))
+OTHER = os.environ.get("LIVERY")  # the livery file of another car; its layers are then kept apart, so that lettering never sinks into the paint below
+KIND = sorted(((e["name"], e["group"], e.get("lift", 0.25)) for e in json.load(open(OTHER or os.path.join(os.path.dirname(os.path.abspath(__file__)), "livery.json"), encoding="utf-8"))["areas"]), key=lambda e: -len(e[0]))
+if OTHER:
+    REACH *= 0.7
 for o in decals:
-    o["group"] = next((g for n, g in KIND if o.name.startswith(n)), "paint")
+    o["group"], up = next(((g, u) for n, g, u in KIND if o.name.startswith(n)), ("paint", 0.25))
+    o["lift"] = LIFT * (1 + (max(0, up - 0.25) / 0.08 if OTHER else 0))
 SMALL = float(a[4]) if len(a) > 4 and a[4][0].isdigit() else 0.0  # marks smaller than this (m) are left out
 decals = [o for o in decals if max(o.dimensions) >= SMALL]
 if "bare" in a:  # nothing but the body: the paint is baked into a texture, see bake.py
@@ -120,7 +124,7 @@ for o in decals:
     for v in b.verts:
         g = v.normal
         h = tree.ray_cast(v.co + g * 0.008, -g, 0.020)
-        put.append((h[0] if h[0] else v.co) + g * LIFT)
+        put.append((h[0] if h[0] else v.co) + g * o["lift"])
     for v, p in zip(b.verts, put):
         v.co = p
     marks += len(b.faces)

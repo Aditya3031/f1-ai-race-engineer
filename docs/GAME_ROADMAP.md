@@ -52,7 +52,7 @@ uploaded it had no right to give it away. They stay on the owner's computer.
 | Where physics runs | The same code in the browser and on the server | Needed for prediction and correction online |
 | Networking | WebSocket with a small binary protocol, server decides everything | Works through every home router. Socket.IO and Colyseus add layers without removing work; WebRTC data channels are an option later if packet loss turns out to matter |
 | Database for championships | Season files signed by the server and kept by both players, plus a copy on the server | Free hosts lose their disk on restart. A signature stops anybody editing results |
-| Teams, drivers | The names and approximate colours the replays already use, no sponsor marks | A fan project; a commercial release would need licences |
+| Teams, drivers | The names and approximate colours the replays already use, no sponsor marks | A fan project; a commercial release would need licences. The four detailed garage cars (RB20, SF-25, MCL39, W16) do carry the real sponsor marks, traced from photographs |
 
 ## 3. Architecture
 

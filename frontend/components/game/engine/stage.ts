@@ -91,8 +91,8 @@ export class GameStage extends BaseStage {
   private cloud = 0;
   private air = { track: 30, east: 2, north: 1 };
 
-  /** `ghosts`: race numbers of those whose laps may be shown as a ghost */
-  static async create(canvas: HTMLCanvasElement, track: Track, play: Play, q: Quality, epoch: number, onStage: (s: string, f: number) => void, own: OwnModel | null = null, ghosts: number[] = []) {
+  /** `ghosts`: race numbers of those whose laps may be shown as a ghost; `others`: models of other people's cars, by race number */
+  static async create(canvas: HTMLCanvasElement, track: Track, play: Play, q: Quality, epoch: number, onStage: (s: string, f: number) => void, own: OwnModel | null = null, ghosts: number[] = [], others?: Map<number, OwnModel>) {
     const r = openRenderer(canvas), { session } = play, file = track.c.file;
     onStage("Laying out the circuit", 0.3);
     await breathe();
@@ -111,7 +111,9 @@ export class GameStage extends BaseStage {
     }, cars, q, world.W, model, world.paint, world.coupe);
     const stage = new GameStage(world, track, play, field, cars, rigs, epoch, model, cast.drivers.map((d) => new Color(world.paint.teams.find((t) => t.team === d.team)?.look.primary ?? "#888")));
     if (ghosts.length) { stage.ghost = new GhostCar(world, track, ghosts, epoch); stage.scene.add(stage.ghost.group); }
-    if (own) { field.dress(play.me, (stage.own = new OwnCar(r, own, world.W))); stage.dressed = stage.own; }
+    const wear = (i: number, m: OwnModel) => { const c = new OwnCar(r, m, world.W); field.dress(i, c); stage.dressed.set(i, c); return c; };
+    if (own) stage.own = wear(play.me, own);
+    session.entries.forEach((e, i) => { const m = i !== play.me && others?.get(e.number); if (m) wear(i, m); });
     onStage("Compiling shaders", 0.9);
     await breathe();
     session.entries.forEach((e, i) => rigs[i].jump(e.car));
@@ -123,7 +125,8 @@ export class GameStage extends BaseStage {
   /** the safety car is drawn like the others, between two ticks */
   private readonly lead: Rig;
   private leading = false;
-  private dressed: OwnCar | null = null;
+  /** cars with a model of their own, by entry */
+  readonly dressed = new Map<number, OwnCar>();
   /** the player's own car file, if one is driven */
   own: OwnCar | null = null;
   readonly effects: Effects;
@@ -336,7 +339,7 @@ export class GameStage extends BaseStage {
     this.crews.update(session, cars, this.f, on, eye.camera);
     field.place();
     const i = this.watching >= 0 ? this.watching : play.me, car = cars[i];
-    eye.fit = i === play.me ? this.dressed : null;
+    eye.fit = this.dressed.get(i) ?? null;
     if (car.shown) eye.update(t, dt, car, field.poses[i], i);
     field.update(t, on, eye.camera, eye.focus, w.wet, eye.onboard >= 0 && eye.view === "cockpit" && !eye.back ? eye.onboard : -1, eye.onboard);
     scenery.trees.update(eye.camera.position, this.q.name === "ultra" ? 260 : this.q.name === "high" ? 170 : 90);
@@ -346,7 +349,7 @@ export class GameStage extends BaseStage {
     this.marks.update(cars, field.poses, t, this.again ? 0 : moved, w.wet);
     this.effects.update(t, dt, moved, this, field, eye.camera, w, this.sky, eye.onboard >= 0, eye.focus);
     cars.forEach((c, k) => { const v = c.knock ?? 0; if (v > 2 && c.shown && this.coats[k]) this.wreck.burst(c, field.poses[k], v, this.coats[k], t); c.knock = 0; });
-    this.wreck.update(session, cars, t, on, !!this.way, this.f, w.wet, eye.camera, play.me, this.dressed, this.crews.noses);
+    this.wreck.update(session, cars, t, on, !!this.way, this.f, w.wet, eye.camera, this.dressed, this.crews.noses);
     if (lamps && this.sky.night) this.sky.keyDir.copy(lamps.update(eye.focus, this.sky.sun.intensity));
     this.sky.aim(eye.focus, eye.focusRadius);
     this.sky.near(eye.focus);
@@ -371,7 +374,7 @@ export class GameStage extends BaseStage {
   }
 
   dispose() {
-    this.own?.dispose();
+    for (const c of this.dressed.values()) c.dispose();
     this.wreck.dispose();
     this.crews.dispose();
     this.marks.dispose();

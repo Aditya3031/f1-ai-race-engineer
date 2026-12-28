@@ -23,6 +23,8 @@ export interface Member {
   /** connected; has the circuit on screen */
   here: boolean;
   loaded: boolean;
+  /** the model this person drives, when it is not the team's car: see components/game/own/built.ts */
+  car?: string;
   host: boolean;
   /** milliseconds there and back */
   ping: number;
@@ -53,7 +55,7 @@ export type Ask =
   | { k: "leave" }
   | { k: "options"; options: Partial<Options> }
   | { k: "open"; open: boolean }
-  | { k: "seat"; driver?: number; help?: Help; tyre?: Compound | null }
+  | { k: "seat"; driver?: number; help?: Help; tyre?: Compound | null; /** "team" or a car made for the game */ car?: string }
   | { k: "ready"; on: boolean }
   | { k: "kick"; id: string }
   | { k: "loaded" }

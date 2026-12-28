@@ -25,6 +25,8 @@ class Guest {
   link: Link | null;
   help: Member["help"] = "easy";
   tyre: Member["tyre"] = null;
+  /** how the others see this car; the race is the same for every model */
+  car = "team";
   ready = false;
   loaded = false;
   menu = false;
@@ -152,7 +154,8 @@ export class Room {
         break;
       case "open": if (!boss || this.season) return; this.open = !!m.open; break;
       case "seat": {
-        if (!still) return;
+        if (typeof m.car === "string" && /^[a-z0-9]{1,16}$/.test(m.car)) g.car = m.car;
+        if (!still) break;
         if (m.help === "easy" || m.help === "medium" || m.help === "hard") g.help = m.help;
         if (m.tyre === null || (m.tyre && COMPOUNDS.includes(m.tyre))) g.tyre = m.tyre;
         const r = m.driver === undefined ? null : racer(m.driver), there = r && this.people.find((p) => p.driver === r.number);
@@ -196,7 +199,7 @@ export class Room {
     return {
       code: this.code, kind: this.kind, open: this.open, state: this.state, size: this.size, options: this.options, season: this.season, part: this.part,
       count: this.state === "count" ? Math.max(0, Math.ceil(COUNT - (performance.now() - this.since) / 1000)) : 0,
-      people: this.people.map((p) => ({ id: p.id, name: p.name, driver: p.driver, help: p.help, tyre: p.tyre, ready: p.ready, here: !!p.link, loaded: p.loaded, host: p === this.host, ping: Math.round(p.link?.ping ?? 0) })),
+      people: this.people.map((p) => ({ id: p.id, name: p.name, driver: p.driver, help: p.help, tyre: p.tyre, ready: p.ready, car: p.car, here: !!p.link, loaded: p.loaded, host: p === this.host, ping: Math.round(p.link?.ping ?? 0) })),
     };
   }
   listed(): Listed { const { mode, format, laps, weather, hour, circuit } = this.options; return { code: this.code, host: this.host?.name ?? "", people: this.people.length, size: this.size, circuit, options: { mode, format, laps, weather, hour }, state: this.state }; }

@@ -42,8 +42,8 @@ export interface Other {
 
 export class Field {
   readonly group = new THREE.Group();
-  /** the car that looks different, and which one it is */
-  private other: { i: number; car: Other; driver: THREE.InstancedMesh; attrs: Lod["attrs"] } | null = null;
+  /** the cars that look different, by their place in the list */
+  private others = new Map<number, { car: Other; driver: THREE.InstancedMesh; attrs: Lod["attrs"] }>();
   readonly paintwork: THREE.Material;
   readonly rubber: THREE.Material;
   /** what is told to the shader of each car: more when cars can break */
@@ -120,8 +120,8 @@ export class Field {
 
   /** Draw one car from its own file. */
   dress(i: number, car: Other | null) {
-    if (this.other) { this.group.remove(this.other.car.group, this.other.driver); this.other.driver.geometry.dispose(); this.other.driver.dispose(); }
-    this.other = null;
+    const was = this.others.get(i);
+    if (was) { this.group.remove(was.car.group, was.driver); was.driver.geometry.dispose(); was.driver.dispose(); this.others.delete(i); }
     if (!car) return;
     // the driver is the one from the usual car, moved to this one's seat
     const g = driverOf(this.body), attrs: Lod["attrs"] = {}, driver = new THREE.InstancedMesh(g, this.paintwork, 1);
@@ -130,7 +130,7 @@ export class Field {
     driver.castShadow = driver.receiveShadow = true;
     driver.customDepthMaterial = this.shadow;
     driver.renderOrder = -5;
-    this.other = { i, car, driver, attrs };
+    this.others.set(i, { car, driver, attrs });
     this.group.add(car.group, driver);
   }
 
@@ -146,7 +146,7 @@ export class Field {
     this.frustum.setFromProjectionMatrix(M1.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const zoom = 40 / cam.fov;
     if (this.echo) this.watch(cam, zoom, onboard);
-    if (this.other) this.other.car.group.visible = this.other.driver.visible = false;
+    for (const o of this.others.values()) o.car.group.visible = o.driver.visible = false;
     this.cars.forEach((c, i) => {
       const pose = this.poses[i];
       if (!c.shown) return;
@@ -160,7 +160,7 @@ export class Field {
       this.ball.center.copy(pose.pos);
       if (far > 45 && pose.pos.distanceTo(focus) > 40 && !this.frustum.intersectsSphere(this.ball)) return;
       this.heat[i] = size < 90 ? this.facts.heat(c, t, i) : 0;
-      if (this.other?.i === i) this.wear(i, t, v, wet, i === hideHelmetOf);
+      if (this.others.has(i)) this.wear(i, t, v, wet, i === hideHelmetOf);
       else this.put(this.lods[size < this.q.carLod[0] || i === hideHelmetOf ? 0 : size < this.q.carLod[1] ? 1 : 2], i, t, v, wet, i === hideHelmetOf);
       if (this.echo && this.watched >= 0 && i !== this.watched && pose.pos.distanceToSquared(this.poses[this.watched].pos) < 50 * 50) this.put(this.echo, i, t, v, wet, false);
     });
@@ -191,9 +191,9 @@ export class Field {
     this.watched = best;
   }
 
-  /** The car that is drawn from its own file moves the way the others do. */
+  /** A car that is drawn from its own file moves the way the others do. */
   private wear(i: number, t: number, v: number, wet: number, noHelmet: boolean) {
-    const c = this.cars[i], { car, driver, attrs } = this.other!, g = clamp(c.latAccel / 9.81, -5, 5), press = 0.009 + 0.008 * (v / 90) ** 2;
+    const c = this.cars[i], { car, driver, attrs } = this.others.get(i)!, g = clamp(c.latAccel / 9.81, -5, 5), press = 0.009 + 0.008 * (v / 90) ** 2;
     wheelBase(c, M2);
     car.group.visible = driver.visible = true;
     this.colours(attrs, 0, i, t, wet, noHelmet);

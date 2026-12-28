@@ -15,7 +15,7 @@ import { Hud } from "../hud/Hud";
 import { Input, loadMapping } from "../input";
 import { Pause } from "../Pause";
 import { Results } from "../Results";
-import { chosenCar, modelOf } from "../own/choice";
+import { chosenCar, modelOf, othersOf } from "../own/choice";
 import { useLine } from "./line";
 import { Linked } from "./linked";
 
@@ -39,12 +39,12 @@ export default function NetGame({ online, load: race, quality: asked, line, onLi
     setRun(null);
     say("Loading the circuit", 0.08);
     (async () => {
-      const q = quality ?? chosenQuality(), [track, own] = await Promise.all([loadTrack(race.setup.circuit), modelOf(chosenCar(), q).catch((e: Error) => { console.warn(e.message); return null; })]);
+      const q = quality ?? chosenQuality(), [track, others, own] = await Promise.all([loadTrack(race.setup.circuit), othersOf(online.room?.people.filter((p) => p.id !== online.id) ?? [], q), modelOf(chosenCar(), q).catch((e: Error) => { console.warn(e.message); return null; })]);
       if (dead) return;
       const session = new Session(track, race.setup), f = track.c.file;
       input = new Input(loadMapping());
       play = new Linked(online, session, race.me, input);
-      const s = await GameStage.create(el, track, play, QUALITY[q], epochOf(track.facts, race.options.hour, f.lat, f.lon), say, own);
+      const s = await GameStage.create(el, track, play, QUALITY[q], epochOf(track.facts, race.options.hour, f.lat, f.lon), say, own, [], others);
       if (dead) { s.dispose(); return; }
       stage = s;
       s.guide.mode = line;

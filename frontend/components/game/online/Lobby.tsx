@@ -9,6 +9,8 @@ import type { Member, Room } from "@/lib/game/talk";
 import { mateOf, racer, RACERS, TEAMS, teamOf } from "@/lib/game/teams";
 import { LEG_NAME, LEGS, sprintLaps } from "@/lib/game/weekend";
 import { HOURS, LAPS, strength, WEATHERS } from "../menu/Event";
+import { BUILT, builtHere, type Built } from "../own/built";
+import { chooseCar, chosenCar, shownCar } from "../own/choice";
 import { Outline } from "../menu/Outline";
 import { DAMAGES, HELPS, LINES, TROUBLES } from "../Pause";
 import { Big, Choice, Slide } from "../ui";
@@ -20,6 +22,11 @@ export function Lobby({ online: o, room: r, line, onLine, onLeave }: { online: O
   const me = r.people.find((p) => p.id === o.id), s = r.season, f = circuitFacts(r.options.circuit), legs = r.options.mode === "race" ? LEGS[r.options.format] : [], [tab, setTab] = useState<"next" | "tables">("next"), [seats, setSeats] = useState(false), [copied, setCopied] = useState(false);
   const missing = r.people.filter((p) => p.here && !p.ready), left = r.size - r.people.length, done = !!s && over(s), counting = r.state === "count", [n, setN] = useState(r.count);
   useEffect(() => { setN(r.count); if (!counting) return; const id = setInterval(() => setN((v) => Math.max(0, v - 1)), 1000); return () => clearInterval(id); }, [counting, r.count]);
+  // the others are told which car this is, and again after a dropped line
+  const [built, setBuilt] = useState<Built[]>([]), [car, setCar] = useState(chosenCar);
+  useEffect(() => { void builtHere().then(setBuilt); }, []);
+  const shown = me?.car ?? "team", told = !!me;
+  useEffect(() => { if (told && shown !== shownCar()) o.ask({ k: "seat", car: shownCar() }); }, [o, told, shown, car]);
   const invite = async () => { const link = `${location.origin}/play?join=${r.code}`; try { await navigator.clipboard.writeText(link); } catch { prompt("The link to this lobby", link); } setCopied(true); setTimeout(() => setCopied(false), 2500); };
   if (!me) return null;
   const set = (options: Partial<Options>) => o.ask({ k: "options", options }), op = r.options, part = legs[r.part], what = op.mode === "race" ? (legs.length > 1 ? `${LEG_NAME[part]} next` : `${op.laps} laps`) : `${op.minutes} minutes of ${op.mode}`;
@@ -51,6 +58,7 @@ export function Lobby({ online: o, room: r, line, onLine, onLeave }: { online: O
               : <div><p className="mb-1.5 text-[14px] text-neutral-300">Your car</p><button type="button" aria-expanded={seats} onClick={() => setSeats(!seats)} className="bg-white/10 px-3 py-1.5 text-[15px] hover:bg-white/20">{me.driver}, {racer(me.driver)!.team}. {seats ? "Close" : "Take another"}</button></div>}
             {seats && r.kind === "open" && <Seats taken={r.people} mine={me.driver} onPick={(driver) => o.ask({ k: "seat", driver })} />}
             {me.host && r.kind === "duo" && !s && <label className="block text-[14px] text-neutral-300">Team <select value={racer(me.driver)!.team} onChange={(e) => o.ask({ k: "seat", driver: RACERS.find((x) => x.team === e.target.value)!.number })} className="ml-2 bg-[#1b1d22] px-2 py-1.5 text-[15px] text-white">{TEAMS.map((t) => <option key={t.name}>{t.name}</option>)}</select></label>}
+            {built.length > 0 && <Choice label="Your car looks like" value={BUILT.some((b) => b.id === car) ? car : "team"} options={[["team", "Team car"], ...built.map((b) => [b.id, b.name] as const)]} onChange={(c) => { chooseCar(c); setCar(c); }} />}
             <Choice label="Driving help for you: steering, braking, grip, gears" value={me.help} options={HELPS} onChange={(help) => o.ask({ k: "seat", help })} />
             <Choice label="Racing line on your road" value={line} options={LINES} onChange={onLine} />
           </div>}

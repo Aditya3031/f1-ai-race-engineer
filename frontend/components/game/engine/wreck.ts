@@ -71,16 +71,16 @@ export class Wreck {
   /** The race is suddenly at another moment. */
   jump(s: Session) { this.paths.clear(); this.take(s); this.shards.back(s.t); this.shards.update(0, []); }
 
-  /** f: how far this picture is between the last two ticks; `own`: the player's own car file, whose parts look like it */
-  update(s: Session, cars: CarState[], t: number, dt: number, back: boolean, f: number, wet: number, cam: THREE.PerspectiveCamera, me: number, own: OwnCar | null, noses: Carried[] = []) {
+  /** f: how far this picture is between the last two ticks; `own`: cars with a model of their own, whose parts look like it */
+  update(s: Session, cars: CarState[], t: number, dt: number, back: boolean, f: number, wet: number, cam: THREE.PerspectiveCamera, own: ReadonlyMap<number, OwnCar>, noses: Carried[] = []) {
     const all = [...this.parts.flat(), ...this.wheels.flat()];
     for (const b of all) b.n = 0;
-    own?.shed(0, null);
+    for (const c of own.values()) c.shed(0, null);
     for (const l of s.loose) {
       const p = this.paths.get(l.id);
       if (!p) continue;
       pose(p, f, AT, TURN);
-      if (own && l.car === me && own.shed(l.part, M.compose(AT, TURN, ONE))) continue;
+      if (own.get(l.car)?.shed(l.part, M.compose(AT, TURN, ONE))) continue;
       const near = AT.distanceTo(cam.position) * (cam.fov / 40), level = near < 14 ? 0 : near < 60 ? 1 : 2;
       if (l.part >= WHEEL) this.wheel(l, level, t); else this.part(l, level, t, wet);
     }
@@ -90,7 +90,7 @@ export class Wreck {
       for (const part of [NOSE, WING_L, WING_R]) {
         if (!fresh && h && h.lost & part) continue;
         const o = partShape(part).at;
-        if (own && car === me && own.shed(part, M.copy(at).multiply(MOVE.makeTranslation(o[0], o[2], -o[1])))) continue;
+        if (own.get(car)?.shed(part, M.copy(at).multiply(MOVE.makeTranslation(o[0], o[2], -o[1])))) continue;
         AT.setFromMatrixPosition(at);
         const near = AT.distanceTo(cam.position) * (cam.fov / 40), b = this.parts[Math.min(near < 14 ? 0 : near < 60 ? 1 : 2, this.parts.length - 1)][KIND.get(part)! - 1];
         if (b.n >= SLOTS) continue;

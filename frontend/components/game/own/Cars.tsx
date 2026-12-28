@@ -32,7 +32,7 @@ export function Cars({ chosen, built, kept, busy, onChoose, onOpen, onTurn, onRe
         {mine && <button type="button" disabled={busy} onClick={() => onRemove(mine.id)} className="bg-white/10 px-4 py-2.5 text-[16px] transition-colors hover:bg-white/20">Remove</button>}
         <input ref={pick} type="file" accept=".glb,model/gltf-binary" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onOpen(f); }} />
       </div>
-      <p className="mt-4 max-w-[46ch] text-[15px] leading-snug text-neutral-300">Any racing car in a .glb file can be driven here. The file stays on this computer. Another car changes how your car looks to you, not how it drives; online, others see your team&apos;s car.</p>
+      <p className="mt-4 max-w-[46ch] text-[15px] leading-snug text-neutral-300">Any racing car in a .glb file can be driven here. The file stays on this computer. Another car changes how your car looks to you, not how it drives; online, others see your team&apos;s car instead of a file of your own.</p>
     </div>
   );
 }

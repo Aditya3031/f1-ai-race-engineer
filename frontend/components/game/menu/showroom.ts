@@ -112,10 +112,21 @@ export class Showroom {
     await this.show(racer, await own);
     if (this.dead) return;
     this.r.setRenderTarget(this.mirror);
-    await this.r.compileAsync(this.scene, this.camera);
+    await this.compiled();
     this.r.setRenderTarget(null);
-    await this.r.compileAsync(this.scene, this.camera);
+    await this.compiled();
     if (!this.dead) this.raf = requestAnimationFrame(this.frame);
+  }
+
+  /** Wait until the shaders are ready. The car may be changed or the page closed meanwhile, which three's own compileAsync cannot bear. */
+  private async compiled() {
+    const mats = this.r.compile(this.scene, this.camera);
+    for (;;) {
+      if (this.dead) return;
+      for (const m of mats) { const p = (this.r.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram; if (!p || p.isReady()) mats.delete(m); }
+      if (!mats.size) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
   }
 
   private room(light: THREE.Texture) {

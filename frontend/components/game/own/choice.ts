@@ -21,7 +21,7 @@ export async function modelOf(c: Chosen, q: QualityName): Promise<OwnModel | nul
   if (made) {
     const key = keyOf(c, 0, q);
     if (last?.key !== key) {
-      const model = builtFile(made, q).then((f) => readCar(f, LIMIT[q]));
+      const model = builtFile(made, q === "low" || q === "medium").then((f) => readCar(f, LIMIT[q]));
       last = { key, model };
       model.catch(() => { if (last?.key === key) last = null; });
     }
@@ -36,6 +36,22 @@ export async function modelOf(c: Chosen, q: QualityName): Promise<OwnModel | nul
     model.catch(() => { if (last?.key === key) last = null; });
   }
   return last.model;
+}
+
+/** What the others in an online race are told: a file of one's own stays on this computer. */
+export const shownCar = () => { const c = chosenCar(); return builtCar(c) ? c : "team"; };
+/** as many other people's cars are drawn from their own models; the rest look like their team's */
+const OTHERS: Record<QualityName, number> = { low: 1, medium: 2, high: 4, ultra: 6 };
+const lite = new Map<string, Promise<OwnModel>>();
+/** The models of the other people's cars, by race number, in the lighter version. */
+export async function othersOf(people: { driver: number; car?: string }[], q: QualityName): Promise<Map<number, OwnModel>> {
+  const out = new Map<number, OwnModel>();
+  await Promise.all(people.filter((p) => p.car && builtCar(p.car)).slice(0, OTHERS[q]).map(async (p) => {
+    const key = `${p.car}/${q}`;
+    if (!lite.has(key)) lite.set(key, builtFile(builtCar(p.car!)!, true).then((f) => readCar(f, LIMIT[q])));
+    try { out.set(p.driver, await lite.get(key)!); } catch (e) { lite.delete(key); console.warn((e as Error).message); }
+  }));
+  return out;
 }
 
 /** Take a file into the garage. Throws a sentence that can be shown when it is no use. */

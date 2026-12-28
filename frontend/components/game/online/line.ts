@@ -8,6 +8,8 @@ import { loadPlayer, savePlayer, saveSeason } from "@/lib/game/prefs";
 export function serverAddress(): string | null {
   const set = process.env.NEXT_PUBLIC_GAME_SERVER;
   if (set) return `${set.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/play$/, "")}/play`;
+  // a game shared from this computer through a tunnel (server/share.mjs): page and race server come through the same address
+  if (location.protocol === "https:" && location.hostname.endsWith(".trycloudflare.com")) return `wss://${location.host}/play`;
   return location.protocol === "http:" ? `ws://${location.hostname}:3020/play` : null;
 }
 

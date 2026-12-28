@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { COMPOUND } from "@/lib/replay/livery";
 import { Engineer, type Say } from "@/lib/game/engineer";
+import { NOSE, REAR, WHEEL } from "@/lib/game/damage";
 import { STORE } from "@/lib/game/car";
 import type { Entry, Session } from "@/lib/game/session";
 import { teamOf } from "@/lib/game/teams";
@@ -41,7 +42,7 @@ const LEDS = Array.from({ length: 15 }, (_, i) => (i < 5 ? "#25e06a" : i < 10 ? 
 function Dash({ stage }: { stage: GameStage }) {
   const leds = useRef<(HTMLSpanElement | null)[]>([]), gear = useRef<HTMLSpanElement>(null), speed = useRef<HTMLSpanElement>(null), gas = useRef<HTMLDivElement>(null), stop = useRef<HTMLDivElement>(null), wheel = useRef<HTMLDivElement>(null), bat = useRef<HTMLDivElement>(null), pct = useRef<HTMLSpanElement>(null), mode = useRef<HTMLSpanElement>(null), drs = useRef<HTMLDivElement>(null);
   usePaint(stage, () => {
-    const e = stage.me, c = e.car, h = e.hands, k = Math.max(0, Math.min(15, Math.ceil(((c.rpm - 8600) / 3200) * 15))), flash = c.rpm > 11800 && performance.now() % 120 < 55;
+    const e = stage.shown, c = e.car, h = e === stage.me ? e.hands : { throttle: c.gas, brake: c.stop, steer: c.steer * 3 }, k = Math.max(0, Math.min(15, Math.ceil(((c.rpm - 8600) / 3200) * 15))), flash = c.rpm > 11800 && performance.now() % 120 < 55;
     leds.current.forEach((el, i) => { if (el) el.style.opacity = i < k && !flash ? "1" : "0.13"; });
     text(gear.current, c.gear < 0 ? "R" : c.gear === 0 ? "N" : String(c.gear));
     text(speed.current, String(Math.round(Math.abs(c.speed) * 3.6)));
@@ -83,17 +84,27 @@ function Dash({ stage }: { stage: GameStage }) {
   );
 }
 
-/** Tyre temperature by colour, and how much of each is worn away. */
+/** White while whole, then yellow, orange and red. */
+const ill = (v: number, quiet = 0.35) => (v > 0.93 ? `rgba(255,255,255,${quiet})` : v > 0.75 ? "#ffd84a" : v > 0.45 ? "#ff9a1f" : "#ff3b20");
+/** Tyre temperature by colour and how much of each is worn away; what is damaged on the car. */
 function Tyres({ stage }: { stage: GameStage }) {
   useBeat(stage, 4);
-  const me = stage.me, c = me.car, r = RUBBER[c.tyre], next = me.stint + 1 < me.plan.length && !me.finished && stage.play.session.weather.wet < 0.08 ? me.laps - c.age + me.plan[me.stint].laps : 0;
+  const me = stage.shown, c = me.car, r = RUBBER[c.tyre], next = me.stint + 1 < me.plan.length && !me.finished && stage.play.session.weather.wet < 0.08 ? me.laps - c.age + me.plan[me.stint].laps : 0;
   const tint = (t: number) => { const k = t < r.lo ? (t - r.lo) / 30 : t > r.hi ? (t - r.hi) / 25 : 0; return k < 0 ? `color-mix(in srgb, #3f8cff ${Math.min(100, -k * 100)}%, #35c46a)` : `color-mix(in srgb, #ff3b20 ${Math.min(100, k * 100)}%, #35c46a)`; };
   return (
     <section aria-label="Tyres" className="flex items-center gap-3 bg-black/70 px-3 py-2.5 text-white">
       <svg viewBox="0 0 72 96" className="h-[96px]" role="img" aria-label={`Tyre wear ${Math.round(Math.max(...c.wear) * 100)} percent`}>
-        <path d="M36 8 L41 26 L42 40 L50 52 L50 74 L43 88 L29 88 L22 74 L22 52 L30 40 L31 26 Z" fill="rgba(255,255,255,.16)" />
-        <rect x="18" y="6" width="36" height="5" fill={c.wing > 0.9 ? "rgba(255,255,255,.35)" : c.wing > 0.5 ? "#ffb020" : "#ff3b20"} />
-        {[[6, 14], [54, 14], [4, 60], [54, 60]].map(([x, y], i) => <rect key={i} x={x} y={y} width={i < 2 ? 12 : 14} height="26" fill={tint(0.5 * (c.core[i] + c.surf[i]))} />)}
+        <path d="M31 27 L30 40 L22 52 L22 74 L29 84 L43 84 L50 74 L50 52 L42 40 L41 27 Z" fill={ill(c.body, 0.16)} />
+        <path d="M32 70 L40 70 L40 84 L32 84 Z" fill={c.power > 0.9 ? "none" : ill(c.power)} />
+        {c.lost & NOSE ? null : <path d="M34 7 L38 7 L41 26 L31 26 Z" fill={ill(c.nose, 0.22)} />}
+        {[c.wingL, c.wingR].map((v, i) => (v > 0 ? <rect key={i} x={i ? 38 : 17} y="6" width="17" height="5" fill={ill(v)} /> : null))}
+        {c.lost & REAR ? null : <rect x="22" y="87" width="28" height="5" fill={ill(c.tail)} />}
+        {[[6, 14], [54, 14], [4, 60], [54, 60]].map(([x, y], i) => (c.lost & (WHEEL << i) ? <path key={i} d={`M${x + 2} ${y + 8} l8 10 m0 -10 l-8 10`} stroke="#ff3b20" strokeWidth="2.5" /> : (
+          <g key={i} transform={`rotate(${(-c.bend[i] * 24).toFixed(0)} ${x + 6} ${y + 13})`}>
+            {Math.abs(c.bend[i]) > 0.08 && <path d={`M${i % 2 ? x : x + 12} ${y + 13} H${i % 2 ? 44 : 28}`} stroke={ill(1 - Math.abs(c.bend[i]))} strokeWidth="3" />}
+            <rect x={x} y={y} width={i < 2 ? 12 : 14} height="26" fill={c.flat[i] ? "none" : tint(0.5 * (c.core[i] + c.surf[i]))} stroke={c.flat[i] ? "#ff3b20" : "none"} strokeWidth="2.5" />
+          </g>
+        )))}
       </svg>
       <div className="leading-tight">
         <div className="flex items-center gap-1.5"><span className="h-3.5 w-3.5 rounded-full border-[3px]" style={{ borderColor: COMPOUND[c.tyre] }} /><span className="font-display text-[17px] font-bold">{c.tyre[0] + c.tyre.slice(1).toLowerCase()}</span></div>
@@ -110,7 +121,7 @@ function Tyres({ stage }: { stage: GameStage }) {
 function Clock({ stage }: { stage: GameStage }) {
   const now = useRef<HTMLSpanElement>(null), diff = useRef<HTMLSpanElement>(null), bar = useRef<HTMLDivElement>(null);
   useBeat(stage, 5);
-  const { session } = stage.play, e = stage.me;
+  const { session } = stage.play, e = stage.shown;
   usePaint(stage, () => {
     const run = e.timing && !e.finished;
     text(now.current, run ? lapText(session.t - e.lapT, 1) : e.finished ? lapText(e.last?.time) : "Out lap");
@@ -133,7 +144,7 @@ function Clock({ stage }: { stage: GameStage }) {
       </div>
       <div className="mt-1 flex justify-between text-[13px] tabular-nums text-neutral-300"><span>Best <b className="font-semibold text-white">{lapText(e.best?.time)}</b></span><span>Last <b className={`font-semibold ${e.last && !e.last.valid ? "text-neutral-500 line-through" : "text-white"}`}>{lapText(e.last?.time)}</b></span></div>
       {session.entries.length === 1 && session.left !== null && <div className="mt-1 text-[13px] text-neutral-300">Time left <b className="font-semibold tabular-nums text-white"><Left s={session.left} /></b></div>}
-      {e.timing && !e.valid && !e.finished && <div className="mt-1 text-[13px] font-semibold text-[#ff7a5c]">Lap won&apos;t count</div>}
+      {e.timing && !e.valid && !e.finished && !e.retired && e === stage.me && <div className="mt-1 text-[13px] font-semibold text-[#ff7a5c]">Lap won&apos;t count</div>}
       <span className="sr-only">{f.name}</span>
     </section>
   );
@@ -152,9 +163,9 @@ function Board({ session, me, rows }: { session: Session; me: Entry; rows: numbe
     <ul className="relative overflow-hidden bg-black/60" style={{ height: show.length * ROW }}>
       {session.entries.filter((e) => place.has(e.id)).map((e) => {
         const mine = e === me, i = e.pos - 1;
-        const right = e.out ? "Out" : race ? (e.finished ? (i ? gapText(e.gap) : "Winner") : i === 0 ? `Lap ${Math.min(session.setup.laps, e.laps + 1)}` : gapText(e.interval)) : e.best ? (i ? gapText(e.gap) : lapText(e.best.time)) : "No time";
+        const right = e.retired ? "Out" : race ? (e.finished ? (i ? gapText(e.gap) : "Winner") : i === 0 ? `Lap ${Math.min(session.setup.laps, e.laps + 1)}` : gapText(e.interval)) : e.best ? (i ? gapText(e.gap) : lapText(e.best.time)) : "No time";
         return (
-          <li key={e.id} className={`absolute inset-x-0 flex items-center gap-2 pr-2.5 tabular-nums transition-transform duration-500 ease-out ${mine ? "z-10 bg-white text-black" : "text-white"} ${e.out ? "opacity-45" : ""}`} style={{ height: ROW, transform: `translateY(${place.get(e.id)! * ROW}px)` }}>
+          <li key={e.id} className={`absolute inset-x-0 flex items-center gap-2 pr-2.5 tabular-nums transition-transform duration-500 ease-out ${mine ? "z-10 bg-white text-black" : "text-white"} ${e.retired ? "opacity-45" : ""}`} style={{ height: ROW, transform: `translateY(${place.get(e.id)! * ROW}px)` }}>
             <span className="w-7 text-right font-display text-[17px] font-bold">{e.pos}</span>
             <span className="h-[16px] w-[4px]" style={{ background: teamOf(e.racer.team).color }} />
             <span className="w-10 font-display text-[17px] font-bold leading-none">{e.racer.code}</span>
@@ -199,6 +210,24 @@ function Lights({ stage }: { stage: GameStage }) {
 function Choked({ stage }: { stage: GameStage }) {
   useBeat(stage, 2);
   return stage.choked ? <div role="status" className="max-w-[380px] bg-[#ffd23f] px-4 py-2.5 text-[15px] leading-snug text-black"><b>The picture keeps freezing.</b> Another game or program is probably using the graphics card. Close it and this stops.</div> : null;
+}
+
+/** The player's own race is over, or the car has to be put back on the road. */
+function Wrecked({ stage }: { stage: GameStage }) {
+  useBeat(stage, 4);
+  const e = stage.me, s = stage.play.session;
+  if (stage.watching >= 0) {
+    const k = loadMapping().keys, key = (a: "tyre" | "view") => <kbd className="mx-1 bg-white px-1.5 font-sans text-[13px] font-semibold text-black">{keyName(k[a][0])}</kbd>;
+    return <p role="status" className="bg-black/80 px-4 py-1.5 text-[16px] text-white">{e.finished ? "You are home. " : ""}Watching <b className="font-display text-[20px]">{stage.shown.racer.name}</b><span className="ml-3 text-neutral-300">{key("tyre")}next car{key("view")}camera</span></p>;
+  }
+  if (!e.dead || s.t - e.dead < 1.6) return null;
+  const why = { wheel: "The car has lost a wheel", wing: "The rear wing has come off", engine: "The engine is broken", over: "The car is on its side", fuel: "The tank is empty", bent: "The suspension is broken" }[e.why ?? "over"];
+  return (
+    <div role="status" className="bg-black/85 px-6 py-3 text-center text-white">
+      <p className="font-display text-[40px] font-black leading-none">{s.counts ? "Out of the race" : "Crashed"}</p>
+      <p className="mt-1 text-[16px] text-neutral-200">{why}.{s.counts ? "" : <> Press <kbd className="mx-0.5 bg-white px-1.5 font-sans text-[14px] font-semibold text-black">{keyName(loadMapping().keys.rescue[0])}</kbd> to go on with a new car.</>}</p>
+    </div>
+  );
 }
 
 function PitStatus({ stage }: { stage: GameStage }) {
@@ -249,7 +278,7 @@ function Air({ stage }: { stage: GameStage }) {
 function Mate({ stage, mate }: { stage: GameStage; mate: Entry }) {
   useBeat(stage, 3);
   const me = stage.me, race = stage.play.session.setup.mode === "race", c = mate.car, gap = mate.pos < me.pos ? me.gap - mate.gap : mate.gap - me.gap, both = me.last && mate.last, diff = both ? me.last!.time - mate.last!.time : 0, stop = mate.stint + 1 < mate.plan.length && !mate.finished ? mate.laps - c.age + mate.plan[mate.stint].laps : 0;
-  const line = mate.away ? "The computer drives" : mate.pilot ? "In the pits" : mate.finished ? "Finished" : race && Number.isFinite(gap) && gap > 0 ? `${gap.toFixed(1)} s ${mate.pos < me.pos ? "ahead of" : "behind"} you` : "";
+  const line = mate.retired ? "Out of the race" : mate.away ? "The computer drives" : mate.pilot ? "In the pits" : mate.finished ? "Finished" : race && Number.isFinite(gap) && gap > 0 ? `${gap.toFixed(1)} s ${mate.pos < me.pos ? "ahead of" : "behind"} you` : "";
   return (
     <section aria-label={`Team-mate ${mate.racer.name}`} className="w-[230px] bg-black/70 px-3 py-2 text-white">
       <div className="flex items-baseline gap-2"><span className="font-display text-[26px] font-black leading-none">P{mate.pos}</span><span className="flex-1 truncate font-display text-[20px] font-bold leading-none">{mate.racer.name}</span><span className="h-3 w-3 self-center rounded-full border-[3px]" style={{ borderColor: COMPOUND[c.tyre] }} /></div>
@@ -297,6 +326,7 @@ export function Hud({ stage, size, online, menu }: { stage: GameStage; size: { w
       <div className="absolute left-1/2 top-[19%] flex flex-col items-center gap-3" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "top center" }}><Choked stage={stage} />{online && <Talk stage={stage} online={online} menu={menu} />}<Lights stage={stage} /><PitStatus stage={stage} /><Radio stage={stage} name={stage.me.racer.name} /></div>
       {!small && <div className="absolute right-4 top-4 flex flex-col items-end gap-1.5" style={at("top right")}><TrackMap stage={stage} car={stage.me.number} /><Air stage={stage} />{mate && <Mate stage={stage} mate={mate} />}{online && <span className="text-[12px] text-neutral-300">{keyName(loadMapping().keys.radio[0])} for the radio</span>}</div>}
       {!small && <div className="absolute bottom-4 left-4" style={at("bottom left")}><Tyres stage={stage} /></div>}
+      <div className="absolute bottom-[13%] left-1/2" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "bottom center" }}><Wrecked stage={stage} /></div>
       <div className="absolute bottom-4 right-4" style={at("bottom right")}><Dash stage={stage} /></div>
     </div>
   );

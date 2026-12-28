@@ -29,8 +29,8 @@ export function classify(s: Session, leg: Leg | null): Row[] {
   const race = s.setup.mode === "race", most = Math.max(1, ...s.entries.map((e) => e.laps));
   return s.order.map((e, i) => ({
     racer: e.number, pos: i + 1, laps: e.laps, best: e.best?.time ?? null, stops: e.pitStops, penalty: e.penalty,
-    time: race ? (e.finished && !e.out ? e.finished - s.green : null) : e.best?.time ?? null,
-    points: leg && race && !e.out && e.laps >= 0.9 * most ? POINTS[leg][i] ?? 0 : 0,
+    time: race ? (e.finished && !e.retired ? e.finished - s.green : null) : e.best?.time ?? null,
+    points: leg && race && !e.retired && e.laps >= 0.9 * most ? POINTS[leg][i] ?? 0 : 0,
   }));
 }
 

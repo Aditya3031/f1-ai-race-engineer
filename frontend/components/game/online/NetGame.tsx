@@ -81,6 +81,7 @@ export default function NetGame({ online, load: race, quality: asked, line, onLi
     input.onTap = (a) => {
       if (a === "pause") { if (now.current !== "over") go(now.current === "drive" ? "menu" : "drive"); }
       else if (now.current !== "drive") return;
+      else if (stage.watching >= 0 && (a === "tyre" || a === "pit")) stage.follow(true);
       else if (a === "view") { const i = VIEWS.findIndex(([v]) => v === stage.eye.view); stage.eye.view = VIEWS[(i + 1) % VIEWS.length][0]; }
       else if (a === "rescue") online.ask({ k: "rescue" });
       else if (a === "pit") online.ask({ k: "pit" });
@@ -96,7 +97,10 @@ export default function NetGame({ online, load: race, quality: asked, line, onLi
         else if (session.phase === "grid") stage.eye.crane = Math.min(1, stage.eye.crane + 0.006);
         if (ready && (session.phase !== "grid" || session.t > 2.2)) stage.eye.crane = -1;
       }
-      if (stage.me.finished && stage.eye.view !== "tv" && session.t - stage.me.finished > 1.2) stage.eye.view = "tv";
+      const { me: mine } = stage;
+      if (mine.finished && stage.watching < 0 && stage.eye.view !== "tv" && session.t - mine.finished > 1.2) stage.eye.view = "tv";
+      // whoever is out, or home early, watches the others
+      if ((mine.retired && session.counts && (mine.out || session.t - mine.dead > 7)) || (mine.finished && session.t - mine.finished > 9)) stage.follow(false); else stage.watching = -1;
       if (online.outcome && now.current !== "over" && (!stage.me.finished || session.t - stage.me.finished > 4)) setScreen("over");
     };
     stage.painters.add(watch);

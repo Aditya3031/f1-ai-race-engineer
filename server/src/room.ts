@@ -167,10 +167,10 @@ export class Room {
       }
       case "ready": g.ready = !!m.on; this.poll(); break;
       case "kick": { const o = this.people.find((p) => p.id === m.id); if (!boss || !o || o === g || !still) return; const link = o.link; this.leave(o); link?.tell({ k: "room", room: null, why: "The host has taken you out of the lobby." }); return; }
-      case "loaded": g.loaded = true; g.menu = false; break;
+      case "loaded": g.loaded = true; g.menu = false; if (s?.loose.length) l.tell({ k: "notes", list: s.strewn() }); break;
       case "pit": if (s && e && this.state === "race") s.requestPit(e); return;
       case "tyre": if (s && e && this.state === "race") s.nextCompound(e, m.to && COMPOUNDS.includes(m.to) ? m.to : undefined); return;
-      case "rescue": if (s && e && this.state === "race" && e.steered && e.car.speed < 25) s.rescue(e); return;
+      case "rescue": if (s && e && this.state === "race" && (e.steered ? e.car.speed < 25 : e.dead > 0 && !s.counts)) s.rescue(e); return;
       case "menu": g.menu = !!m.on; return;
       case "say": {
         const t = performance.now();
@@ -268,7 +268,7 @@ export class Room {
       if (performance.now() - t0 > 40) break;
     }
     // everybody is home: the rest of the field need not be waited for
-    const waiting = this.people.some((p) => p.entry && !p.entry.finished && !p.entry.out && !p.entry.away);
+    const waiting = this.people.some((p) => p.entry && !p.entry.finished && !p.entry.retired && !p.entry.away);
     if (waiting || s.phase !== "flag") this.home = now;
     else if (now - this.home > 9000) while (!done() && performance.now() - t0 < 5) { s.step(); this.collect(s); }
     this.busy += performance.now() - t0;

@@ -116,8 +116,8 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
       }
       if (stage.me.finished && stage.eye.view !== "tv" && session.t - stage.me.finished > 1.2) stage.eye.view = "tv";
       // in qualifying the others are only seconds behind
-      const wait = session.setup.mode === "race" ? 7 : 40;
-      if (now.current === "drive" && (session.phase === "done" || (stage.me.finished && session.t - stage.me.finished > wait))) setScreen("over");
+      const wait = session.setup.mode === "race" ? 7 : 40, { me: mine } = stage, over = (mine.finished && session.t - mine.finished > wait) || (mine.dead && session.counts && session.t - mine.dead > 9) || (mine.out && !mine.dead);
+      if (now.current === "drive" && (session.phase === "done" || over)) setScreen("over");
     };
     stage.painters.add(watch);
     const away = () => { if (document.hidden && now.current === "drive") go("pause"); };

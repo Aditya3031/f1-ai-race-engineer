@@ -42,7 +42,7 @@ export class Guide {
 
   /** `light` is how bright white paint on the road is now. */
   update(e: Entry, light: number, show: boolean) {
-    this.mesh.visible = show && this.mode !== "off";
+    this.mesh.visible = show && this.mode !== "off" && !e.retired;
     if (!this.mesh.visible) return;
     this.light.value = light;
     const { track, c, pos, how } = this, car = e.car, L = track.line, p = c.centre, n = track.n, plan = e.ai.look(car, 0.95), v = car.speed, s0 = Math.floor((car.mid.s + 5) / STEP) * STEP, reach = Math.max(70, Math.min(ROWS * STEP - 12, v * 3.1));
@@ -53,7 +53,7 @@ export class Guide {
       const q = Math.min(plan.length - 1, ((s - car.mid.s) / track.step) / 2), j = Math.max(0, Math.floor(q)), top = plan[j];
       // how much too fast the car would be there if it just kept its speed
       const over = Math.max(0, Math.min(1, (v - top * 0.985) / Math.max(4, v * 0.14)));
-      const far = s - car.mid.s, fade = Math.min(1, (far - 4) / 7) * Math.min(1, Math.max(0, (reach - far) / 30)), on = this.mode === "full" ? 1 : Math.min(1, over * 5);
+      const far = s - car.mid.s, fade = Math.max(0, Math.min(1, (far - 4) / 7)) * Math.min(1, Math.max(0, (reach - far) / 30)), on = this.mode === "full" ? 1 : Math.min(1, over * 5);
       const need = Math.max(over, before * 0.86);
       before = over;
       for (let k = 0; k < 2; k++) {

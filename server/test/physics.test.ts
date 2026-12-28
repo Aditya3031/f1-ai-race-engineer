@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { gunzip } from "@/lib/replay/codec";
 import type { CircuitFile } from "@/lib/replay/types";
 import { Car, idle, TICK, type Assists } from "@/lib/game/car";
-import { walls } from "@/lib/game/collide";
 import { Driver, HELP } from "@/lib/game/driver";
 import { Ticker } from "@/lib/game/loop";
 import { Track } from "@/lib/game/track";
@@ -29,8 +28,7 @@ function drive(track: Track, laps: number, o: { tyre?: Compound; fuel?: number; 
   const times: number[] = [];
   let was = car.mid.s, start = 0, off = 0, hits = 0, top = 0;
   for (let t = 0; times.length < laps + 1 && t < 200 * (laps + 1); t += TICK) {
-    car.tick(d.drive(car), HELP, track, air);
-    walls(car, track);
+    car.tick(d.drive(car), HELP, track, air, true);
     if (was > track.length * 0.9 && car.mid.s < track.length * 0.1) { times.push(t - start); start = t; }
     was = car.mid.s;
     top = Math.max(top, car.speed * 3.6);

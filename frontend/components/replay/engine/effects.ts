@@ -44,6 +44,10 @@ const EARTH: Recipe = { span: 0.8, from: 0.06, to: 0.05, alpha: 0.95, drag: 0.35
 /** what lies in splinters after a knock */
 const CHIPS: Recipe = { span: 1.6, from: 0.09, to: 0.09, alpha: 1, drag: 0.7, lift: -9, stretch: 0.3, colour: [0.03, 0.03, 0.034] };
 
+/** an engine that is dying, and rubber torn off a flat tyre */
+const SMOKE: Recipe = { span: 3.6, from: 0.4, to: 3.8, alpha: 0.34, drag: 1.3, lift: 1.5, stretch: 0.5, colour: [0.2, 0.2, 0.21] };
+const SHREDS: Recipe = { span: 0.9, from: 0.07, to: 0.07, alpha: 1, drag: 0.5, lift: -9, stretch: 0.4, colour: [0.02, 0.02, 0.02] };
+
 /** seconds of air played through before a shot opens */
 const LEAD = 2.6;
 
@@ -221,8 +225,38 @@ export class Effects {
 
   /** From the game's physics: smoke where a tyre slides, dirt where it leaves the road, sparks where the floor or a wall touches. */
   private felt(dt: number, c: CarState, i: number, pose: CarPose, v: number, dry: number, share: number, dense: number, big: number, at: (x: number, y: number, z: number) => void, go: (f: number, u: number, s: number) => void) {
-    const r = () => this.rand(), g = c.pz;
+    const r = () => this.rand(), g = c.quat ? this.c.ground(c.px, c.py) : c.pz, h = c.harm, lively = Math.min(1, this.q.particles / 2500);
+    if (h && h.power < 0.7) for (let n = this.due(i, 15, 34 * (0.75 - h.power) * share, dt); n > 0; n--) {
+      P.copy(pose.pos).addScaledVector(pose.fwd, -1.3 - r() * 0.8 - r() * v * dt).addScaledVector(pose.up, 0.55 + r() * 0.2).addScaledVector(pose.right, (r() - 0.5) * 0.5);
+      go(v * 0.45, 0.8 + r() * 1.4, (r() - 0.5) * 0.8);
+      this.puffs.emit(P, V, g, SMOKE, (1 - h.power) * dense, big, r(), r());
+    }
+    if (c.quat) {
+      // sliding on its side or roof: sparks and dust from wherever it touches
+      const rub = (c.scrape ?? 0) * smoothstep(3, 22, v), soft = c.under![0] >= 3;
+      for (let n = this.due(i, 14, (soft ? 90 : 620) * rub * lively, dt); n > 0; n--) {
+        P.copy(pose.pos).addScaledVector(pose.fwd, (r() - 0.5) * 4.4 - r() * v * dt).addScaledVector(pose.up, 0.45).addScaledVector(pose.right, (r() - 0.5) * 1.1);
+        P.y = g + 0.04;
+        V.set(c.vx, 0, -c.vy).multiplyScalar(0.35 + r() * 0.5);
+        V.x += (r() - 0.5) * 6; V.z += (r() - 0.5) * 6; V.y = 0.5 + r() * r() * 6;
+        if (soft) this.puffs.emit(P, V, g, this.thick, 0.9 * dense, big, r(), r()); else this.sparks.emit(P, V, g + 0.012, 0.15 + r() * r() * 0.8);
+      }
+    }
     for (let w = 0; w < 4; w++) {
+      if (h && h.lost & (16 << w)) {
+        // the bare corner drags over the road
+        if (!c.quat && c.under![w] < 3) for (let n = this.due(i, 10 + w, 520 * smoothstep(2, 24, v) * lively, dt); n > 0; n--) {
+          at((w < 2 ? AXLE_F : AXLE_R) - 0.2, 0.02, (w % 2 ? 1 : -1) * (0.5 + r() * 0.25));
+          go(v * (0.35 + r() * 0.5), 0.4 + r() * r() * 5, (r() - 0.5) * 7);
+          this.sparks.emit(P, V, g + 0.012, 0.12 + r() * r() * 0.7);
+        }
+        continue;
+      }
+      if (h && h.flat[w] > 0.3 && c.under![w] < 3 && v > 12) for (let n = this.due(i, 10 + w, 16 * h.flat[w] * share, dt); n > 0; n--) {
+        at((w < 2 ? AXLE_F : AXLE_R) - 0.3, 0.1 + r() * 0.3, (w % 2 ? 1 : -1) * (TRACK_F + (r() - 0.5) * 0.3));
+        go(v * (0.2 + r() * 0.5), 1 + r() * 4, (r() - 0.5) * 5);
+        this.puffs.emit(P, V, g, SHREDS, 1, 0.5 + r() * 1.5, r(), r());
+      }
       const front = w < 2, s = w % 2 ? 1 : -1, x = front ? AXLE_F : AXLE_R, z = s * (front ? TRACK_F : TRACK_R), kind = c.under![w], slide = c.slip![w] * 0.11 * Math.max(3.2, v);
       if (kind >= 3) {
         const k = smoothstep(3, 24, Math.max(v, slide)), gravel = kind === 4;
@@ -256,7 +290,7 @@ export class Effects {
       go(v * 0.22, 0.5 + r() * 0.8, (r() - 0.5) * 2);
       this.puffs.emit(P, V, g, this.thin, dry * smoothstep(30, 60, v) * dense, big, r(), r());
     }
-    const rub = (c.scrape ?? 0) * smoothstep(18, 50, v) * (0.35 + 0.65 * dry);
+    const rub = c.quat ? 0 : (c.scrape ?? 0) * smoothstep(18, 50, v) * (0.35 + 0.65 * dry);
     for (let n = this.due(i, 14, 700 * rub * Math.min(1, this.q.particles / 2500), dt); n > 0; n--) {
       const side = (r() < 0.5 ? 1 : -1) * (0.12 + r() * 0.2);
       at(-0.7 - r() * 1.3, 0.02, side);
@@ -266,7 +300,7 @@ export class Effects {
     }
     const hard = c.knock ?? 0;
     if (hard > 1) {
-      const n = Math.min(60, 8 * hard) * Math.min(1, this.q.particles / 2500);
+      const n = Math.min(110, 8 * hard) * lively;
       for (let k = 0; k < n; k++) {
         at(c.knockX ?? 0, 0.2 + r() * 0.4, -(c.knockY ?? 0));
         go(v * (0.5 + r() * 0.4) + (r() - 0.5) * 6, r() * 5, (r() - 0.5) * 9);

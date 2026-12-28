@@ -3,7 +3,6 @@ import "./node_fetch";
 import { gunzip } from "@/lib/replay/codec";
 import type { CircuitFile } from "@/lib/replay/types";
 import { Car, TICK } from "@/lib/game/car";
-import { walls } from "@/lib/game/collide";
 import { Driver, HELP } from "@/lib/game/driver";
 import { Track } from "@/lib/game/track";
 const [key, a, b, lapWanted = "1", pace = "0.96", every = "6"] = process.argv.slice(2);
@@ -13,8 +12,7 @@ car.put(track, g.x, g.y, g.yaw); car.fit("SOFT", 90); car.fuel = 12; car.wingLev
 let lap = 0, was = 1e9, n = 0;
 for (let t = 0; t < 400; t += TICK) {
   const c = d.drive(car);
-  car.tick(c, HELP, track, { air: 25, track: 35, grip: track.facts.grip, abrasion: 1, water: () => 0 });
-  walls(car, track);
+  car.tick(c, HELP, track, { air: 25, track: 35, grip: track.facts.grip, abrasion: 1, water: () => 0 }, true);
   const s = car.mid.s, f = (v: number, k = 2) => v.toFixed(k).padStart(6);
   if (was > track.length * 0.9 && s < track.length * 0.1) lap++;
   was = s;

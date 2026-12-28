@@ -11,6 +11,7 @@ import { sunPosition } from "@/lib/replay/sun";
 export type WeatherChoice = "dry" | "cloudy" | "light" | "heavy" | "changing" | "drying";
 export type Hour = "morning" | "afternoon" | "sunset" | "night";
 export type Help = "easy" | "medium" | "hard";
+export type Damage = "off" | "light" | "full";
 
 export interface Options {
   circuit: number;
@@ -29,14 +30,15 @@ export interface Options {
   hour: Hour;
   help: Help;
   line: "off" | "corners" | "full";
-  damage: boolean;
+  /** light: parts bend and wings break, but no wheel comes off and no race ends */
+  damage: Damage;
   /** tyres and fuel go as if the race had full length */
   scaled: boolean;
   grid: number;
   tyre: Compound | null;
 }
 
-export const START: Options = { circuit: 63, mode: "trial", format: "race", driver: 1, laps: 5, minutes: 15, rivals: 19, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: true, scaled: true, grid: 10, tyre: null };
+export const START: Options = { circuit: 63, mode: "trial", format: "race", driver: 1, laps: 5, minutes: 15, rivals: 19, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: "full", scaled: true, grid: 10, tyre: null };
 
 /** Percent on the slider to the share of its grip a computer driver uses. */
 export const level = (strength: number) => 0.86 + 0.145 * (strength / 100);
@@ -92,5 +94,5 @@ export function sessionFor(o: Options, people: Person[], seed: number, leg: Leg 
   // after qualifying everybody starts where they finished it; whoever came later starts at the back
   if (order) seats = [...order.flatMap((n) => seats.filter((s) => s.racer === n)), ...seats.filter((s) => !order.includes(s.racer))];
   const lap = f.key === 7 ? 108 : f.key === 14 ? 74 : 95, seconds = race ? laps * lap : leg ? 4 * lap : o.minutes * 60, share = race && o.scaled ? Math.min(6, Math.max(1, f.laps / o.laps)) : 1;
-  return { circuit: f.key, mode, laps, minutes: leg ? 0 : o.minutes, rule: leg === "sprint" ? false : undefined, seats, weather: planWeather(o.weather, seconds, rand), level: level(o.strength), damage: o.damage ? 1 : 0, wear: share, burn: share, seed };
+  return { circuit: f.key, mode, laps, minutes: leg ? 0 : o.minutes, rule: leg === "sprint" ? false : undefined, seats, weather: planWeather(o.weather, seconds, rand), level: level(o.strength), damage: o.damage === "full" ? 1 : o.damage === "light" ? 0.5 : 0, wear: share, burn: share, seed };
 }

@@ -7,8 +7,9 @@
  * of them come from its physics instead.
  */
 import * as THREE from "three";
-import type { CarState } from "@/lib/replay/motion";
+import type { CarState, Harm } from "@/lib/replay/motion";
 import type { Manifest } from "@/lib/replay/types";
+import { BREAKS, breakShadow, twice, type Broken } from "./breaks";
 import { AXLE_F, AXLE_R, HINGE, TRACK_F, TRACK_R, WHEEL_R, type CarLevel } from "./car";
 import { bodyMaterial, wheelMaterial } from "./carlook";
 import { COMPOUNDS, type CarPaint } from "./paint";
@@ -27,21 +28,25 @@ export interface CarPose { m: THREE.Matrix4; pos: THREE.Vector3; q: THREE.Quater
 
 interface Look { layer: number; gloss: number; metal: number; second: number; ink: THREE.Color; number: THREE.Color; helmet: THREE.Color; ring: THREE.Color }
 
-const BODY = ["iA", "iB", "iC", "iH", "iK", "iR"] as const;
+const LOOKS = ["iA", "iB", "iC", "iH", "iK", "iR"];
 
 /** One car drawn from a file of its own instead of the usual model: see components/game/own. */
 export interface Other {
   group: THREE.Object3D;
   /** how far its seat is from the usual car's */
   seat: THREE.Vector3;
-  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number; tyre: string; lamp: number }): void;
+  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number; tyre: string; lamp: number; harm?: Harm }): void;
 }
 
 export class Field {
   readonly group = new THREE.Group();
   /** the car that looks different, and which one it is */
   private other: { i: number; car: Other; driver: THREE.InstancedMesh; attrs: Lod["attrs"] } | null = null;
-  private paintwork: THREE.Material;
+  readonly paintwork: THREE.Material;
+  readonly rubber: THREE.Material;
+  /** what is told to the shader of each car: more when cars can break */
+  readonly keys: string[];
+  private shadow: THREE.Material | null;
   readonly poses: CarPose[];
   /** estimated brake heat of each car, 0..1 */
   readonly heat: Float32Array;
@@ -60,8 +65,10 @@ export class Field {
   private frustum = new THREE.Frustum();
   private ball = new THREE.Sphere(new THREE.Vector3(), 5);
 
-  constructor(manifest: Manifest, private facts: CarFacts, private cars: CarState[], private q: Quality, W: WorldUniforms, model: CarLevel[], paint: CarPaint) {
-    const N = manifest.drivers.length;
+  constructor(manifest: Manifest, private facts: CarFacts, private cars: CarState[], private q: Quality, W: WorldUniforms, model: CarLevel[] | Broken[], paint: CarPaint) {
+    const N = manifest.drivers.length, breaks = "loose" in model[0];
+    this.keys = breaks ? [...LOOKS, "iD"] : LOOKS;
+    this.shadow = breaks ? breakShadow() : null;
     this.spin = new Float32Array(cars.length);
     this.heat = new Float32Array(cars.length);
     this.poses = cars.map(() => ({ m: new THREE.Matrix4(), pos: new THREE.Vector3(), q: new THREE.Quaternion(), fwd: new THREE.Vector3(1, 0, 0), right: new THREE.Vector3(0, 0, 1), up: new THREE.Vector3(0, 1, 0) }));
@@ -73,7 +80,7 @@ export class Field {
         ring: new THREE.Color(l.sheet === "redbull" ? "#d3142b" : luma(l.primary) > 0.1 ? l.primary : l.accent),
       };
     });
-    const bm = (this.paintwork = bodyMaterial(W, paint)), wm = wheelMaterial(W, paint);
+    const bm = (this.paintwork = bodyMaterial(W, paint, breaks ? BREAKS : "")), wm = (this.rubber = wheelMaterial(W, paint));
     this.body = model[0].body;
     for (const g of model) this.lods.push(this.makeLod(g, N, bm, wm));
     if (q.shine[0]) {
@@ -91,9 +98,9 @@ export class Field {
   private makeLod(g: CarLevel, N: number, bm: THREE.Material, wm: THREE.Material): Lod {
     const ia = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
     const attrs: Lod["attrs"] = {};
-    for (const k of BODY) attrs[k] = ia(N);
+    for (const k of this.keys) attrs[k] = ia(N);
     for (const k of ["tf", "tr", "vf", "vr", "uf", "ur"]) attrs[k] = ia(N * 2);
-    for (const geo of [g.body, g.flap]) for (const k of BODY) geo.setAttribute(k, attrs[k]);
+    for (const geo of [g.body, g.flap]) for (const k of this.keys) geo.setAttribute(k, attrs[k]);
     for (const [geo, t, v, u] of [[g.wheelF, "tf", "vf", "uf"], [g.wheelR, "tr", "vr", "ur"]] as const) { geo.setAttribute("iT", attrs[t]); geo.setAttribute("iV", attrs[v]); geo.setAttribute("iU", attrs[u]); }
     const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
@@ -101,6 +108,7 @@ export class Field {
       m.frustumCulled = false;
       m.castShadow = m.receiveShadow = true;
       m.renderOrder = -5; // nearest first
+      if (this.shadow && mat === bm) m.customDepthMaterial = this.shadow;
       m.count = 0;
       this.group.add(m);
       return m;
@@ -115,7 +123,7 @@ export class Field {
     if (!car) return;
     // the driver is the one from the usual car, moved to this one's seat
     const g = driverOf(this.body), attrs: Lod["attrs"] = {}, driver = new THREE.InstancedMesh(g, this.paintwork, 1);
-    for (const k of BODY) { attrs[k] = new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute; g.setAttribute(k, attrs[k]); }
+    for (const k of this.keys) { attrs[k] = new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute; g.setAttribute(k, attrs[k]); }
     driver.frustumCulled = false;
     driver.castShadow = driver.receiveShadow = true;
     driver.renderOrder = -5;
@@ -190,24 +198,28 @@ export class Field {
     wheelBase(c, M2);
     car.group.visible = driver.visible = true;
     this.colours(attrs, 0, i, t, wet, noHelmet);
-    for (const k of BODY) attrs[k].needsUpdate = true;
+    for (const k of this.keys) attrs[k].needsUpdate = true;
     driver.setMatrixAt(0, M1.makeTranslation(car.seat).premultiply(this.poses[i].m));
     driver.instanceMatrix.needsUpdate = true;
     car.place(this.poses[i].m, M2, V3.setFromMatrixColumn(M2, 1), {
       steer: c.steer, lift: c.lift, turn: c.turn, spin: this.spin[i], flat: [-1, 1, -1, 1].map((s) => press * (1 + g * 0.09 * s)), drag: g * -0.0045, blur: clamp((v - 5) / 16, 0, 1), tyre: this.facts.tyre(c, t, i),
-      lamp: wet > 0.25 || c.inPit ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0,
+      lamp: wet > 0.25 || c.inPit || c.harm?.dead ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0, harm: c.harm,
     });
   }
 
   /** What tells one car from another, and what its driver is doing. */
-  private colours(A: Lod["attrs"], k: number, i: number, t: number, wet: number, noHelmet: boolean) {
-    const c = this.cars[i], P = this.looks[i], rainLight = wet > 0.25 || c.inPit ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0, gear = Math.max(0, Math.min(8, c.gear ?? 0));
+  colours(A: Lod["attrs"], k: number, i: number, t: number, wet: number, noHelmet: boolean) {
+    const c = this.cars[i], P = this.looks[i], rainLight = wet > 0.25 || c.inPit || c.harm?.dead ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0, gear = Math.max(0, Math.min(8, c.gear ?? 0));
     A.iA.setXYZW(k, P.layer, P.gloss, P.metal, P.second + 2 * gear);
     A.iB.setXYZW(k, P.ink.r, P.ink.g, P.ink.b, rainLight);
     A.iC.setXYZW(k, P.number.r, P.number.g, P.number.b, noHelmet ? 1 : 0);
     A.iH.setXYZW(k, P.helmet.r, P.helmet.g, P.helmet.b, i);
     A.iR.setXYZW(k, c.steer, clamp(c.steer * 1.6, -0.4, 0.4), (c.latAccel / 9.81) * 0.03, clamp((c.rpm - 9000) / 2800, 0, 1));
+    const h = c.harm;
+    if (A.iD) { if (h) A.iD.setXYZW(k, h.lost, twice(h.wingL, h.wingR), twice(h.nose, h.tail), twice(h.body, h.power)); else A.iD.setXYZW(k, 0, 100.99, 100.99, 100.99); }
   }
+  /** colour of the ring on a car's wheels, and its number among the compounds */
+  trim(i: number, t: number) { return { ring: this.looks[i].ring, comp: Math.max(0, COMPOUNDS.indexOf(this.facts.tyre(this.cars[i], t, i) as (typeof COMPOUNDS)[number])) }; }
 
   /** Add one car to a level of detail. */
   private put(lod: Lod, i: number, t: number, v: number, wet: number, noHelmet: boolean) {
@@ -219,19 +231,23 @@ export class Field {
     this.colours(A, k, i, t, wet, noHelmet);
     // wheels ride on the road: they take the pose without body pitch and roll
     wheelBase(c, w);
-    const comp = Math.max(0, COMPOUNDS.indexOf(this.facts.tyre(c, t, i) as (typeof COMPOUNDS)[number]));
+    const comp = this.trim(i, t).comp, h = c.harm;
     // the tyres are pressed flat by weight and downforce, and dragged sideways in a corner
     const press = 0.009 + 0.008 * (v / 90) ** 2, drag = clamp(g, -5, 5) * 0.0045, up = V3.setFromMatrixColumn(w, 1);
     const blur = clamp((v - 5) / 16, 0, 1), turn = Math.min(0.9, v / WHEEL_R / 700); // how far a wheel turns during a 1/700 s exposure
     for (let j = 0; j < 4; j++) {
       const front = j < 2, side = j % 2 ? 1 : -1, ax = front ? AXLE_F : AXLE_R, tz = side * (front ? TRACK_F : TRACK_R);
       // how far the road has pushed this wheel up into the body
-      const lift = c.lift ? c.lift[j] : 0, flat = press * (1 + clamp(g, -5, 5) * 0.09 * side), travel = V1.set(ax, lift, tz).applyMatrix4(w).sub(V2.set(ax, 0, tz).applyMatrix4(pose.m)).dot(pose.up), roll = c.turn ? c.turn[j] : this.spin[i];
+      const lift = c.lift ? c.lift[j] : 0, flat = press * (1 + clamp(g, -5, 5) * 0.09 * side) + (h ? h.flat[j] * 0.05 : 0), bent = h ? h.bend[j] : 0, travel = V1.set(ax, lift, tz).applyMatrix4(w).sub(V2.set(ax, 0, tz).applyMatrix4(pose.m)).dot(pose.up), roll = c.turn ? c.turn[j] : this.spin[i];
       A.iK.setComponent(k, j, travel - flat);
-      m.makeRotationY((front ? c.steer : 0) + (side < 0 ? Math.PI : 0));
-      m.multiply(M3.makeRotationX(front ? -0.05 : -0.022)); // camber
+      m.makeRotationY((front ? c.steer : 0) + bent * 0.16 + (side < 0 ? Math.PI : 0));
+      m.multiply(M3.makeRotationX((front ? -0.05 : -0.022) - Math.abs(bent) * 0.2)); // camber
       m.multiply(M3.makeRotationZ(side < 0 ? roll : -roll));
       m.setPosition(ax, WHEEL_R - flat + lift, tz).premultiply(w);
+      if (h && h.lost & (16 << j)) {
+        // gone, or dragged along on its tethers
+        if (h.lost & (256 << j)) m.makeRotationY((side < 0 ? Math.PI : 0) + side * 0.7).multiply(M3.makeRotationX(-0.95)).multiply(M3.makeRotationZ(1)).setPosition(ax - 0.34, 0.3, tz * 1.08).premultiply(w); else m.makeScale(0, 0, 0);
+      }
       (front ? lod.wf : lod.wr).setMatrixAt(k * 2 + (j % 2), m);
       (front ? A.tf : A.tr).setXYZW(k * 2 + (j % 2), comp, blur, this.heat[i] * (front ? 1 : 0.75), turn);
       (front ? A.vf : A.vr).setXYZW(k * 2 + (j % 2), P.ring.r, P.ring.g, P.ring.b, -drag * side);
@@ -251,9 +267,9 @@ function driverOf(body: THREE.BufferGeometry) {
 }
 
 /** The same shape for a second set of instances. */
-function share(g: THREE.BufferGeometry) {
+export function share(g: THREE.BufferGeometry) {
   const o = new THREE.BufferGeometry();
-  for (const k of ["position", "normal", "aD"]) o.setAttribute(k, g.getAttribute(k));
+  for (const k of ["position", "normal", "aD", "aP"]) if (g.hasAttribute(k)) o.setAttribute(k, g.getAttribute(k));
   return o.setIndex(g.getIndex());
 }
 
@@ -265,7 +281,7 @@ const luma = (hex: string) => { const c = new THREE.Color(hex); return c.r * 0.3
 /** Circuit frame to world: yaw about up, then the road's slope, then body attitude. */
 export function place(c: CarState, out: CarPose) {
   out.pos.set(c.px, c.pz + c.heave, -c.py);
-  out.q.setFromEuler(E1.set(c.roll + (c.bank ?? 0), c.heading, c.grade + c.pitch, "YZX"));
+  if (c.quat) out.q.fromArray(c.quat); else out.q.setFromEuler(E1.set(c.roll + (c.bank ?? 0), c.heading, c.grade + c.pitch, "YZX"));
   out.m.compose(out.pos, out.q, ONE);
   out.fwd.set(1, 0, 0).applyQuaternion(out.q);
   out.right.set(0, 0, 1).applyQuaternion(out.q);
@@ -273,6 +289,6 @@ export function place(c: CarState, out: CarPose) {
 }
 
 function wheelBase(c: CarState, out: THREE.Matrix4) {
-  Q1.setFromEuler(E1.set(c.bank ?? 0, c.heading, c.grade, "YZX"));
+  if (c.quat) Q1.fromArray(c.quat); else Q1.setFromEuler(E1.set(c.bank ?? 0, c.heading, c.grade, "YZX"));
   out.compose(V1.set(c.px, c.pz, -c.py), Q1, ONE);
 }

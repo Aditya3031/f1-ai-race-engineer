@@ -10,7 +10,7 @@ import { mateOf, racer, RACERS, TEAMS, teamOf } from "@/lib/game/teams";
 import { LEG_NAME, LEGS, sprintLaps } from "@/lib/game/weekend";
 import { HOURS, LAPS, strength, WEATHERS } from "../menu/Event";
 import { Outline } from "../menu/Outline";
-import { HELPS, LINES } from "../Pause";
+import { DAMAGES, HELPS, LINES } from "../Pause";
 import { Big, Choice, Slide } from "../ui";
 import { Calendar, Goals, Tables } from "./SeasonView";
 
@@ -62,7 +62,7 @@ export function Lobby({ online: o, room: r, line, onLine, onLeave }: { online: O
             <div className="grid gap-5 sm:grid-cols-2"><Slide label="Computer drivers" value={op.rivals} min={0} max={19} show={(v) => (v ? String(v) : "None")} onChange={(rivals) => set({ rivals })} /><Slide label="Their pace" value={op.strength} min={0} max={100} step={5} show={(v) => `${strength(v)}, ${v}`} onChange={(v) => set({ strength: v })} /></div>
             <Choice label="Weather" value={op.weather} options={WEATHERS} onChange={(weather) => set({ weather })} />
             <Choice label="Time of day" value={op.hour} options={HOURS} onChange={(hour) => set({ hour })} />
-            <Choice label="Damage" value={op.damage ? "on" : "off"} options={[["on", "Yes"], ["off", "No"]]} onChange={(v) => set({ damage: v === "on" })} />
+            <Choice label="Damage" value={op.damage} options={DAMAGES} onChange={(damage) => set({ damage })} />
           </div>}
         </div>
 

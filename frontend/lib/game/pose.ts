@@ -2,7 +2,8 @@
 import { emptySample } from "@/lib/replay/data";
 import type { CarState } from "@/lib/replay/motion";
 import type { ReplayDriver } from "@/lib/replay/types";
-import { ORIGIN, TICK, type Car } from "./car";
+import { CG, ORIGIN, TICK, type Car } from "./car";
+import { quatOf, spun } from "./rigid";
 
 const HALF_BASE = 1.8, HALF_TRACK = 0.81;
 
@@ -12,6 +13,9 @@ export class Pose {
   readonly lift = new Float64Array(4);
   readonly turn = new Float64Array(4);
   readonly slip = new Float64Array(4);
+  /** off its wheels: how it lies in the air */
+  loose = false;
+  readonly q = [0, 0, 0, 1];
 
   take(c: Car, before: Pose) {
     const g = c.zg, front = (g[0] + g[1]) / 2, rear = (g[2] + g[3]) / 2, left = (g[0] + g[2]) / 2, right = (g[1] + g[3]) / 2, mean = (front + rear) / 2;
@@ -26,12 +30,21 @@ export class Pose {
     this.heave = c.z + ORIGIN * c.pitch - mean;
     this.pitch = c.pitch - this.grade;
     this.roll = c.roll - this.bank;
+    const r = c.thrown;
+    this.loose = !!r;
+    if (r) {
+      spun(r.q, ORIGIN, 0, -CG, AT);
+      this.x = r.x + AT[0]; this.y = r.y + AT[1]; this.z = r.z + AT[2];
+      this.grade = this.bank = this.heave = this.pitch = this.roll = 0;
+      for (let i = 0; i < 4; i++) { this.q[i] = r.q[i]; this.lift[i] = 0; }
+    }
     this.steer = c.steer;
     this.vx = c.vx; this.vy = c.vy; this.ax = c.accX; this.ay = c.accY;
     this.rpm = c.rpm; this.throttle = c.gas; this.scrape = c.scrape;
   }
 }
 
+const AT = [0, 0, 0];
 const mix = (a: number, b: number, f: number) => a + (b - a) * f;
 
 /** A car the scene can draw but nobody drives yet. */
@@ -102,6 +115,15 @@ export class Rig {
       o.under![i] = c.on[i].kind;
     }
     o.scrape = b.scrape;
+    o.harm = c;
+    o.quat = null;
+    if (a.loose || b.loose) {
+      const p = a.loose ? a.q : quatOf(a.yaw, a.grade + a.pitch, a.bank + a.roll), q = b.loose ? b.q : quatOf(b.yaw, b.grade + b.pitch, b.bank + b.roll), s = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0 ? -1 : 1;
+      const m = [0, 1, 2, 3].map((i) => mix(p[i] * s, q[i], f)), l = 1 / Math.hypot(...m);
+      // the scene's axes: x, up, south
+      o.quat = [m[0] * l, m[2] * l, -m[1] * l, m[3] * l];
+      o.pz = mix(a.z + a.heave, b.z + b.heave, f) - o.heave;
+    }
     o.speed = Math.hypot(o.vx, o.vy) * 3.6;
     o.gear = c.gear;
     o.brake = c.stop > 0.04;

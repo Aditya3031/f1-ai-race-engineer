@@ -69,7 +69,7 @@ export const legsOf = (s: Season) => (over(s) ? [] : LEGS[s.rounds[s.at].format]
 /** The settings of the weekend that comes next. */
 export function roundOptions(s: Season, base: Options): Options {
   const r = s.rounds[Math.min(s.at, s.rounds.length - 1)];
-  return { ...base, circuit: r.circuit, mode: "race", format: r.format, laps: r.laps, weather: r.weather, hour: r.hour, rivals: RACERS.length - s.people.length, strength: s.strength, scaled: true, damage: true };
+  return { ...base, circuit: r.circuit, mode: "race", format: r.format, laps: r.laps, weather: r.weather, hour: r.hour, rivals: RACERS.length - s.people.length, strength: s.strength, scaled: true, damage: "full" };
 }
 
 /** Enters the result of one part of a weekend, and moves on to the next. */

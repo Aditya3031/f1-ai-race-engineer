@@ -1,15 +1,16 @@
 /** The slower half of a race's state: laps, gaps, tyres and stops. The server sends it a few times a second. */
 import type { Entry, Lap, Phase, Session } from "./session";
+import type { Fault } from "./damage";
 import { Pilot, type Stint } from "./pits";
 import { COMPOUNDS } from "./tyres";
 
-/** id, position, laps, gap, interval, tyre, age, wear %, stops, penalty, flags, best, last, time at the finish, start of the lap, next line crossing, next tyre, metres done */
+/** id, position, laps, gap, interval, tyre, age, wear %, stops, penalty, flags, best, last, time at the finish, start of the lap, next line crossing, next tyre, metres done, why it is out */
 type Row = number[];
 /** more about the cars people drive: their own dashboard and what their team-mate may see */
 export interface Crew {
   id: number;
   wear: number[]; core: number[];
-  fuel: number; ers: number; wing: number; body: number;
+  fuel: number; ers: number;
   plan: Stint[]; stint: number;
   sectors: number[];
   strikes: number;
@@ -26,7 +27,7 @@ export interface Table {
   best: { car: number; time: number } | null;
   sectors: number[];
 }
-const P = ["in", "box", "out"] as const;
+const P = ["in", "box", "out"] as const, WHY: Fault[] = ["wheel", "wing", "engine", "over", "fuel", "bent"];
 const num = (v: number, d = 3) => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : -1);
 
 export function tableOf(s: Session): Table {
@@ -35,10 +36,10 @@ export function tableOf(s: Session): Table {
     rows: s.entries.map((e) => [
       e.id, e.pos, e.laps, num(e.gap), num(e.interval), COMPOUNDS.indexOf(e.car.tyre), e.car.age, Math.round(Math.max(...e.car.wear) * 100), e.pitStops, e.penalty,
       (e.pitRequested ? 1 : 0) | (e.auto ? 2 : 0) | (e.away ? 4 : 0) | (e.timing ? 8 : 0) | (e.valid ? 16 : 0) | (e.out ? 32 : 0) | (e.last && !e.last.valid ? 64 : 0),
-      num(e.best?.time ?? 0), num(e.last?.time ?? 0), num(e.finished, 4), num(e.lapT, 4), e.mark, COMPOUNDS.indexOf(e.nextTyre), num(e.prog, 1),
+      num(e.best?.time ?? 0), num(e.last?.time ?? 0), num(e.finished, 4), num(e.lapT, 4), e.mark, COMPOUNDS.indexOf(e.nextTyre), num(e.prog, 1), e.why ? WHY.indexOf(e.why) : -1,
     ]),
     crews: s.entries.filter((e) => e.human).map((e) => ({
-      id: e.id, wear: [...e.car.wear].map((v) => num(v, 2)), core: [...e.car.core].map((v) => Math.round(v)), fuel: num(e.car.fuel, 1), ers: Math.round(e.car.ers / 1e4), wing: num(e.car.wing, 2), body: num(e.car.body, 2),
+      id: e.id, wear: [...e.car.wear].map((v) => num(v, 2)), core: [...e.car.core].map((v) => Math.round(v)), fuel: num(e.car.fuel, 1), ers: Math.round(e.car.ers / 1e4),
       plan: e.plan, stint: e.stint, sectors: e.bestSector.map((v) => num(v)), strikes: e.strikes,
     })),
     pits: s.entries.filter((e) => e.pilot).map((e) => [e.id, P.indexOf(e.pilot!.phase), num(e.pilot!.work, 2), num(e.pilot!.left, 2)]),
@@ -62,6 +63,7 @@ export function take(s: Session, t: Table, me: number) {
     e.pitStops = r[8]; e.penalty = r[9];
     e.pitRequested = !!(f & 1); e.auto = !!(f & 2); e.away = !!(f & 4); e.out = !!(f & 32);
     e.best = lap(e.best, r[11], true, e); e.last = lap(e.last, r[12], !(f & 64), e);
+    e.why = WHY[r[18]] ?? null;
     e.finished = r[13]; e.nextTyre = COMPOUNDS[r[16]] ?? "MEDIUM";
     if (e.id !== me) { e.car.wear.fill(r[7] / 100); e.lapT = r[14]; e.mark = r[15]; e.prog = r[17]; e.timing = !!(f & 8); e.valid = !!(f & 16); }
     else {
@@ -77,7 +79,7 @@ export function take(s: Session, t: Table, me: number) {
     e.plan = c.plan; e.stint = c.stint; e.bestSector = c.sectors.map(far); e.strikes = c.strikes;
     if (e.id === me && e.steered) continue; // foreseen, not told
     for (let i = 0; i < 4; i++) { e.car.wear[i] = c.wear[i]; e.car.core[i] = e.car.surf[i] = c.core[i]; }
-    e.car.fuel = c.fuel; e.car.ers = c.ers * 1e4; e.car.wing = c.wing; e.car.body = c.body;
+    e.car.fuel = c.fuel; e.car.ers = c.ers * 1e4;
   }
   for (const e of s.entries) {
     const p = t.pits.find((q) => q[0] === e.id);

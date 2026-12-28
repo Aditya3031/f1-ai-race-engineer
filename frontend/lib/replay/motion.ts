@@ -15,6 +15,9 @@ import { emptySample, type CarSample, type ReplayData } from "./data";
 import { pitAt, retiredAt } from "./timing";
 import type { ReplayDriver } from "./types";
 
+/** State of the parts of a car, 1 = whole; `lost` has a bit for each that is gone, `bend` how far a wheel points aside. */
+export interface Harm { lost: number; wingL: number; wingR: number; nose: number; tail: number; body: number; power: number; bend: ArrayLike<number>; flat: ArrayLike<number>; /** its driver has given up */ dead?: boolean }
+
 export interface CarState extends CarSample {
   number: number;
   d: ReplayDriver | null; // null: safety car
@@ -53,6 +56,10 @@ export interface CarState extends CarSample {
   slip?: Float32Array;
   under?: Uint8Array;
   scrape?: number;
+  /** off its wheels: how it lies in the air, in the scene's axes */
+  quat?: number[] | null;
+  /** what is broken: see lib/game/damage */
+  harm?: Harm;
   /** a knock in this picture: how hard, m/s, and where on the car */
   knock?: number;
   knockX?: number;

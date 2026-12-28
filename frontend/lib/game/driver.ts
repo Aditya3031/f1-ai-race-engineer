@@ -58,6 +58,8 @@ export class Driver {
   /** somebody is alongside; and the move under way is meant to be quick */
   pressed = false;
   hurry = false;
+  /** metres beyond the white line the path may go: a dead car is taken off the road */
+  stray = 0;
   /** 0..1: brakes later than usual */
   bold = 0;
   readonly craft = new Craft(this);
@@ -135,7 +137,7 @@ export class Driver {
   private lanes(i0: number, far: number, v: number) {
     const { line, n } = this.track, { side, most, least, leaveL, leaveR } = this, near = v * 0.45, long = v * 2.2, slope = Math.max(0.045, Math.min(0.26, ACROSS / v));
     for (let j = 0; j < AHEAD; j++) {
-      const i = (i0 + j * SKIP) % n, L = line.left[i] - 1.05, R = -line.right[i] + 1.05, share = far > long ? 0 : 1;
+      const i = (i0 + j * SKIP) % n, L = line.left[i] - 1.05 + this.stray, R = -line.right[i] + 1.05 - this.stray, share = far > long ? 0 : 1;
       let hi = share && leaveL > 0.01 ? L - leaveL : Math.max(L, 0), lo = share && leaveR > 0.01 ? R + leaveR : Math.min(R, 0);
       if (far < near) { hi = Math.min(hi, this.hi); lo = Math.max(lo, this.lo); }
       if (lo > hi) lo = hi = (lo + hi) / 2;
@@ -188,7 +190,9 @@ export class Driver {
     const { out, track } = this, { line, n } = track, v = car.speed, on = this.where(car);
     if (Math.abs((this.mood += (this.rand() - 0.5) * 0.02)) > 1) this.mood = Math.sign(this.mood);
     this.here = this.drift = 0;
-    this.look(car, this.skill.pace * (1 - 0.02 * this.skill.error * (1 + this.mood)) * (1 + 0.014 * this.bold));
+    // a bent suspension pulls the car off its line: slower
+    const bent = Math.max(Math.abs(car.bend[0]), Math.abs(car.bend[1]), Math.abs(car.bend[2]), Math.abs(car.bend[3]));
+    this.look(car, (1 - 0.32 * Math.max(0, bent - 0.08)) * this.skill.pace * (1 - 0.02 * this.skill.error * (1 + this.mood)) * (1 + 0.014 * this.bold));
     // glide to the wanted offset without jerks: gently back to the line, quickly to pass or to make room
     const quick = this.pressed || this.hurry, slew = Math.min(v * 0.12, Math.max(quick ? 5.2 : 2.6, Math.abs(this.drift) + 1.5)), hard = (this.pressed ? 15 : quick ? 10 : 6) * TICK, turn = this.back(hard / TICK * 0.85, v), want = turn ? turn * Math.max(5.2, slew) : Math.max(-slew, Math.min(slew, this.drift + (this.here - this.off) * (this.pressed ? 2.6 : 1.7))), step = Math.max(-hard, Math.min(hard, want - this.rate));
     this.rate += step;

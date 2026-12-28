@@ -4,6 +4,7 @@
  * the light are the ones the race replays use, but nothing here comes from a recording.
  */
 import { BaseStage } from "@/components/replay/engine/base";
+import { breakable, type Broken } from "@/components/replay/engine/breaks";
 import { Effects } from "@/components/replay/engine/effects";
 import { Field } from "@/components/replay/engine/field";
 import type { Quality } from "@/components/replay/engine/quality";
@@ -19,11 +20,13 @@ import { DETAIL, type Track } from "@/lib/game/track";
 import { CircuitModel, smoothLoop, smoothstep } from "@/lib/replay/circuit";
 import { placeTowers } from "@/lib/replay/director";
 import type { CarState } from "@/lib/replay/motion";
+import { Color } from "three";
 import type { TrackStatus } from "@/lib/replay/types";
 import { OwnCar } from "../own/car";
 import type { OwnModel } from "../own/read";
 import { Eye } from "./eye";
 import { Guide } from "./guide";
+import { Wreck } from "./wreck";
 
 /** What is being played: alone, against the computer or online. */
 export interface Play {
@@ -80,12 +83,14 @@ export class GameStage extends BaseStage {
     const world = await buildWorld(r, circuit, cast, info, q, Sky.isNight(epoch, file.lat, file.lon), onStage);
     onStage("Rolling out the cars", 0.8);
     await breathe();
+    const model = world.model.map(breakable);
+    await breathe();
     const cars = [...cast.drivers.map((d) => blank(d.number, d)), blank(241, null)], rigs = session.entries.map((_, i) => new Rig(cars[i]));
     const field = new Field(cast, {
       heat: (_c, _t, i) => { const e = session.entries[i]; return e ? smoothstep(480, 1050, Math.max(e.car.disc[0], e.car.disc[1])) : 0; },
       tyre: (_c, _t, i) => session.entries[i]?.car.tyre ?? "MEDIUM",
-    }, cars, q, world.W, world.model, world.paint);
-    const stage = new GameStage(world, track, play, field, cars, rigs, epoch);
+    }, cars, q, world.W, model, world.paint);
+    const stage = new GameStage(world, track, play, field, cars, rigs, epoch, model, cast.drivers.map((d) => new Color(world.paint.teams.find((t) => t.team === d.team)?.look.primary ?? "#888")));
     if (own) { field.dress(play.me, (stage.own = new OwnCar(r, own, world.W))); stage.dressed = stage.own; }
     onStage("Compiling shaders", 0.9);
     await breathe();
@@ -101,7 +106,9 @@ export class GameStage extends BaseStage {
   readonly effects: Effects;
   /** every car's laps, for comparing them afterwards */
   readonly tape: Tape;
-  private constructor(world: World, readonly track: Track, readonly play: Play, readonly field: Field, cars: CarState[], rigs: Rig[], epoch: number) {
+  /** what has come off cars */
+  readonly wreck: Wreck;
+  private constructor(world: World, readonly track: Track, readonly play: Play, readonly field: Field, cars: CarState[], rigs: Rig[], epoch: number, model: Broken[], private readonly coats: Color[]) {
     super(world, epoch);
     this.circuit = world.circuit;
     this.cars = cars;
@@ -109,9 +116,11 @@ export class GameStage extends BaseStage {
     this.effects = new Effects(world.q, world.W, world.model[2], world.lamps, world.circuit, { air: () => this.air, length: 1e9 });
     this.guide = new Guide(track, world.circuit);
     this.tape = new Tape(play.session);
-    this.scene.add(field.group, this.effects.group, this.guide.mesh);
+    this.wreck = new Wreck(field, model, world.W, track, world.q.name === "low" ? 160 : world.q.name === "medium" ? 320 : 600);
+    this.scene.add(field.group, this.effects.group, this.guide.mesh, this.wreck.group);
     this.sky.wind.set(6, -3);
     this.eye = new Eye(world.circuit, placeTowers(world.circuit, world.scenery.blockers, world.scenery.trees.canopy));
+    this.eye.sight = track.sight.bind(track);
     // television cameras on the pit wall: one beside the box, others along the lane
     const { lane } = play.session;
     if (lane) this.eye.booth = (at) => {
@@ -125,13 +134,22 @@ export class GameStage extends BaseStage {
       play.step();
       play.session.entries.forEach((e, i) => { if (!e.out) this.rigs[i].take(e.car); });
       this.tape.take();
+      this.wreck.take(play.session);
     });
   }
 
   get camera() { return this.eye.camera; }
   get me() { return this.play.session.entries[this.play.me]; }
-  /** the car on screen */
+  /** the car on screen, when it is not the player's own */
   watching = -1;
+  get shown() { return this.play.session.entries[this.watching] ?? this.me; }
+  /** Out of the race: look at somebody who is still in it, a team-mate first; `next` goes on to the car behind that one. */
+  follow(next: boolean) {
+    const { me } = this, going = this.play.session.order.filter((e) => !e.retired && !e.finished && e !== me), k = going.findIndex((e) => e.id === this.watching);
+    if (!going.length) { this.watching = -1; return; }
+    if (k >= 0 && !next) return;
+    this.watching = (next ? going[(k + 1) % going.length] : (going.find((e) => e.human && e.racer.team === me.racer.team) ?? going.find((e) => e.human) ?? going[0])).id;
+  }
   private stalls: number[] = [];
   /** The picture keeps stopping: nearly always another program holding the graphics card. */
   get choked() { const t = performance.now(); return this.stalls.filter((s) => t - s < 15e3).length >= 4; }
@@ -174,7 +192,8 @@ export class GameStage extends BaseStage {
     W.uClear.value = eye.view === "tv" ? eye.camera.position.distanceTo(eye.focus) - 5 : eye.onboard >= 0 ? 0 : 6;
     this.air.track = w.track;
     this.effects.update(t, dt, moved, this, field, eye.camera, w, this.sky, eye.onboard >= 0, eye.focus);
-    for (const c of cars) c.knock = 0;
+    cars.forEach((c, k) => { const v = c.knock ?? 0; if (v > 2 && c.shown && this.coats[k]) this.wreck.burst(c, field.poses[k], v, this.coats[k]); c.knock = 0; });
+    this.wreck.update(session, cars, t, moved, this.f, w.wet, eye.camera, play.me, this.dressed);
     if (lamps && this.sky.night) this.sky.keyDir.copy(lamps.update(eye.focus, this.sky.sun.intensity));
     this.sky.aim(eye.focus, eye.focusRadius);
     this.sky.near(eye.focus);
@@ -199,6 +218,7 @@ export class GameStage extends BaseStage {
 
   dispose() {
     this.own?.dispose();
+    this.wreck.dispose();
     super.dispose();
     this.onFrame = null;
   }

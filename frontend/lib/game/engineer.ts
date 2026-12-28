@@ -1,13 +1,16 @@
 /** The race engineer: turns what happens into the few words a driver needs, one thing at a time. */
 import type { Entry, Note, Session, Why } from "./session";
+import { NOSE, REAR, WING_L, type Fault } from "./damage";
 import { isWet } from "./tyres";
 
-export interface Say { text: string; /** 3 now, 2 soon, 1 when there is time */ rank: number; until: number; good?: boolean }
+export interface Say { text: string; /** 4 whatever else is being said, 3 now, 2 soon, 1 when there is time */ rank: number; until: number; good?: boolean }
 const s1 = (t: number) => Math.abs(t).toFixed(1), s3 = (t: number) => Math.abs(t).toFixed(3);
 export const clockText = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, "0")}`;
 
-const REASON: Record<Why, string> = { plan: "", worn: "Those tyres won't last another lap. ", damage: "We need to change that front wing. ", weather: "These are the wrong tyres for this road. ", rule: "You still have to use a second kind of tyre. " };
+const REASON: Record<Why, string> = { plan: "", worn: "Those tyres won't last another lap. ", damage: "We need to change that front wing. ", flat: "You have a puncture. ", weather: "These are the wrong tyres for this road. ", rule: "You still have to use a second kind of tyre. " };
 const low = (t: string) => t.toLowerCase();
+export const CORNER = ["front left", "front right", "rear left", "rear right"];
+const GONE: Record<Fault, string> = { wheel: "A wheel is gone.", wing: "The rear wing is gone.", engine: "The engine has gone.", over: "The car can't go on.", fuel: "We're out of fuel.", bent: "The suspension is broken." };
 export class Engineer {
   now: Say | null = null;
   private queue: Say[] = [];
@@ -56,8 +59,20 @@ export class Engineer {
       else if (n.state === "cancelled") this.say("pit", "Understood, staying out.", 2, 2);
       else if (n.state === "missed") this.say("pit", "We missed the pit entry. The call stands for the next lap.", 3, 2);
       else if (n.state === "tyre") this.say(`tyre ${n.tyre}`, `${n.tyre[0]}${t.slice(1)} tyres for the next stop.`, 1, 1);
+    } else if (n.kind === "burst") this.say("burst", `Puncture, ${CORNER[n.wheel]}. ${race ? "Bring it back slowly and we'll change it." : "Take it easy."}`, 3, 4);
+    else if (n.kind === "lost") {
+      if (me.dead || n.part >= 16) return;
+      if (n.part === REAR) return;
+      this.say("wing", n.part === NOSE ? "The nose has come off." : `You've lost the ${n.part === WING_L ? "left" : "right"} side of the front wing. ${race ? "It will push wide in every corner; come in for a new one." : "It will push wide in every corner."}`, 3, 5);
+    } else if (n.kind === "dead") {
+      // nothing that was still to be said matters any more
+      this.queue = [];
+      this.say("dead", `${GONE[n.why]} Are you okay? ${s.counts ? "That's it for today." : "We'll put you back on the road."}`, 4, 2);
     } else if (n.kind === "penalty") this.say("penalty", `${n.seconds}-second penalty: ${n.reason.toLowerCase()}.`, 3, 2);
-    else if (n.kind === "contact" && (n.v ?? 0) > 4) this.say("contact", me.car.wing < 0.75 ? "Contact. The front wing is damaged." : "Contact. The car looks fine from here.", 2, 8);
+    else if (n.kind === "contact" && (n.v ?? 0) > 3 && !me.dead) {
+      const c = me.car, bent = Math.max(...c.bend.map(Math.abs));
+      this.say("contact", bent > 0.25 ? "Contact. A wheel is bent, the car will pull to one side." : c.wing < 0.8 ? "Contact. The front wing is damaged." : c.body < 0.8 ? "Contact. The floor is damaged, you'll have less grip." : "Contact. The car looks fine from here.", 2, 8);
+    }
   }
 
   /** Once or twice a second: what the driver cannot see from the car. */
@@ -69,7 +84,8 @@ export class Engineer {
       this.queue = this.queue.filter((x) => x.until > t);
       if (q) { this.now = q; q.until = t + 2.6 + q.text.length * 0.055; }
     }
-    if (s.phase !== "run" || me.finished || me.out) return;
+    if (s.phase !== "run" || me.finished || me.retired) return;
+    if (c.power < 0.75) this.say("power", "We're losing power. The engine is damaged.", 2, 90);
     const wear = Math.max(...c.wear), hot = Math.max(...c.core), w = s.weather;
     if (wear > 0.72) this.say("worn", `Tyres are nearly gone, ${Math.round(wear * 100)} percent worn.`, 2, 90);
     else if (wear > 0.5) this.say("half", "Tyres past half their life. Look after the rears.", 1, 600);
@@ -83,8 +99,8 @@ export class Engineer {
     }
     if (race && t - s.green > 25 && !me.pilot && !me.auto) {
       const ahead = s.order[me.pos - 2], behind = s.order[me.pos];
-      if (behind && !behind.out && !behind.pilot && behind.interval < 1 && behind.interval > 0) this.say("behind", `${behind.racer.name.split(" ").pop()} is ${s1(behind.interval)} behind you.`, 1, 45);
-      if (ahead && !ahead.finished && !ahead.pilot && me.interval < 1.6 && me.interval > 0) this.say("ahead", me.interval < 1 && me.laps >= 1 && w.wet < 0.12 ? `${s1(me.interval)} to ${ahead.racer.name.split(" ").pop()}. You'll have DRS.` : `${ahead.racer.name.split(" ").pop()} is ${s1(me.interval)} ahead.`, 1, 45);
+      if (behind && !behind.retired && !behind.pilot && behind.interval < 1 && behind.interval > 0) this.say("behind", `${behind.racer.name.split(" ").pop()} is ${s1(behind.interval)} behind you.`, 1, 45);
+      if (ahead && !ahead.finished && !ahead.retired && !ahead.pilot && me.interval < 1.6 && me.interval > 0) this.say("ahead", me.interval < 1 && me.laps >= 1 && w.wet < 0.12 ? `${s1(me.interval)} to ${ahead.racer.name.split(" ").pop()}. You'll have DRS.` : `${ahead.racer.name.split(" ").pop()} is ${s1(me.interval)} ahead.`, 1, 45);
     }
     if (c.fuel < 1.2 && c.fuel > 0) this.say("fuel", "Fuel is critical.", 2, 120);
   }

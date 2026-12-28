@@ -63,7 +63,8 @@ const make = (lite: boolean, gloss: number) =>
   lite ? new THREE.MeshStandardMaterial({ roughness: gloss }) : new THREE.MeshPhysicalMaterial({ roughness: gloss, clearcoat: 1, clearcoatRoughness: 0.05 });
 
 /** How the sheet and the rig are laid out: see scripts/car. */
-export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
+/** `breaks`: how parts vanish and bend when cars can be damaged, see breaks.ts. */
+export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
   const lite = liteTier(), m = make(lite, 0.4);
   const own = { uSheet: { value: P.sheets }, uDetail: { value: P.detail }, uText: { value: P.text } };
   m.onBeforeCompile = (s) => {
@@ -72,13 +73,17 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
     s.vertexShader = s.vertexShader
       .replace("#include <common>", /* glsl */ `#include <common>
         attribute vec4 aD, iA, iB, iC, iH, iK, iR;
-        flat varying vec4 vA, vB, vC, vH, vZ; varying vec3 vP, vNo; varying vec3 vD; flat varying vec3 vEye;
+        flat varying vec4 vA, vB, vC, vH, vZ; varying vec3 vP, vNo; varying vec3 vD; flat varying vec3 vEye;${breaks ? `\n#define BREAKS\n${breaks}` : ""}
         vec3 spin(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
         // suspension arms and uprights follow the road, the driver follows the wheel
         void rig(inout vec3 p, inout vec3 n){
           float kind = floor(aD.x / 32.0 + 0.001), w = aD.w / 255.0; bool right = p.z > 0.0;
           if (kind < 0.5) return;
           float dy = kind < 1.5 || (kind > 4.5 && kind < 5.5) ? (right ? iK.y : iK.x) : (right ? iK.w : iK.z);
+          #ifdef BREAKS
+            // arms whose wheel has been torn off hang down, bent backwards
+            if (kind < 2.5 && off((kind < 1.5 ? 4.0 : 6.0) + (right ? 1.0 : 0.0))) { p += w * w * vec3(-0.30, -0.15, right ? -0.10 : 0.10) + w * vec3(0.0, 0.02 * sin(p.x * 40.0), 0.0); return; }
+          #endif
           if (kind < 2.5) p.y += w * dy;
           else if (kind < 3.5) { vec3 c = vec3(0.4, 0.578, 0.0), k = vec3(-0.9131, 0.4078, 0.0); float a = clamp(iR.x * 5.5, -2.4, 2.4) * w; p = c + spin(p - c, k, a); n = spin(n, k, a); }
           else if (kind < 4.5) { vec3 c = vec3(-0.03, 0.6, 0.0); p = c + spin(spin(p - c, vec3(0.0, 1.0, 0.0), iR.y), vec3(1.0, 0.0, 0.0), iR.z); n = spin(spin(n, vec3(0.0, 1.0, 0.0), iR.y), vec3(1.0, 0.0, 0.0), iR.z); }
@@ -86,7 +91,13 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
         }`)
       .replace("#include <beginnormal_vertex>", /* glsl */ `#include <beginnormal_vertex>
         vec3 rigged = position; rig(rigged, objectNormal);
+        #ifdef BREAKS
+          breaks(rigged);
+        #endif
         vZ = vec4(mod(aD.x + 0.01, 32.0), 0.0, 0.0, 0.0); vA = iA; vB = iB; vC = iC; vH = iH; vH.w = iH.w; vZ.y = iR.w;
+        #ifdef BREAKS
+          vZ.z = hurtOf();
+        #endif
         vP = position; vNo = normal;
         vEye = (cameraPosition - (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz) * mat3(instanceMatrix); // in car space
         float yc = 0.42 - 0.165 * smoothstep(1.0, 2.9, position.x) - 0.09 * (1.0 - smoothstep(-2.15, -1.8, position.x));
@@ -210,10 +221,24 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint) {
         else if (zone < 12.5) { // race suit: dark cloth with folds and team-coloured sleeves
           float fold = 0.5 * (texture2D(uNoise, vP.xy * 1.9).g + texture2D(uNoise, vP.zy * 1.9 + 0.31).g); float cuff = smoothstep(0.30, 0.31, vP.x);
           pc = mix(sheet.rgb * 0.42, vec3(0.012), cuff) * (0.7 + 0.6 * fold); rgh = 0.92; cc = 0.0; bumpH = (fold - 0.5) * 0.012; }
+        else if (zone > 14.5) {
+          // a broken end: torn layers of carbon round a honeycomb core
+          vec2 h = vP.zy / 0.011; h.x += 0.5 * mod(floor(h.y), 2.0); vec2 c = fract(h) - 0.5; float cell = smoothstep(0.30, 0.46, max(abs(c.x), abs(c.y)));
+          float n = texture2D(uNoise, vP.zy * 7.0).g, f = texture2D(uNoise, vec2(vP.z * 31.0, vP.y * 3.0)).r;
+          pc = mix(vec3(0.010), mix(vec3(0.055, 0.05, 0.042), vec3(0.03), f), cell * step(0.45, n)); rgh = 0.85; cc = 0.0; bumpH = 0.004 * (n + cell * 0.4);
+        }
         else { pc = vec3(0.016); rgh = 0.42; cc = 0.55; }
+        #ifdef BREAKS
+          if (vZ.z > 0.015 && (painted || zone < 1.5)) {
+            // scraped: paint gone down to the carbon, long scratches along the car, dirt
+            float a = texture2D(uNoise, vec2(vP.x * 0.55 + vP.z * 0.3, vP.y * 1.3 + abs(vP.z) * 0.8)).r, b = texture2D(uNoise, vec2(vP.x * 0.45, (vP.y + vP.z) * 6.5)).g, d = texture2D(uNoise, vP.xz * 3.1 + vP.y * 2.0).g;
+            float s = smoothstep(0.78 - 0.62 * vZ.z, 0.84 - 0.62 * vZ.z, a * 0.7 + b * 0.35), line = smoothstep(0.60, 0.68, b) * smoothstep(0.0, 0.25, vZ.z);
+            pc = mix(pc, carbon * (0.8 + 0.9 * d), s); pc = mix(pc, vec3(0.16, 0.155, 0.15), line * (0.25 + 0.5 * s)); rgh = mix(rgh, 0.7, max(s, line)); cc *= 1.0 - 0.9 * s; mtl *= 1.0 - s; bumpH -= 0.002 * s;
+          }
+        #endif
         diffuseColor.rgb = pc;`);
   };
-  m.customProgramCacheKey = () => `car-body-${lite}`;
+  m.customProgramCacheKey = () => `car-body-${lite}-${breaks ? 1 : 0}`;
   return m;
 }
 

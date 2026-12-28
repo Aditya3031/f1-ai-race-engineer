@@ -339,6 +339,19 @@ export class Track {
   wallsNear(x: number, y: number): number[] | undefined {
     return this.cells.get((Math.floor(x / 16) + 4000) * 10000 + Math.floor(y / 16) + 4000);
   }
+
+  /** How far one can see from a to b before a wall is in the way, 0 .. 1. */
+  sight(ax: number, ay: number, bx: number, by: number) {
+    const W = this.walls, dx = bx - ax, dy = by - ay, n = Math.ceil(Math.hypot(dx, dy) / 8);
+    let f = 1;
+    for (let k = 0; k <= n; k++) for (const o of this.wallsNear(ax + (dx * k) / n, ay + (dy * k) / n) ?? []) {
+      const ex = W[o + 2] - W[o], ey = W[o + 3] - W[o + 1], d = dx * ey - dy * ex;
+      if (Math.abs(d) < 1e-9) continue;
+      const qx = W[o] - ax, qy = W[o + 1] - ay, t = (qx * ey - qy * ex) / d, u = (qx * dy - qy * dx) / d;
+      if (t > 0 && t < f && u >= 0 && u <= 1) f = t;
+    }
+    return f;
+  }
 }
 
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };

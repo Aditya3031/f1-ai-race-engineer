@@ -11,6 +11,7 @@ const circuits = path.join(process.cwd(), "frontend/public/replay/circuits"), tr
 let s: Awaited<ReturnType<typeof start>>;
 before(async () => { s = await start({ port: 0, circuits, data: null, key: "test", origins: null, each: 100 }); });
 after(async () => { await s.close(); });
+const at_ = (l: number[], p: number) => at(l, p);
 const at = (l: number[], p: number) => [...l].sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * p))] ?? NaN;
 
 async function pair(delay: number, jitter: number, options = {}) {
@@ -106,6 +107,49 @@ describe("online", { concurrency: 6 }, () => {
         assert.ok(d.race!.miss < 0.05 && Math.abs(d.race!.session.green - p.room.session!.green) < 1e-3, "the same race");
       } finally { d.close(); }
     } finally { c.close(); await p.end(); }
+  });
+
+  test("a crash is the same on every screen", async () => {
+    const p = await pair(35, 15), { a, b } = p;
+    try {
+      const real = await p.go(), T = real.track, W = T.walls, e = real.entries[a.race!.me], seen = b.race!.session.entries[e.id];
+      await wait(2500);
+      // a long wall close to the road, and into it at 230 km/h
+      let at = { x: 0, y: 0, nx: 0, ny: 0 };
+      for (let i = Math.floor(W.length / 10) * 4; i + 12 < W.length; i += 4) {
+        const ex = W[i + 2] - W[i], ey = W[i + 3] - W[i + 1], l = Math.hypot(ex, ey), fx = W[i + 6] - W[i + 4], fy = W[i + 7] - W[i + 5], m = Math.hypot(fx, fy), x = W[i + 2], y = W[i + 3], k = T.c.centre.nearest(x, y, 60);
+        if (l < 4 || m < 4 || k < 0 || Math.hypot(x - W[i + 4], y - W[i + 5]) > 0.1 || (ex * fx + ey * fy) / l / m < 0.9998 || Math.hypot(T.c.centre.x[k] - x, T.c.centre.y[k] - y) > 22) continue;
+        const s = (T.c.centre.x[k] - x) * -ey + (T.c.centre.y[k] - y) * ex < 0 ? -1 : 1;
+        at = { x, y, nx: (-ey / l) * s, ny: (ex / l) * s };
+        break;
+      }
+      a.idle = true;
+      const v = 230 / 3.6, wall = Math.atan2(-at.nx, at.ny), g = (25 * Math.PI) / 180, dir = wall + (Math.cos(wall - g) * at.nx + Math.sin(wall - g) * at.ny < 0 ? -g : g);
+      e.car.put(T, at.x - Math.cos(dir) * 25 + at.nx * 1.2, at.y - Math.sin(dir) * 25 + at.ny * 1.2, dir, v);
+      await until("the crash", () => real.loose.length > 1, 3000);
+      const far: number[] = [];
+      for (let k = 0; k < 60; k++) {
+        const n = b.race!.session.n, x = seen.car.x, y = seen.car.y;
+        await until("tick", () => real.n >= n, 1000);
+        const back = (real.n - n) / 60;
+        far.push(Math.hypot(e.car.x - e.car.vx * back - x, e.car.y - e.car.vy * back - y));
+        await wait(20);
+      }
+      await until("everything lies still", () => real.loose.every((l) => l.body.rest) && e.car.speed < 0.2, 14000);
+      await wait(500);
+      const mine = a.race!.session, other = b.race!.session;
+      const off = [mine, other].map((s) => Math.max(...real.loose.map((l) => { const q = s.loose.find((o) => o.id === l.id); return q ? Math.hypot(q.body.x - l.body.x, q.body.y - l.body.y, q.body.z - l.body.z) : Infinity; })));
+      console.log(`   crash: lost ${e.car.lost}, ${real.loose.length} parts on the road; parts lie ${off.map((o) => (o * 100).toFixed(1)).join(" and ")} cm from where the server has them; the crashing car seen off by ${(at_(far, 0.5) * 100).toFixed(0)} cm (worst ${(at_(far, 1) * 100).toFixed(0)} cm), out: ${e.why}`);
+      assert.ok(e.dead && e.car.lost > 0, "the car is wrecked");
+      for (const s of [mine, other]) {
+        const c = s.entries[e.id];
+        assert.equal(c.car.lost, e.car.lost, "the same parts are missing");
+        assert.ok(c.retired && c.why === e.why, "and it is known to be out");
+        assert.ok(Math.hypot(c.car.x - e.car.x, c.car.y - e.car.y) < 0.3, "the wreck stands in the same place");
+        assert.ok(Math.abs(c.car.wingL - e.car.wingL) + Math.abs(c.car.body - e.car.body) < 0.02, "equally broken");
+      }
+      assert.ok(Math.max(...off) < 0.05, "and so does everything on the road");
+    } finally { await p.end(); }
   });
 
   test("hands off, and the menu", async () => {

@@ -33,6 +33,8 @@ export class Scene {
   /** cars that can be touched */
   readonly solid: Uint8Array;
   readonly cars: Car[] = [];
+  /** what lies on the road, or still rolls over it: station, metres along the line and beside it, speed along and across it, half its width */
+  readonly litter: { i: number; s: number; d: number; v: number; w: number; r: number }[] = [];
   /** speed in corners against `limit`, and seconds until the brakes are needed, at most 2 */
   readonly pace: Float64Array; readonly free: Float64Array;
   /** the next real corner from every station: metres away, and the side its inside is on */
@@ -140,6 +142,10 @@ export class Craft {
     const squeezed = lo > hi || lo > top + 0.15 || hi < low - 0.15;
     if (lo > hi) lo = hi = (lo + hi) / 2;
     if (squeezed && first) cap = Math.min(cap, v - 2);
+    if (this.block >= 0) {
+      const raw = track.ahead(on.s, this.block) - 3.5;
+      if (raw > -4 && raw < 400) { const c = Math.sqrt(11 * 11 + 2 * b * Math.max(0, raw)); if (c < cap) { cap = c; dec = v > c ? b * 0.9 : 0; } }
+    }
     // stuck in a tangle: push on gently
     if (v < 1.5) this.still += dt; else if (v > 6) this.still = 0;
     if (this.still > 2.5) { cap = Math.max(cap, 3.5); dec = 0; }
@@ -161,6 +167,23 @@ export class Craft {
   private readonly vs = Array.from({ length: MOST }, () => new Float64Array(STEPS));
   private readonly end = new Float64Array(MOST);
   private known = 0;
+  /** things on the road ahead: metres beside the line, width to keep, road left and right of the line there, seconds until this car is there */
+  private readonly trash = Array.from({ length: 6 }, () => ({ s: 0, d: 0, r: 0, left: 0, right: 0, t: 0 }));
+  private marked = 0;
+  /** Would the car hit something lying there if it went for `off` metres beside the line? 0 = no; `my` is where it is, or is about to be. */
+  private hits(off: number, my: number) {
+    let sum = 0;
+    for (let q = 0; q < this.marked; q++) {
+      const l = this.trash[q], a = my - l.d, b = clamp(off, Math.min(0, 1 - l.right), Math.max(0, l.left - 1)) - l.d;
+      // as far across as there is time for; nobody changes sides right in front of it without need
+      const reach = Math.max(0, l.t - 0.3) * 3.2, short = l.r + 0.25 - Math.abs(a + clamp(b - a, -reach, reach));
+      if (short > 0) sum += 0.6 * Math.min(1, short * 2) + 0.4 * (short / (l.r + 0.25));
+      if (a * b < 0 && Math.abs(a) > 0.3) sum += 0.12;
+    }
+    return sum;
+  }
+  /** metres along the line where something lies that cannot be passed, or -1 */
+  private block = -1;
 
   /** Several times a second: which piece of road is best? */
   choose(me: number, f: Scene) {
@@ -196,6 +219,15 @@ export class Craft {
         else if (quick > 0.4 && bend > 60 && bend < 420) threat = Math.max(threat, clamp(quick / 2.5, 0, 1) * clamp((8 + v * 0.35 + along) / 12, 0, 1) * (along < -LONG - 2.5 ? 1 : 0));
       }
     }
+    // wings, wheels and wrecks on the road ahead
+    const soon = my + f.w[me] * 0.3;
+    this.marked = 0;
+    for (const l of f.litter) {
+      const away = track.ahead(on.s, l.s);
+      if (away < 2 || away > 40 + v * 2.2 || this.marked > 5) continue;
+      const o = this.trash[this.marked++], t = away / Math.max(4, v - l.v), moves = Math.min(t, 1.2);
+      o.s = l.s; o.d = l.d + l.w * moves; o.r = 1.05 + l.r + Math.min(0.8, Math.abs(l.w) * 0.1); o.left = line.left[l.i]; o.right = line.right[l.i]; o.t = t;
+    }
     if (threat > 0.25 && this.guarded <= 0 && !d.pressed && skill.attack > 0.3) { this.guard = inside; this.guarded = 6; }
     if (this.guarded <= 0 || corner) this.guard = 0;
     // the battery is filled until it is good for an attack or a defence, then spent on the straights
@@ -219,7 +251,7 @@ export class Craft {
           if (over > 0 && across > 0 && -along < LONG + 3 + Math.max(0, quick) * 1.1) sum += over * across * 9;
         }
       }
-      return sum;
+      return this.marked ? sum + 14 * this.hits(off, soon) : sum;
     };
     const plain = !this.known, keepTo = clamp(d.goal, Math.min(R, 0), Math.max(L, 0));
     let best = keepTo, least = Infinity, later = Infinity;
@@ -235,8 +267,11 @@ export class Craft {
     lane(0);
     for (let k = 0; k <= lanes; k++) lane(R + ((L - R) * k) / lanes);
     // a new plan has to be clearly better than the one under way, and than doing it later
-    if ((now - least > 0.4 && later - least > -0.15) || (Math.abs(best) < 0.05 && now - least > -0.05)) d.goal = best;
+    if ((now - least > 0.4 && (later - least > -0.15 || (this.marked > 0 && this.hits(keepTo, soon) > 0.1))) || (Math.abs(best) < 0.05 && now - least > -0.05)) d.goal = best;
     d.hurry = Math.abs(d.goal) > 0.6 && now - least > 0.4;
+    // no way round it: as slow as possible when it is reached
+    this.block = -1;
+    if (this.marked) { let t = 9; for (let q = 0; q < this.marked; q++) { const l = this.trash[q], reach = Math.max(0, l.t - 0.3) * 3.2, a = soon - l.d, b = clamp(d.goal, Math.min(0, 1 - l.right), Math.max(0, l.left - 1)) - l.d; if (l.t < t && Math.abs(a + clamp(b - a, -reach, reach)) < l.r - 0.15) { t = l.t; this.block = l.s; } } }
     // late on the brakes to get past, or not to be passed
     d.bold = (chase && Math.abs(d.goal) > 0.6) || this.guard ? skill.attack : 0;
   }

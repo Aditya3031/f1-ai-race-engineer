@@ -38,6 +38,16 @@ export class Eye {
   private lean = 0;
   private lift = 0;
   private rough = 0;
+  /** what the chasing camera looks at, from the car, eased while a crash changes it */
+  private gaze = new THREE.Vector3();
+  /** share of the way from the car to the chasing camera that no wall blocks, and who knows about walls */
+  private room = 1;
+  sight: ((ax: number, ay: number, bx: number, by: number) => number) | null = null;
+  /** turned to the free side of a car that stands or lies beside a wall: now, wanted, and the way round a car that is out */
+  private swing = 0;
+  private swung = 0;
+  private round = 1;
+  private off = 0;
   private tower = -1;
   private pan = 0;
   private tilt = 0;
@@ -49,6 +59,8 @@ export class Eye {
   constructor(private c: CircuitModel, private towers: Tower[]) {}
 
   update(t: number, dt: number, car: CarState, pose: CarPose, index: number) {
+    // about the middle of the car, so that it does not swing round one that rolls over
+    MID.copy(pose.pos).addScaledVector(pose.up, 0.35).y -= 0.35;
     const cam = this.camera, v = Math.hypot(car.vx, car.vy), fast = smoothstep(15, 85, v);
     const kind = this.crane >= 0 ? "crane" : this.back && this.view !== "tv" ? "rear" : this.view, stamp = `${kind}${index}`;
     this.cut = stamp !== this.shown || this.at.distanceToSquared(pose.pos) > 45 * 45;
@@ -62,17 +74,30 @@ export class Eye {
 
     if (kind === "chase" || kind === "far") {
       // looks a little towards where the car is going, so a slide is seen from outside of it
-      const slip = v > 8 ? turn(Math.atan2(car.vy, car.vx) - car.heading) : 0, want = car.heading + clamp(slip, -0.6, 0.6) * 0.45;
-      this.yaw = cut ? want : this.yaw + turn(want - this.yaw) * soft(0.15);
-      const far = kind === "far" ? 2.6 : 0, a = this.yaw + Math.PI;
-      this.arm += (6.1 + far + 1.1 * fast + clamp(car.accel, -45, 12) * 0.02 - this.arm) * soft(0.3);
+      const slip = v > 8 ? turn(Math.atan2(car.vy, car.vx) - car.heading) : 0, over = !!car.quat, done = !!car.harm?.dead && v < 4;
+      // a car that has been thrown is followed the way it flies; one that has stopped for good is walked round
+      const want = done ? this.yaw : over ? (v > 4 ? Math.atan2(car.vy, car.vx) : this.yaw) : car.heading + clamp(slip, -0.6, 0.6) * 0.45;
+      this.yaw = cut ? (done ? car.heading : want) : this.yaw + turn(want - this.yaw) * soft(over || done ? 0.6 : 0.15);
+      const far = kind === "far" ? 2.6 : 0;
+      this.aside(done, over || done || v < 9, dt, cut);
+      const a = this.yaw + Math.PI + this.swing;
+      this.arm += (6.1 + (over ? 2.6 : done ? 1.2 : 0) + far + 1.1 * fast + clamp(car.accel, -45, 12) * 0.02 - this.arm) * soft(0.3);
       this.lean += (clamp(car.latAccel, -45, 45) * 0.0009 - this.lean) * soft(0.25);
       // the road's own bumps stay out of the picture; its hills do not
-      this.lift = cut || Math.abs(this.lift - pose.pos.y) > 1.2 ? pose.pos.y : this.lift + (pose.pos.y - this.lift) * soft(0.07);
-      cam.position.set(pose.pos.x + Math.cos(a) * this.arm, this.lift + 1.62 + far * 0.24 + 0.2 * fast - Math.tan(car.grade) * this.arm * 0.75, pose.pos.z - Math.sin(a) * this.arm);
+      // from below, a car that flies is seen to fly
+      const high = over ? Math.min(MID.y, this.c.ground(MID.x, -MID.z) + 1.1) : MID.y;
+      this.lift = cut || Math.abs(this.lift - high) > 6 ? high : this.lift + (high - this.lift) * soft(over || this.off > 0 ? 0.2 : 0.07);
+      // never through a wall into a grandstand
+      const open = this.open(a), clear = open < 1 ? Math.max(0.2, open * (1 + 0.5 / this.arm) - 0.5 / this.arm) : 1;
+      this.room = cut || clear < this.room ? clear : this.room + (clear - this.room) * soft(0.45);
+      const arm = this.arm * this.room;
+      cam.position.set(MID.x + Math.cos(a) * arm, this.lift + 1.62 + (over ? 0.5 : 0) + far * 0.24 + 0.2 * fast + (1 - this.room) * 1.8 - Math.tan(car.grade) * arm * 0.75, MID.z - Math.sin(a) * arm);
       const g = this.c.ground(cam.position.x, -cam.position.z) + 0.5;
       if (cam.position.y < g) cam.position.y = g;
-      A.copy(pose.pos).addScaledVector(flat, 6).setY(this.lift + 0.78 + Math.tan(car.grade) * 6);
+      if (over || done) A.set(0, 0.45, 0); else A.copy(pose.pos).addScaledVector(flat, 6).setY(this.lift + 0.78 + Math.tan(car.grade) * 6).sub(MID);
+      this.gaze.lerp(A, cut ? 1 : soft(over || done || this.off > 0 ? 0.16 : 1e-3));
+      this.off = over || done ? 0.6 : Math.max(0, this.off - dt);
+      A.copy(this.gaze).add(MID);
       up.addScaledVector(S.set(-flat.z, 0, flat.x), -this.lean);
       fov = 47 + 15 * fast + clamp(car.accel, -50, 14) * 0.05;
     } else if (kind === "tv") {
@@ -130,6 +155,24 @@ export class Eye {
     if (this.onboard >= 0) this.focus.addScaledVector(pose.fwd, kind === "rear" ? -24 : 24);
   }
 
+  /** Share of the way to a camera at this angle that no wall blocks. */
+  private open(a: number) { return this.sight?.(MID.x, -MID.z, MID.x + Math.cos(a) * (this.arm + 0.5), -MID.z + Math.sin(a) * (this.arm + 0.5)) ?? 1; }
+
+  /** Where there is a wall behind a slow car, look at it from the nearest side that is free; walk round one that is out. */
+  private aside(done: boolean, slow: boolean, dt: number, cut: boolean) {
+    const a = this.yaw + Math.PI;
+    if (!slow || cut) this.swung = 0;
+    else if (this.open(a + this.swung) < 0.85) {
+      let most = this.open(a + this.swung) + 0.05, best = this.swung;
+      for (let k = 1; k < 13 && most < 0.95; k++) for (const s of [1, -1]) { const q = this.open(a + this.swung + s * k * 0.25); if (q > most) { most = q; best = this.swung + s * k * 0.25; } }
+      this.swung = best;
+    } else if (done) {
+      if (this.open(a + this.swung + this.round * 0.3) < 0.95) this.round = -this.round;
+      this.swung += this.round * dt * 0.14;
+    } else if (this.open(a) > 0.98) this.swung = 0;
+    this.swing = cut ? this.swung : this.swing + (this.swung - this.swing) * (1 - Math.exp(-dt / 0.35));
+  }
+
   /** A buzz that grows with speed, a rattle over kerbs and rough ground, a jolt when something is hit. */
   private shake(car: CarState, t: number, dt: number, v: number) {
     let want = 0;
@@ -161,6 +204,7 @@ export class Eye {
     void dt;
   }
 }
+const MID = new THREE.Vector3();
 const B = new THREE.Vector3(), BOOTH = { x: 0, y: 0, z: 0, kind: "low" } as Tower;
 /** on the car: forward, up, and how far down it looks over 16 m */
 const TCAM = [-0.42, 1.1, -1.25], SEAT = [0.03, 0.735, -2.2], NOSE = [1.62, 0.5, -0.75], REAR = [-0.62, 1.13, -0.95];

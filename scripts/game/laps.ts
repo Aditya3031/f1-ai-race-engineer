@@ -7,7 +7,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { gunzip } from "@/lib/replay/codec";
 import type { CircuitFile } from "@/lib/replay/types";
 import { Car, SUB, TICK } from "@/lib/game/car";
-import { walls } from "@/lib/game/collide";
 import { Driver, HELP } from "@/lib/game/driver";
 import { Track } from "@/lib/game/track";
 import type { Compound } from "@/lib/game/tyres";
@@ -29,8 +28,7 @@ const climate = { air: track.facts.air, track: track.facts.track, grip: track.fa
 t0 = performance.now();
 let zones: string[] = [];
 while (lap <= Number(laps) && t < 900) {
-  car.tick(d.drive(car), HELP, track, climate);
-  walls(car, track);
+  car.tick(d.drive(car), HELP, track, climate, true);
   t += TICK;
   const s = car.mid.s;
   if (was > track.length * 0.9 && s < track.length * 0.1) {

@@ -60,7 +60,7 @@ export class Stage extends BaseStage {
     onStage("Rolling out the cars", 0.8);
     await breathe();
     const motion = new Motion(data, circuit, info);
-    const field = new Field(m, recordedFacts(data), motion.cars, q, world.W, world.model, world.paint);
+    const field = new Field(m, recordedFacts(data), motion.cars, q, world.W, world.model, world.paint, world.coupe);
     const director = new Director(data, circuit, motion, placeTowers(circuit, world.scenery.blockers, world.scenery.trees.canopy));
     const effects = new Effects(q, world.W, world.model[2], world.lamps, circuit, { air: (t) => airAt(m, t), length: m.t_max });
     const stage = new Stage(world, data, clock, motion, field, director, effects);

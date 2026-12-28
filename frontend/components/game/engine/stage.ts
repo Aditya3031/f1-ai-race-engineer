@@ -89,7 +89,7 @@ export class GameStage extends BaseStage {
     const field = new Field(cast, {
       heat: (_c, _t, i) => { const e = session.entries[i]; return e ? smoothstep(480, 1050, Math.max(e.car.disc[0], e.car.disc[1])) : 0; },
       tyre: (_c, _t, i) => session.entries[i]?.car.tyre ?? "MEDIUM",
-    }, cars, q, world.W, model, world.paint);
+    }, cars, q, world.W, model, world.paint, world.coupe);
     const stage = new GameStage(world, track, play, field, cars, rigs, epoch, model, cast.drivers.map((d) => new Color(world.paint.teams.find((t) => t.team === d.team)?.look.primary ?? "#888")));
     if (own) { field.dress(play.me, (stage.own = new OwnCar(r, own, world.W))); stage.dressed = stage.own; }
     onStage("Compiling shaders", 0.9);
@@ -189,7 +189,7 @@ export class GameStage extends BaseStage {
     this.sky.drift(t, dt, !moved);
     const { control } = session, sc = control.safety;
     if (sc && this.leading) this.lead.draw(sc.car, this.f); else cars[cars.length - 1].shown = false;
-    field.flashing = !!sc?.lamps;
+    if (field.safety) field.safety.flashing = !!sc?.lamps;
     const flag: TrackStatus = session.phase === "flag" || session.phase === "done" ? "FINISHED" : control.flag === "vsc" ? "VSC" : control.flag !== "green" ? "SC" : "GREEN";
     // the lamps over the line follow the start procedure, counted the way the scenery expects it
     scenery.update(session.lights ? session.lights - 5.7 : 31 + t, flag, flag !== "GREEN" ? 0 : control.calls ? t - control.since : 1e3, eye.camera.position, (s) => control.yellow(s));

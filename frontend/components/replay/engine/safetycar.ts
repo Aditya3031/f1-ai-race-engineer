@@ -1,106 +1,108 @@
-/** The safety car: a plain sports coupe with a roof light bar. Its position is recorded; its shape and colour are generic. */
+/**
+ * The safety car: a coupe of no real make, modelled by scripts/car/blender/safety.py. In the replay
+ * its position is recorded; its shape, colours, lamps and turning wheels are illustrative.
+ */
 import * as THREE from "three";
+import { gunzip } from "@/lib/replay/codec";
+import type { CarState } from "@/lib/replay/motion";
+import { decodeParts, WHEEL_R } from "./car";
+import { carLight } from "./carlook";
+import type { CarPose } from "./field";
+import { liteTier, type WorldUniforms } from "./shared";
 
-type Quad = [number[], number[], number[], number[]];
+export interface Coupe { body: THREE.BufferGeometry; wheel: THREE.BufferGeometry }
 
-function mesh(quads: Quad[], material: THREE.Material, smooth = true) {
-  const pos: number[] = [], idx: number[] = [], seen = new Map<string, number>();
-  for (const q of quads) {
-    const id = q.map((p) => {
-      const key = smooth ? p.map((v) => v.toFixed(3)).join() : `${pos.length}`;
-      let i = seen.get(key);
-      if (i === undefined) { i = pos.length / 3; pos.push(...p); seen.set(key, i); }
-      return i;
-    });
-    idx.push(id[0], id[1], id[2], id[0], id[2], id[3]);
+/** axles, and where the middle of a tyre stands */
+const FRONT = 1.35, REAR = -1.35, OUT = 0.835, R = 0.345;
+
+/** Colour, roughness, metal, clear coat, and the lamp it is: 1 ahead, 2 behind, 3 and 4 on the roof. In the order of safety.py. */
+const LOOK: [r: number, g: number, b: number, rough: number, metal: number, coat: number, lamp: number][] = [
+  [0.45, 0.47, 0.49, 0.32, 0.72, 1, 0], [0.90, 0.27, 0.005, 0.4, 0, 1, 0], [0.01, 0.01, 0.01, 0.5, 0, 0.6, 0], [0.75, 0.75, 0.75, 0.5, 0, 0, 0], // paint, stripe, letters, plate
+  [0.011, 0.011, 0.012, 0.3, 0, 1, 0], [0.008, 0.010, 0.012, 0.05, 0, 1, 0], [0.012, 0.012, 0.013, 0.55, 0, 0.12, 0], [0.007, 0.007, 0.007, 0.85, 0, 0, 0], // roof, glass, trim, openings
+  [0.34, 0.35, 0.37, 0.32, 1, 0, 0], [0.10, 0.10, 0.11, 0.3, 1, 0.3, 0], [0.016, 0.015, 0.015, 0.8, 0, 0, 0], // steel, wheels, rubber
+  [0.9, 0.9, 0.85, 0.3, 0, 0, 1], [0.03, 0.035, 0.04, 0.08, 0.2, 1, 0], [0.45, 0.012, 0.01, 0.2, 0, 1, 2], [0.62, 0.20, 0.006, 0.2, 0, 1, 3], [0.62, 0.20, 0.006, 0.2, 0, 1, 4], // lamps
+];
+
+let file: Promise<ArrayBuffer> | null = null;
+
+export async function loadCoupe(): Promise<Coupe> {
+  file ??= fetch("/replay/car/safety.bin.gz").then(async (r) => {
+    if (!r.ok) throw new Error(`The safety car is missing (${r.status})`);
+    return gunzip(await r.arrayBuffer());
+  });
+  const { coupe: body, wheel } = decodeParts(await file.catch((e) => { file = null; throw e; }));
+  for (const g of [body, wheel]) {
+    const D = g.getAttribute("aD").array, n = D.length / 4, C = new Uint8Array(n * 4), F = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const [r, gr, b, rough, metal, coat, lamp] = LOOK[D[i * 4]];
+      C.set([Math.sqrt(r) * 255, Math.sqrt(gr) * 255, Math.sqrt(b) * 255, D[i * 4 + 1]], i * 4);
+      F.set([rough * 255, metal * 255, coat * 255, lamp * 51], i * 4);
+    }
+    g.deleteAttribute("aD");
+    g.setAttribute("aC", new THREE.BufferAttribute(C, 4, true));
+    g.setAttribute("aF", new THREE.BufferAttribute(F, 4, true));
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  const m = new THREE.Mesh(g, material);
-  m.castShadow = m.receiveShadow = true;
+  return { body, wheel };
+}
+
+export class SafetyCar {
+  readonly group = new THREE.Group();
+  /** the lamps on its roof: off before it comes in */
+  flashing = true;
+  private readonly lit = { value: new THREE.Vector4() };
+  private readonly body: THREE.InstancedMesh;
+  private readonly wheels: THREE.InstancedMesh;
+
+  constructor(W: WorldUniforms, m: Coupe) {
+    const look = material(W, this.lit), mk = (g: THREE.BufferGeometry, n: number) => {
+      const o = new THREE.InstancedMesh(g, look, n);
+      o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      o.frustumCulled = false;
+      o.castShadow = o.receiveShadow = true;
+      o.renderOrder = -5;
+      this.group.add(o);
+      return o;
+    };
+    this.body = mk(m.body, 1);
+    this.wheels = mk(m.wheel, 4);
+    this.group.visible = false;
+  }
+
+  /** `road`: the car without the lean of its body; `spin`: how far the wheels of a racing car would have turned. */
+  place(c: CarState, pose: CarPose, road: THREE.Matrix4, t: number, spin: number) {
+    this.body.setMatrixAt(0, pose.m);
+    this.body.instanceMatrix.needsUpdate = this.wheels.instanceMatrix.needsUpdate = true;
+    const turned = (spin * WHEEL_R) / R, steer = Math.max(-0.42, Math.min(0.42, c.steer));
+    for (let j = 0; j < 4; j++) {
+      const side = j % 2 ? 1 : -1;
+      A.makeRotationY((j < 2 ? steer : 0) + (side < 0 ? Math.PI : 0)).multiply(B.makeRotationZ(side < 0 ? turned : -turned));
+      this.wheels.setMatrixAt(j, A.setPosition(j < 2 ? FRONT : REAR, R - 0.006, side * OUT).premultiply(road));
+    }
+    // two short flashes on one side, then two on the other
+    const beat = (t * 1.7) % 1, on = (at: number) => { const b = (beat - at + 1) % 1; return this.flashing && (b < 0.09 || (b > 0.16 && b < 0.25)) ? 14 : 0.05; };
+    this.lit.value.set(3.2, Number(c.brake) > 0.08 ? 5 : 1.1, on(0), on(0.5));
+  }
+}
+
+function material(W: WorldUniforms, uLit: { value: THREE.Vector4 }) {
+  const lite = liteTier(), m = lite ? new THREE.MeshStandardMaterial({ roughness: 0.4 }) : new THREE.MeshPhysicalMaterial({ roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.05 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uLit = uLit;
+    carLight(s, W, lite);
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec4 aC, aF; varying vec4 vC, vF;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvC = aC; vF = aF;");
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec4 vC, vF; uniform vec4 uLit;")
+      .replace("#include <color_fragment>", /* glsl */ `
+        zone = 0.0; bumpH = 0.0; selfAo = vC.a; px = 1e-3; pc = vC.rgb * vC.rgb;
+        float film = uWet * 0.8, lamp = floor(vF.w * 5.0 + 0.5);
+        rgh = vF.x; mtl = vF.y; cc = max(vF.z, film * 0.9); ccr = 0.045; pc *= 1.0 - 0.16 * film;
+        glow = lamp < 0.5 ? vec3(0.0) : pc * (lamp < 1.5 ? uLit.x : lamp < 2.5 ? uLit.y : lamp < 3.5 ? uLit.z : uLit.w);
+        diffuseColor.rgb = pc;`);
+  };
+  m.customProgramCacheKey = () => `coupe-${lite}`;
   return m;
 }
 
-const lerpKeys = (keys: number[][], x: number, k: number) => {
-  let i = 0;
-  while (i < keys.length - 2 && keys[i + 1][0] > x) i++;
-  const a = keys[i], b = keys[i + 1], u = Math.min(1, Math.max(0, (a[0] - x) / (a[0] - b[0]))), s = u * u * (3 - 2 * u);
-  return a[k] + (b[k] - a[k]) * s;
-};
-
-export function buildSafetyCar() {
-  const group = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({ color: "#9c0d12", roughness: 0.32, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
-  const glass = new THREE.MeshPhysicalMaterial({ color: "#07090b", roughness: 0.08, metalness: 0, clearcoat: 1, side: THREE.DoubleSide });
-  const black = new THREE.MeshStandardMaterial({ color: "#0b0b0c", roughness: 0.75, side: THREE.DoubleSide });
-
-  // body: x, half width, sill height, shoulder height, crown above the shoulder
-  const keys = [[2.3, 0.6, 0.3, 0.46, 0.03], [2.18, 0.84, 0.2, 0.58, 0.05], [1.8, 0.95, 0.16, 0.7, 0.07], [1.32, 0.99, 0.15, 0.8, 0.06], [0.7, 0.93, 0.15, 0.82, 0.08], [-0.4, 0.92, 0.15, 0.84, 0.05], [-1.35, 1.0, 0.16, 0.9, 0.04], [-1.95, 0.96, 0.24, 0.93, 0.03], [-2.24, 0.84, 0.36, 0.9, 0.02]];
-  const X = 44, N = 18, rings: number[][][] = [];
-  for (let i = 0; i <= X; i++) {
-    const x = 2.3 - (4.54 * i) / X, w = lerpKeys(keys, x, 1), lo = lerpKeys(keys, x, 2), hi = lerpKeys(keys, x, 3), top = lerpKeys(keys, x, 4);
-    rings.push(Array.from({ length: N + 1 }, (_, j) => {
-      const a = (j / N) * Math.PI, c = Math.cos(a), s = Math.sin(a), z = -Math.sign(c) * Math.pow(Math.abs(c), 0.34) * w;
-      return [x, lo + (hi - lo) * Math.pow(s, 0.42) + top * (1 - (z / w) ** 2), z];
-    }));
-  }
-  const body: Quad[] = [];
-  for (let i = 0; i < X; i++) for (let j = 0; j < N; j++) body.push([rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j]]);
-  for (const r of [rings[0], rings[X]]) {
-    const mid = [r[0][0], (r[0][1] + r[N >> 1][1]) / 2, 0];
-    for (let j = 0; j < N; j++) body.push([mid, r[j], r[j + 1], mid]);
-  }
-  group.add(mesh(body, paint));
-
-  // cabin: glass all round, painted roof
-  const cab = [[0.86, 0.84, 0.74, 0.7], [0.08, 1.24, 0.82, 0.56], [-0.3, 1.28, 0.83, 0.57], [-0.8, 1.23, 0.82, 0.55], [-1.75, 0.95, 0.72, 0.5]]; // x, top y, half width at the shoulder, at the top
-  const sides: Quad[] = [], roof: Quad[] = [], ends: Quad[] = [];
-  for (let i = 0; i + 1 < cab.length; i++) {
-    const [x0, y0, b0, t0] = cab[i], [x1, y1, b1, t1] = cab[i + 1];
-    for (const s of [1, -1]) sides.push([[x0, 0.82, s * b0], [x0, y0, s * t0], [x1, y1, s * t1], [x1, 0.82, s * b1]]);
-    for (let j = 0; j < 6; j++) {
-      const p = (x: number, y: number, w: number, k: number) => { const u = k / 3 - 1; return [x, y + 0.045 * (1 - u * u), u * w]; };
-      (i === 1 || i === 2 ? roof : ends).push([p(x0, y0, t0, j), p(x0, y0, t0, j + 1), p(x1, y1, t1, j + 1), p(x1, y1, t1, j)]);
-    }
-  }
-  group.add(mesh(sides, glass, false), mesh(roof, paint), mesh(ends, glass));
-
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-    b.position.set(x, y, z);
-    b.castShadow = true;
-    group.add(b);
-  };
-  const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 3, 2.8) }), tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.03, 0.02) });
-  box(0.1, 0.2, 1.05, 2.27, 0.35, 0, black);                                                   // grille
-  box(0.4, 0.03, 1.78, 2.1, 0.13, 0, black);                                                   // splitter
-  box(0.3, 0.16, 1.5, -2.14, 0.32, 0, black);                                                  // diffuser
-  box(0.26, 0.03, 1.6, -2.1, 1.22, 0, black);                                                  // rear wing
-  for (const z of [0.5, -0.5]) box(0.12, 0.3, 0.04, -2.05, 1.07, z, black);
-  for (const z of [0.68, -0.68]) { box(0.12, 0.06, 0.24, 2.1, 0.58, z, lamp); box(0.06, 0.05, 0.42, -2.22, 0.76, z * 0.8, tail); }
-
-  const arch = new THREE.CircleGeometry(0.405, 28), tyre = new THREE.CylinderGeometry(0.35, 0.35, 0.27, 28).rotateX(Math.PI / 2);
-  const rim = new THREE.CylinderGeometry(0.262, 0.262, 0.285, 28).rotateX(Math.PI / 2), hub = new THREE.CylinderGeometry(0.22, 0.05, 0.02, 10, 1, true).rotateX(Math.PI / 2);
-  const alloy = new THREE.MeshStandardMaterial({ color: "#5a5d61", roughness: 0.35, metalness: 0.8, side: THREE.DoubleSide, flatShading: true });
-  for (const x of [1.34, -1.34]) for (const s of [1, -1]) {
-    for (const [g, m, z] of [[tyre, black, 0.875], [rim, black, 0.875], [hub, alloy, 1.022]] as const) {
-      const w = new THREE.Mesh(g, m);
-      w.position.set(x, 0.35, s * z);
-      if (s < 0 && g === hub) w.rotation.y = Math.PI;
-      w.castShadow = g === tyre;
-      group.add(w);
-    }
-    const a = new THREE.Mesh(arch, black);
-    a.position.set(x, 0.37, s * 1.003);
-    if (s < 0) a.rotation.y = Math.PI;
-    group.add(a);
-  }
-  const lights = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 3, 0.05), toneMapped: false });
-  box(0.2, 0.05, 0.9, -0.42, 1.345, 0, black);
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.84), lights);
-  bar.position.set(-0.42, 1.395, 0);
-  group.add(bar);
-  return { group, lights };
-}
+const A = new THREE.Matrix4(), B = new THREE.Matrix4();

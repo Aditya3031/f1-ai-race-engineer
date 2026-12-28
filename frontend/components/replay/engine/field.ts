@@ -14,7 +14,7 @@ import { AXLE_F, AXLE_R, HINGE, TRACK_F, TRACK_R, WHEEL_R, type CarLevel } from 
 import { bodyMaterial, wheelMaterial } from "./carlook";
 import { COMPOUNDS, type CarPaint } from "./paint";
 import type { Quality } from "./quality";
-import { buildSafetyCar } from "./safetycar";
+import { SafetyCar, type Coupe } from "./safetycar";
 import type { WorldUniforms } from "./shared";
 import { SHINE } from "./shine";
 
@@ -60,14 +60,12 @@ export class Field {
   private spin: Float32Array;
   private flapState = new Float32Array(32);
   private looks: Look[];
-  private safety: THREE.Object3D;
-  private safetyLights: THREE.MeshBasicMaterial;
-  /** the lamps on the safety car's roof: off before it comes in */
-  flashing = true;
+  /** the last car of all, where there is one */
+  readonly safety: SafetyCar | null = null;
   private frustum = new THREE.Frustum();
   private ball = new THREE.Sphere(new THREE.Vector3(), 5);
 
-  constructor(manifest: Manifest, private facts: CarFacts, private cars: CarState[], private q: Quality, W: WorldUniforms, model: CarLevel[] | Broken[], paint: CarPaint) {
+  constructor(manifest: Manifest, private facts: CarFacts, private cars: CarState[], private q: Quality, W: WorldUniforms, model: CarLevel[] | Broken[], paint: CarPaint, coupe: Coupe | null = null) {
     const N = manifest.drivers.length, breaks = "loose" in model[0];
     this.keys = breaks ? [...LOOKS, "iD"] : LOOKS;
     this.shadow = breaks ? breakShadow() : null;
@@ -90,11 +88,11 @@ export class Field {
       this.echo = this.makeLod({ body: share(g.body), flap: share(g.flap), wheelF: share(g.wheelF), wheelR: share(g.wheelR) }, N, bm, wm);
       for (const m of [this.echo.body, this.echo.flap, this.echo.wf, this.echo.wr]) { m.layers.set(SHINE); m.castShadow = false; }
     }
-    const sc = buildSafetyCar();
-    this.safety = sc.group;
-    this.safetyLights = sc.lights;
-    this.safety.traverse((o) => o.layers.enable(SHINE));
-    this.group.add(this.safety);
+    if (coupe) {
+      this.safety = new SafetyCar(W, coupe);
+      this.safety.group.traverse((o) => o.layers.enable(SHINE));
+      this.group.add(this.safety.group);
+    }
   }
 
   private makeLod(g: CarLevel, N: number, bm: THREE.Material, wm: THREE.Material): Lod {
@@ -170,13 +168,9 @@ export class Field {
       if (l.n) for (const a of Object.values(l.attrs)) a.needsUpdate = true;
     }
     const si = this.cars.length - 1, sc = this.cars[si];
-    this.safety.visible = sc.shown;
-    if (sc.shown) {
-      this.safety.position.copy(this.poses[si].pos);
-      this.safety.quaternion.copy(this.poses[si].q);
-      const on = this.flashing && Math.sin(t * 14) > 0, low = this.flashing ? 1.2 : 0.12;
-      this.safetyLights.color.setRGB(on ? 7 : low, on ? 3 : low * 0.42, on ? 0.05 : low * 0.04);
-    }
+    if (!this.safety) return;
+    this.safety.group.visible = sc.shown;
+    if (sc.shown) { wheelBase(sc, M2); this.safety.place(sc, this.poses[si], M2, t, this.spin[si]); }
   }
 
   /** Which car is looked at most closely? It changes only when another is clearly nearer. */

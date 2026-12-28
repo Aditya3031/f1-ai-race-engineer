@@ -18,6 +18,7 @@ import { Entrance } from "../online/Entrance";
 import { Lobby } from "../online/Lobby";
 import { useLine } from "../online/line";
 import { Cars } from "../own/Cars";
+import { builtHere, type Built } from "../own/built";
 import { addCar, chooseCar, chosenCar, modelOf, removeCar, turnCar, type Chosen } from "../own/choice";
 import { keptCars, type Kept } from "../own/store";
 
@@ -28,7 +29,7 @@ interface Props { page?: Page; online: Online | null; join: string | null; line:
 export default function Menu({ page: from = "home", online, join, line, onLine, onPage, onStart }: Props) {
   const [page, setPage] = useState<Page>(from), [o, setO] = useState<Options>(loadOptions), [tab, setTab] = useState<Tab>("controls");
   const [quality, setQuality] = useState<QualityName>("medium"), [spot, setSpot] = useState<SpotName>("team"), [flap, setFlap] = useState(false), [trouble, setTrouble] = useState<string | null>(null);
-  const [shelf, setShelf] = useState<Shelf>("driver"), [car, setCar] = useState<Chosen>(chosenCar), [kept, setKept] = useState<Kept[]>([]), [busy, setBusy] = useState(false);
+  const [shelf, setShelf] = useState<Shelf>("driver"), [car, setCar] = useState<Chosen>(chosenCar), [kept, setKept] = useState<Kept[]>([]), [built, setBuilt] = useState<Built[]>([]), [busy, setBusy] = useState(false);
   const slot = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null), room = useRef<Showroom | null>(null), grip = useRef<{ x: number; y: number } | null>(null);
   const me = racer(o.driver)!, team = teamOf(me.team);
 
@@ -59,6 +60,7 @@ export default function Menu({ page: from = "home", online, join, line, onLine, 
     fit();
     seen.observe(el);
     const q = chosenQuality();
+    void builtHere().then(setBuilt);
     void keptCars().then(setKept).catch(() => {});
     s.open(racer(o.driver)!, modelOf(car, q).catch((e: Error) => { setTrouble(e.message); return null; })).catch((e: Error) => setTrouble(e.message));
     return () => { seen.disconnect(); s!.dispose(); el.remove(); room.current = null; };
@@ -116,7 +118,7 @@ export default function Menu({ page: from = "home", online, join, line, onLine, 
         {page === "home" && <Home items={items} last={last.current} me={me} team={team.name} onSeat={() => { last.current = "garage"; setPage("garage"); }} />}
         {page === "event" && <Event value={o} onChange={change} onStart={() => onStart(o, "event")} onBack={back} />}
         {page === "online" && (lobby && online ? <Lobby online={online} room={lobby} line={line} onLine={onLine} onLeave={() => online.ask({ k: "leave" })} /> : <Entrance online={online} options={o} code={code ?? ""} onBack={back} />)}
-        {page === "garage" && <Garage driver={o.driver} spot={spot} flap={flap} shelf={shelf} own={car !== "team"} onShelf={setShelf} onDriver={(driver) => change({ driver })} onSpot={setSpot} onFlap={setFlap} onBack={back}><Cars chosen={car} kept={kept} busy={busy} onChoose={choose} {...cars} /></Garage>}
+        {page === "garage" && <Garage driver={o.driver} spot={spot} flap={flap} shelf={shelf} own={car !== "team"} onShelf={setShelf} onDriver={(driver) => change({ driver })} onSpot={setSpot} onFlap={setFlap} onBack={back}><Cars chosen={car} built={built} kept={kept} busy={busy} onChoose={choose} {...cars} /></Garage>}
         {page === "settings" && (
           <div className="flex h-full flex-col">
             <div className="page-in min-h-0 flex-1 overflow-y-auto px-6 pt-6 sm:px-12 lg:pt-9">

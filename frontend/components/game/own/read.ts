@@ -6,7 +6,7 @@
  * made smaller. Nothing is sent anywhere.
  */
 import * as THREE from "three";
-import { BODY, fit, HELM, HOLD, SKIP, SPIN, toCar, toCarDir, type Fit, type Shape, type V3, type WheelFit } from "./rig";
+import { BODY, fit, named, HELM, HOLD, SKIP, SPIN, toCar, toCarDir, type Fit, type Shape, type V3, type WheelFit } from "./rig";
 
 /** What a piece is made of, as the file says. */
 export interface Paint {
@@ -40,7 +40,7 @@ export async function readCar(file: Blob, most: { colour: number; other: number 
   g.scene.updateMatrixWorld(true);
 
   // every mesh in the file's own space
-  const shapes: (Shape & { nor: Float32Array; uv: Float32Array; mat: THREE.MeshStandardMaterial })[] = [], v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  const shapes: (Shape & { nor: Float32Array; uv: Float32Array; mat: THREE.MeshStandardMaterial; of: string })[] = [], v = new THREE.Vector3(), nm = new THREE.Matrix3();
   g.scene.traverse((o) => {
     const m = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
     if (!m.isMesh || !m.geometry.getAttribute("position")) return;
@@ -55,14 +55,17 @@ export async function readCar(file: Blob, most: { colour: number; other: number 
     }
     const idx = I ? Uint32Array.from(I.array) : Uint32Array.from({ length: n }, (_, i) => i);
     if (m.matrixWorld.determinant() < 0) for (let k = 0; k < idx.length; k += 3) { const t = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = t; }
-    if (idx.length >= 3) shapes.push({ pos, nor, uv, idx, mat: Array.isArray(m.material) ? (m.material as THREE.MeshStandardMaterial[])[0] : m.material });
+    // the part this belongs to, where the file names it as our own cars do
+    let of = "";
+    for (let q: THREE.Object3D | null = o; q && !of; q = q.parent) of = /^(Wheel|Upright)_(Front|Rear)_[LR]|^Steering|^Body/.exec(q.name)?.[0] ?? "";
+    if (idx.length >= 3) shapes.push({ of, pos, nor, uv, idx, mat: Array.isArray(m.material) ? (m.material as THREE.MeshStandardMaterial[])[0] : m.material });
     m.geometry.dispose();
   });
   const was = shapes.reduce((a, s) => a + s.idx.length / 3, 0);
   if (was < 500) throw new Error("There is no car in this file.");
   if (was > MOST) await thin(shapes, MOST / was);
 
-  const f = fit(shapes, about), pieces = sort(shapes, f, await paints(shapes.map((s) => s.mat), most));
+  const f = named(shapes) ?? fit(shapes, about), pieces = sort(shapes, f, await paints(shapes.map((s) => s.mat), most));
   rubber(pieces, f);
   const extra = (g.asset as { extras?: { author?: string; license?: string } }).extras;
   return { pieces, wheels: f.wheels, helm: f.helm, cams: f.cams, size: f.size, tris: pieces.reduce((a, p) => a + p.idx.length / 3, 0), was, credit: extra?.author ? extra.author.replace(/\s*\(http[^)]*\)/, "").slice(0, 40) : "", shaded: false };
@@ -152,6 +155,8 @@ function rubber(pieces: Piece[], f: Fit) {
     let far = 0, near = 1e9;
     for (let i = 0; i < p.pos.length; i += 3) { const x = p.pos[i] - w.at[0], y = p.pos[i + 1] - w.at[1], z = p.pos[i + 2] - w.at[2], a = x * w.axle[0] + y * w.axle[1] + z * w.axle[2], d = Math.hypot(x - a * w.axle[0], y - a * w.axle[1], z - a * w.axle[2]); far = Math.max(far, d); near = Math.min(near, d); }
     if (far > w.r * 0.93 && near > w.r * 0.45) p.paint.rubber = true;
+    // lettering on the sidewall goes with the rubber
+    if (/^(Compound|Tyre white)$/.test(p.paint.name)) p.paint.rubber = true;
   }
-  for (const p of pieces) if (/rear.?light|rain.?light|pack.?led|tail.?light/i.test(p.paint.name)) p.paint.lamp = true;
+  for (const p of pieces) if (/rear.?light|rain.?light|pack.?led|tail.?light|^red lens$/i.test(p.paint.name)) p.paint.lamp = true;
 }

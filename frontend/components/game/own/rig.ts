@@ -189,7 +189,13 @@ export function fit(shapes: Shape[], about = 0): Fit {
     if (Math.abs(along) > 0.06 || x[1] - x[0] > 0.14 || Math.max(far(z[0], y[0]), far(z[1], y[0]), far(z[0], y[1]), far(z[1], y[1])) > 0.2 || Math.abs((x[0] + x[1]) / 2 - at[0]) > 0.1) continue;
     for (let t = 0; t < of.length; t++) if (of[t] === b.id) to[t] = HELM;
   }
-  // where a camera has a clear view
+  const cams = views(shapes, done);
+  const size: V3 = [L * scale, (hi[1] - lo[1]) * scale, (hi[long === 2 ? 0 : 2] - lo[long === 2 ? 0 : 2]) * scale];
+  return { turn, scale, move, wheels, part, size, helm, cams };
+}
+
+/** Where a camera has a clear view. */
+function views(shapes: Shape[], done: Fit): Fit["cams"] {
   const p: V3 = [0, 0, 0];
   let top = 0, nose = 0, from = 9, until = -9;
   for (const s of shapes) for (const i of s.idx) {
@@ -198,9 +204,37 @@ export function fit(shapes: Shape[], about = 0): Fit {
     if (Math.abs(p[2]) < 0.07 && Math.abs(p[0] - 1.6) < 0.06 && p[1] > nose) nose = p[1];
   }
   for (const s of shapes) for (const i of s.idx) { toCar(done, s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2], p); if (Math.abs(p[2]) < 0.3 && p[0] > -1.4 && p[0] < 0.4 && p[1] > top - 0.08) { from = Math.min(from, p[0]); until = Math.max(until, p[0]); } }
-  const cams: Fit["cams"] = { tcam: [Math.min(until, 0.05) + 0.04, top - 0.015], rear: [from - 0.06, top + 0.02], nose: [1.6, nose + 0.1] };
-  const size: V3 = [L * scale, (hi[1] - lo[1]) * scale, (hi[long === 2 ? 0 : 2] - lo[long === 2 ? 0 : 2]) * scale];
-  return { turn, scale, move, wheels, part, size, helm, cams };
+  return { tcam: [Math.min(until, 0.05) + 0.04, top - 0.015], rear: [from - 0.06, top + 0.02], nose: [1.6, nose + 0.1] };
+}
+
+const WHEELS = ["Front_L", "Front_R", "Rear_L", "Rear_R"];
+/** A file whose parts are named as scripts/car writes them needs no guessing: it is in metres, facing +x, on the ground. */
+export function named(shapes: (Shape & { of: string })[]): Fit | null {
+  if (!shapes.every((s) => s.of) || !WHEELS.every((w) => shapes.some((s) => s.of === `Wheel_${w}`))) return null;
+  const box = (l: Shape[]) => {
+    const lo: V3 = [1e9, 1e9, 1e9], hi: V3 = [-1e9, -1e9, -1e9];
+    for (const s of l) for (const i of s.idx) for (let k = 0; k < 3; k++) { const v = s.pos[i * 3 + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+    return { lo, hi };
+  };
+  const faces = (l: Shape[]) => {
+    const out: number[] = [];
+    for (const { pos: p, idx } of l) for (let t = 0; t < idx.length; t += 3) {
+      const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3], e = [0, 1, 2].map((k) => p[b + k] - p[a + k]), f = [0, 1, 2].map((k) => p[c + k] - p[a + k]);
+      out.push((p[a] + p[b] + p[c]) / 3, (p[a + 1] + p[b + 1] + p[c + 1]) / 3, (p[a + 2] + p[b + 2] + p[c + 2]) / 3, Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) / 2);
+    }
+    return Float64Array.from(out);
+  };
+  const wheels = WHEELS.map((w): WheelFit => {
+    const all = shapes.filter((s) => s.of === `Wheel_${w}`), tall = (s: Shape) => { const b = box([s]); return b.hi[1] - b.lo[1]; }, most = Math.max(...all.map(tall));
+    // the tyre is what stands tallest; what else turns lies inside it
+    const tyre = all.filter((s) => tall(s) > most * 0.985), { lo, hi } = box(tyre), wide = box(all), z = (lo[2] + hi[2]) / 2, side = z > 0 ? 1 : -1;
+    return { at: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, z], axle: axleOf(faces(tyre)), r: Math.max(hi[0] - lo[0], hi[1] - lo[1]) / 2, inner: side > 0 ? wide.lo[2] - z : z - wide.hi[2], outer: side > 0 ? wide.hi[2] - z : z - wide.lo[2] };
+  });
+  const hand = shapes.filter((s) => s.of === "Steering"), h = hand.length ? box(hand) : null, whole = box(shapes);
+  const part = shapes.map((s) => { const j = WHEELS.findIndex((w) => s.of.endsWith(w)); return new Uint8Array(s.idx.length / 3).fill(s.of === "Steering" ? HELM : j < 0 ? BODY : (s.of.startsWith("Wheel") ? SPIN : HOLD) + j); });
+  const f: Fit = { turn: 0, scale: 1, move: [0, 0, 0], wheels, part, size: [0, 1, 2].map((k) => whole.hi[k] - whole.lo[k]) as V3, helm: h && { at: [0, 1, 2].map((k) => (h.lo[k] + h.hi[k]) / 2) as V3, axle: [-0.9131, 0.4078, 0] }, cams: { tcam: [0, 0], rear: [0, 0], nose: [0, 0] } };
+  f.cams = views(shapes, f);
+  return f;
 }
 
 /** How high the car stands over its last few centimetres at one end: the rear wing gives the tail away. */

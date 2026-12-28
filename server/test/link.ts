@@ -7,7 +7,7 @@ const to = process.argv.at(-1)!, circuits = path.join(process.cwd(), "frontend/p
 const mid = (l: number[], p = 0.5) => [...l].sort((x, y) => x - y)[Math.floor(l.length * p)] ?? NaN;
 const a = new Robot(to, "Ada", track), b = new Robot(to, "Ben", track);
 await until("welcome", () => a.on.line === "on" && b.on.line === "on", 15000);
-a.on.ask({ k: "create", kind: "duo", open: false, options: { circuit: 63, mode: "race", laps: 3, rivals: 18, driver: 4, grid: 3 } } as never);
+a.on.ask({ k: "create", kind: "duo", open: false, options: { circuit: 63, mode: "race", laps: 3, rivals: 6, driver: 4, grid: 3 } } as never);
 await until("room", () => a.on.room, 8000);
 b.on.ask({ k: "join", code: a.on.room!.code });
 await until("both in", () => a.on.room?.people.length === 2 && b.on.room?.people.length === 2, 8000);

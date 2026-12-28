@@ -52,9 +52,9 @@ export const RANKED = TEAMS.map((t) => ({ name: t.name, worth: t.pace + 0.5 * RA
 
 function goalsFor(team: string, format: Format, k: number): Goal[] {
   const rank = RANKED.indexOf(team), rival = RANKED[rank === 0 ? 1 : rank - 1];
-  const first: Goal = rank < 4 ? { kind: k % 3 === 2 ? "both" : "podium", n: k % 3 === 2 ? 8 : 3, done: null } : rank < 7 ? { kind: k % 2 ? "both" : "one", n: k % 2 ? 12 : 8, done: null } : { kind: "one", n: 10, done: null };
+  const first: Goal = k % 3 === 2 ? { kind: "both", n: rank < 2 ? 5 : 6, done: null } : { kind: "podium", n: 3, done: null };
   const goals = [first, { kind: "beat", n: 0, team: rival, done: null } as Goal];
-  if (format !== "race") goals.push({ kind: "grid", n: rank < 4 ? 6 : rank < 7 ? 10 : 14, done: null });
+  if (format !== "race") goals.push({ kind: "grid", n: rank < 2 ? 3 : 4, done: null });
   return goals;
 }
 
@@ -102,7 +102,7 @@ export function goalText(g: Goal) {
     case "one": return `Get one car into the top ${g.n}`;
     case "both": return `Get both cars into the top ${g.n}`;
     case "grid": return `Qualify in the top ${g.n}`;
-    case "beat": return `Beat ${teamOf(g.team!).short}`;
+    case "beat": return `Beat ${TEAMS.find((t) => t.name === g.team)?.short ?? g.team}`;
   }
 }
 
@@ -125,14 +125,14 @@ export function teams(s: Season): { team: string; points: number; wins: number }
 /** Name for the tables: people are listed by their own. */
 export const nameOf = (s: Season | null, n: number) => s?.people.find((p) => p.driver === n)?.name ?? racer(n)?.name ?? String(n);
 
-/** A season file that came from outside: is everything in it what it should be? */
+/** A season file that came from outside: is everything in it what it should be? Results may name drivers who have left the grid since. */
 export function sound(x: unknown): x is Season {
   const s = x as Season, int = (v: unknown, a: number, b: number) => Number.isInteger(v) && (v as number) >= a && (v as number) <= b;
   if (!s || s.v !== 1 || typeof s.id !== "string" || s.id.length > 40 || (s.kind !== "career" && s.kind !== "coop") || !int(s.rev, 1, 1e6) || !int(s.year, 1, 99) || !TEAMS.some((t) => t.name === s.team)) return false;
   if (!Array.isArray(s.people) || s.people.length < 1 || s.people.length > 2 || !s.people.every((p) => typeof p.id === "string" && p.id.length <= 40 && typeof p.name === "string" && p.name.length <= 24 && !!racer(p.driver))) return false;
   if (!int(s.strength, 0, 100) || !["short", "medium", "long"].includes(s.length) || !Array.isArray(s.rounds) || s.rounds.length < 1 || s.rounds.length > 24) return false;
   if (!s.rounds.every((r) => CIRCUITS.some((c) => c.key === r.circuit) && typeof r.title === "string" && r.title.length <= 60 && r.format in LEGS && int(r.laps, 1, 78))) return false;
-  if (!int(s.at, 0, s.rounds.length) || !int(s.leg, 0, 2) || (s.grid !== null && !(Array.isArray(s.grid) && s.grid.every((n) => !!racer(n))))) return false;
+  if (!int(s.at, 0, s.rounds.length) || !int(s.leg, 0, 2) || (s.grid !== null && !(Array.isArray(s.grid) && s.grid.every((n) => int(n, 1, 99))))) return false;
   if (!Array.isArray(s.goals) || s.goals.length !== s.rounds.length || !Array.isArray(s.results) || s.results.length > s.rounds.length * 3) return false;
-  return s.results.every((e) => int(e.round, 0, s.rounds.length - 1) && (e.leg === "qualifying" || e.leg === "sprint" || e.leg === "race") && Array.isArray(e.rows) && e.rows.length <= 20 && e.rows.every((r) => !!racer(r.racer) && int(r.pos, 1, 20) && int(r.points, 0, 30)));
+  return s.results.every((e) => int(e.round, 0, s.rounds.length - 1) && (e.leg === "qualifying" || e.leg === "sprint" || e.leg === "race") && Array.isArray(e.rows) && e.rows.length <= 20 && e.rows.every((r) => int(r.racer, 1, 99) && int(r.pos, 1, 20) && int(r.points, 0, 30)));
 }

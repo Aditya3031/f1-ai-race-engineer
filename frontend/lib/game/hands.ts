@@ -1,21 +1,36 @@
 /**
  * Hands on a keyboard. A key is either down or up, a steering wheel is not, so this
- * turns pressed keys into what a calm driver would do: a tap is a small correction, a key
- * held down leans in further and further, and the faster the car goes the slower it builds.
+ * turns pressed keys into what a calm driver would do: a tap is a small correction, a
+ * key held turns the wheel on, quickly at first and slower towards the lock, and a key
+ * let go in the middle of a corner opens the wheel gently instead of dropping the corner.
  * `steer` is the share of the front tyres' cornering force asked for, -1 right .. 1 left.
  */
+import { Limits, type Car } from "./car";
+import type { Track } from "./track";
+
 export interface Held { left: boolean; right: boolean; gas: boolean; brake: boolean }
+
+const L = new Limits();
+/** What the road just ahead asks of the front tyres at this speed: a share of their force, + for a left turn. */
+export function bend(track: Track, car: Car) {
+  const v2 = car.speed * car.speed, { k } = track.line, { step, n } = track, a = Math.floor((car.speed * 0.12) / step), b = Math.ceil((car.speed * 0.5) / step), i = Math.max(0, car.mid.i);
+  let sum = 0;
+  for (let j = a; j <= b; j++) sum += k[(i + j) % n];
+  return Math.max(-1, Math.min(1, (v2 * sum) / (b - a + 1) / L.set(car, car.gripNow()).hold(v2, 0)));
+}
+
+/** how much slower the wheel opens while the corner still needs it: measured with scripts/game/keys.ts */
+const GENTLE = 0.6;
 
 export class Hands {
   steer = 0;
   gas = 0;
   stop = 0;
 
-  /** `loose`: on sand or grass, without traction control */
-  step(dt: number, v: number, k: Held, loose = false) {
+  /** `loose`: on sand or grass, without traction control; `need`: see bend() */
+  step(dt: number, v: number, k: Held, loose = false, need = 0) {
     const want = (k.left ? 1 : 0) - (k.right ? 1 : 0), fast = Math.min(1, Math.max(0, (v - 12) / 68)), s = this.steer;
-    // quick to begin with, slower the further the wheel is turned
-    const on = Math.min(1, Math.abs(s) / 0.55), build = (4.4 - 2.4 * fast) * (1 - 0.45 * on), back = 7 - 2.6 * fast;
+    const on = Math.min(1, Math.abs(s) / 0.55), build = (4.4 - 2 * fast) * (1 - 0.4 * on), still = Math.min(1, Math.max(0, Math.sign(s) * need) * 3) * Math.min(1, Math.max(0, (v - 5) / 6)), back = (7 - 2.6 * fast) * (1 - GENTLE * still);
     if (want && want * s >= 0) this.steer = to(s, want, build * dt);
     else if (want) this.steer = to(s, 0, (back + build) * dt); // the other way: through the middle first
     else this.steer = to(s, 0, back * dt);

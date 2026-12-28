@@ -3,7 +3,7 @@ import { CIRCUITS } from "./circuits";
 import { START, type Options } from "./options";
 import { sound, type Season } from "./season";
 import type { Signed } from "./talk";
-import { RACERS } from "./teams";
+import { FIELD, RACERS } from "./teams";
 
 const KEY = "race.options", SOUND = "race.sound", PLAYER = "race.player", SEASONS = "race.seasons";
 const read = <T,>(key: string): T | null => { try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; } };
@@ -13,7 +13,7 @@ const ONE_OF: Partial<Record<keyof Options, readonly unknown[]>> = {
   circuit: CIRCUITS.map((c) => c.key), mode: ["trial", "practice", "qualifying", "race"], format: ["race", "quali", "sprint"], driver: RACERS.map((r) => r.number), weather: ["dry", "cloudy", "light", "heavy", "changing", "drying"],
   hour: ["morning", "afternoon", "sunset", "night"], help: ["easy", "medium", "hard"], line: ["off", "corners", "full"], damage: ["off", "light", "full"], trouble: ["none", "real", "many"], rewind: ["free", "three", "off"], ghost: ["best", "computer", "off"], tyre: [null, "SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"],
 };
-const RANGE: Partial<Record<keyof Options, [number, number]>> = { laps: [1, 78], minutes: [5, 60], rivals: [0, 19], strength: [0, 100], grid: [1, 20] };
+const RANGE: Partial<Record<keyof Options, [number, number]>> = { laps: [1, 78], minutes: [5, 60], rivals: [0, FIELD - 1], strength: [0, 100], grid: [1, FIELD] };
 
 /** Anything stored that no longer makes sense falls back to the usual setting. */
 export function clean(o: Partial<Options> | null): Options {
@@ -46,11 +46,13 @@ export function loadPlayer(): Player {
 }
 export const savePlayer = (p: Player) => write(PLAYER, p);
 
+const stored = () => (read<Signed[]>(SEASONS) ?? []).filter((s) => s && typeof s.seal === "string" && !!s.season);
 /** Championships for two, as the server sealed them; the newest first. */
-export const loadSeasons = (): Signed[] => (read<Signed[]>(SEASONS) ?? []).filter((s) => s && typeof s.seal === "string" && sound(s.season));
+export const loadSeasons = (): Signed[] => stored().filter((s) => sound(s.season));
 export function saveSeason(s: Signed) {
-  const rest = loadSeasons().filter((o) => o.season.id !== s.season.id || o.season.rev > s.season.rev);
+  // what this version cannot open (a team that has left the grid) stays where it is
+  const rest = stored().filter((o) => o.season.id !== s.season.id || o.season.rev > s.season.rev);
   if (!rest.some((o) => o.season.id === s.season.id)) write(SEASONS, [s, ...rest].slice(0, 12));
 }
-export const dropSeason = (id: string) => write(SEASONS, loadSeasons().filter((s) => s.season.id !== id));
+export const dropSeason = (id: string) => write(SEASONS, stored().filter((s) => s.season.id !== id));
 export type { Season };

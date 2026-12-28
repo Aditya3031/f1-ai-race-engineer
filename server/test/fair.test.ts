@@ -90,9 +90,9 @@ describe("fair play", { concurrency: 8 }, () => {
   });
 
   test("a championship file that somebody has changed is refused", async () => {
-    const a = await person("Sly"), id = a.last("welcome")!.id, books = new Books("test", null), file = books.sign(makeSeason({ id: "ABCDEFGH23", kind: "coop", team: "Haas F1 Team", people: [{ id, name: "Sly", driver: 31 }], strength: 50, length: "short" }));
+    const a = await person("Sly"), id = a.last("welcome")!.id, books = new Books("test", null), file = books.sign(makeSeason({ id: "ABCDEFGH23", kind: "coop", team: "Mercedes", people: [{ id, name: "Sly", driver: 63 }], strength: 50, length: "short" }));
     const forged = structuredClone(file);
-    forged.season.results.push({ round: 0, leg: "race", rows: [{ racer: 31, pos: 1, time: 1, laps: 5, best: 1, stops: 0, penalty: 0, points: 25 }] });
+    forged.season.results.push({ round: 0, leg: "race", rows: [{ racer: 63, pos: 1, time: 1, laps: 5, best: 1, stops: 0, penalty: 0, points: 25 }] });
     a.say({ k: "create", kind: "duo", open: false, options: {}, file: forged });
     await until("refused", () => a.last("error"));
     assert.ok(!a.last("room")?.room);

@@ -14,7 +14,7 @@ const track = new Track(JSON.parse(new TextDecoder().decode(await gunzip(await (
 type Drive = (s: Session, since: number, me: Entry) => { throttle: number; brake: number; up?: number };
 /** one person on the third place among computer drivers; the rest of the race's first seconds */
 function race(help: keyof typeof ASSISTS, drive: Drive, until = 4, seed = 11, trouble = 0) {
-  const setup: Setup = { circuit: 63, mode: "race", laps: 3, minutes: 0, seats: RACERS.slice(0, 12).map((r, i) => ({ racer: r.number, human: i === 2, assists: ASSISTS[help] })), weather: DRY, level: 1, wear: 1, burn: 1, damage: 1, seed, trouble } as Setup;
+  const setup: Setup = { circuit: 63, mode: "race", laps: 3, minutes: 0, seats: RACERS.slice(0, 8).map((r, i) => ({ racer: r.number, human: i === 2, assists: ASSISTS[help] })), weather: DRY, level: 1, wear: 1, burn: 1, damage: 1, seed, trouble } as Setup;
   const s = new Session(track, setup), me = s.entries[2], notes: Note[] = [], revs: number[] = [];
   let green = Infinity;
   while (s.t < Math.min(60, green + until)) {
@@ -76,7 +76,7 @@ test("how the throttle is used decides how well one gets away", () => {
 
 test("a computer driver who cannot wait is punished as well", () => {
   const { s, me } = race("easy", () => ({ throttle: 1, brake: 0 }), 1, 11, 1000), keen = s.entries.filter((e) => e.keen);
-  assert.ok(keen.length > 8);
+  assert.ok(keen.length > 5);
   for (const e of keen) assert.ok(e.jumped && e.penalty === 5, `${e.racer.code} jumped: ${e.jumped}, penalty ${e.penalty}`);
   assert.ok(!me.jumped);
 });

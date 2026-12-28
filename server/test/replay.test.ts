@@ -14,7 +14,7 @@ const load = async (key: number) => new Track(JSON.parse(new TextDecoder().decod
 const setup = (circuit: number, cars: number, seed: number): Setup => ({ circuit, mode: "race", laps: 2, minutes: 0, seats: RACERS.slice(0, cars).map((r, i) => ({ racer: r.number, human: i === cars - 1 })), weather: { sky: "overcast", showers: [{ t: 20, rain: 0.3 }], wet: 0.05 }, level: 0.95, damage: 1, wear: 5, burn: 5, seed, trouble: 1 });
 
 test("crashes, overtakes and the start happen again as they did", async () => {
-  for (const [key, cars, seed] of [[63, 12, 5], [14, 20, 9]] as const) {
+  for (const [key, cars, seed] of [[63, 6, 5], [14, 8, 9]] as const) {
     const s = new Session(await load(key), setup(key, cars, seed)), me = s.entries.findIndex((e) => e.human), e = s.entries[me], r = new Rewind(s), b = new Book(s, me, r);
     const where: Float64Array[] = [], place = () => Float64Array.from(s.entries.flatMap((o) => [o.car.x, o.car.y, o.car.z, o.car.yaw, o.car.lost]));
     let crashes = 0, asked = false;

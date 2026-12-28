@@ -15,7 +15,7 @@ import { Robot, until } from "./player";
 const circuits = path.join(process.cwd(), "frontend/public/replay/circuits"), track = (k: number) => trackOf(circuits, k);
 
 test("the tables of a whole season add up", () => {
-  let s = makeSeason({ id: "TESTTEST", kind: "career", team: "Williams", people: [{ id: "a", name: "Ada", driver: 23 }], strength: 60, length: "short" }), sum = 0, k = 0;
+  let s = makeSeason({ id: "TESTTEST", kind: "career", team: "Mercedes", people: [{ id: "a", name: "Ada", driver: 63 }], strength: 60, length: "short" }), sum = 0, k = 0;
   while (!over(s)) {
     const leg = legsOf(s)[s.leg], order = RACERS.map((r) => r.number).sort((a, b) => ((a * 7 + k * 13) % 23) - ((b * 7 + k * 13) % 23)), rows = order.map((racer, i) => ({ racer, pos: i + 1, time: 100 + i, laps: 5, best: 90, stops: 0, penalty: 0, points: POINTS[leg][i] ?? 0 }));
     sum += rows.reduce((a, r) => a + r.points, 0);
@@ -40,7 +40,7 @@ test("two people drive a round together, and go on with it on another day", { ti
   let [a, b] = enterAll(), file: Signed | null = null;
   try {
     await until("welcome", () => a.on.line === "on" && b.on.line === "on");
-    a.on.ask({ k: "create", kind: "duo", open: true, options: {}, season: { team: "Haas F1 Team", strength: 40, length: "short" } });
+    a.on.ask({ k: "create", kind: "duo", open: true, options: {}, season: { team: "Mercedes", strength: 40, length: "short" } });
     await until("room", () => a.on.room);
     b.on.ask({ k: "join", code: a.on.room!.code });
     for (const leg of ["qualifying", "race"] as const) {
@@ -52,13 +52,13 @@ test("two people drive a round together, and go on with it on another day", { ti
       await until(`${leg} is over`, () => a.on.outcome?.leg === leg && b.on.outcome?.leg === leg, 60000);
       assert.deepEqual(a.on.outcome!.rows, b.on.outcome!.rows, "both get the same result");
       assert.equal(a.on.outcome!.season!.seal, b.on.outcome!.season!.seal);
-      if (leg === "race") { assert.equal(file!.season.grid?.length, 20); }
+      if (leg === "race") { assert.equal(file!.season.grid?.length, 8); }
       file = a.on.outcome!.season;
     }
     const n = file!.season as Season;
     assert.equal(n.at, 1); assert.equal(n.leg, 0); assert.equal(n.results.length, 2);
     assert.deepEqual(n.people.map((p) => p.name), ["Ada", "Ben"]);
-    assert.equal(drivers(n).reduce((x, d) => x + d.points, 0), 101);
+    assert.equal(drivers(n).reduce((x, d) => x + d.points, 0), 98);
     assert.equal(readdirSync(path.join(data)).filter((f) => f.endsWith(".json")).length, 1);
     console.log("   ", n.goals[0].map((g) => `${g.kind} ${g.team ?? g.n}: ${g.done}`).join(", "), "|", drivers(n).slice(0, 3).map((d) => `${d.racer} ${d.points}`).join(", "));
     a.close(); b.close();

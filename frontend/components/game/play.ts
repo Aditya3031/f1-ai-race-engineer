@@ -1,4 +1,5 @@
 /** Playing on this computer alone: the browser runs the whole session. */
+import { bend } from "@/lib/game/hands";
 import { perform, type Act, type Book } from "@/lib/game/highlights";
 import type { Note, Session } from "@/lib/game/session";
 import type { Play } from "./engine/stage";
@@ -33,7 +34,7 @@ export class Solo implements Play {
   }
 
   read(dt: number) {
-    const e = this.session.entries[this.me], c = this.input.poll(dt, e.car.speed, !e.assists.tc && e.car.loose);
+    const e = this.session.entries[this.me], c = this.input.poll(dt, e.car.speed, !e.assists.tc && e.car.loose, bend(this.session.track, e.car));
     // the flap shuts itself at the end of the zone, and the switch goes back with it
     if (!e.drsOk) c.drs = false;
     Object.assign(e.ctl, c);

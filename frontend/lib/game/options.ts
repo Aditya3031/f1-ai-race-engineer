@@ -2,7 +2,7 @@
 import { ASSISTS, type Assists } from "./car";
 import { circuitFacts, type CircuitFacts } from "./circuits";
 import type { Mode, Seat, Setup } from "./session";
-import { RACERS, racer, TEAMS } from "./teams";
+import { FIELD, RACERS, racer, TEAMS } from "./teams";
 import type { Compound } from "./tyres";
 import type { Shower, SkyKind, WeatherPlan } from "./weather";
 import { SHOTS, sprintLaps, type Format, type Leg } from "./weekend";
@@ -30,7 +30,7 @@ export interface Options {
   driver: number;
   laps: number;
   minutes: number;
-  /** other cars, 0 .. 19 */
+  /** other cars, 0 .. FIELD - 1 */
   rivals: number;
   /** 0 .. 100 */
   strength: number;
@@ -53,7 +53,7 @@ export interface Options {
   tyre: Compound | null;
 }
 
-export const START: Options = { circuit: 63, mode: "trial", format: "race", driver: 1, laps: 5, minutes: 15, rivals: 19, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: "full", safety: true, trouble: "real", rewind: "free", ghost: "best", scaled: true, grid: 10, tyre: null };
+export const START: Options = { circuit: 63, mode: "trial", format: "race", driver: 1, laps: 5, minutes: 15, rivals: FIELD - 1, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: "full", safety: true, trouble: "real", rewind: "free", ghost: "best", scaled: true, grid: 10, tyre: null };
 
 /** Percent on the slider to the share of its grip a computer driver uses. */
 export const level = (strength: number) => 0.86 + 0.145 * (strength / 100);

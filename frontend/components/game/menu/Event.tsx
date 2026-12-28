@@ -6,7 +6,7 @@ import { OUTLINES } from "@/lib/game/outlines";
 import type { Options } from "@/lib/game/options";
 import { recordOf } from "@/lib/game/records";
 import type { Mode } from "@/lib/game/session";
-import { racer } from "@/lib/game/teams";
+import { FIELD, racer } from "@/lib/game/teams";
 import { sprintLaps } from "@/lib/game/weekend";
 import { lapText } from "../hud/Hud";
 import { DAMAGES, GHOSTS, HELPS, LINES, TROUBLES, TURNS } from "../Pause";
@@ -58,7 +58,7 @@ export function Event({ value: o, onChange, onStart, onBack }: { value: Options;
           {(o.mode === "practice" || o.mode === "qualifying") && <Choice label="Length" value={o.minutes} options={[[10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "60 min"]]} onChange={(minutes) => onChange({ minutes })} />}
           {o.mode !== "trial" && (
             <div className="grid gap-5 sm:grid-cols-2">
-              <Slide label="Opponents" value={o.rivals} min={0} max={19} show={(v) => (v ? String(v) : "None")} onChange={(rivals) => onChange({ rivals, grid: Math.min(o.grid, rivals + 1) })} />
+              <Slide label="Opponents" value={o.rivals} min={0} max={FIELD - 1} show={(v) => (v ? String(v) : "None")} onChange={(rivals) => onChange({ rivals, grid: Math.min(o.grid, rivals + 1) })} />
               <Slide label="Their pace" value={o.strength} min={0} max={100} step={5} show={(v) => `${strength(v)}, ${v}`} onChange={(v) => onChange({ strength: v })} />
               {race && o.format === "race" && o.rivals > 0 && <Slide label="You start" value={Math.min(o.grid, o.rivals + 1)} min={1} max={o.rivals + 1} show={(v) => (v === 1 ? "On pole" : v === o.rivals + 1 ? "Last" : `From ${v}`)} onChange={(grid) => onChange({ grid })} />}
             </div>

@@ -76,7 +76,7 @@ export interface Assists {
 }
 export const ASSISTS: Record<"easy" | "medium" | "hard", Assists> = {
   easy: { tc: 2, abs: 2, auto: true, stability: 1, steering: 1, lean: 0.7, slow: 0.75 },
-  medium: { tc: 1, abs: 1, auto: true, stability: 0.6, steering: 1, lean: 0.35, slow: 0 },
+  medium: { tc: 1, abs: 1, auto: true, stability: 0.6, steering: 1, lean: 0.6, slow: 0 },
   hard: { tc: 0, abs: 0, auto: false, stability: 0, steering: 0.5, lean: 0, slow: 0 },
 };
 

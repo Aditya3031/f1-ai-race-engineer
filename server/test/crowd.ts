@@ -5,17 +5,17 @@ import { trackOf } from "../src/tracks";
 import { slowLine } from "./lag";
 import { Robot, until, wait } from "./player";
 
-const [many = 20, pairs = 4, secs = 20] = process.argv.slice(2).map(Number), circuits = path.join(process.cwd(), "frontend/public/replay/circuits"), track = (k: number) => trackOf(circuits, k);
+const [many = 8, pairs = 4, secs = 20] = process.argv.slice(2).map(Number), circuits = path.join(process.cwd(), "frontend/public/replay/circuits"), track = (k: number) => trackOf(circuits, k);
 const s = await start({ port: 0, circuits, data: null, key: "x", origins: null, each: 200, links: 300 }), line = slowLine(s.port, 30, 12), to = `ws://127.0.0.1:${line.port}`;
 const crowd = Array.from({ length: many }, (_, i) => new Robot(to, `P${i + 1}`, track)), duos = Array.from({ length: pairs * 2 }, (_, i) => new Robot(to, `D${i + 1}`, track)), all = [...crowd, ...duos];
 await until("everybody in", () => all.every((r) => r.on.line === "on"), 15000);
 if (many) {
-  crowd[0].on.ask({ k: "create", kind: "open", open: true, options: { circuit: 63, mode: "race", laps: 5, rivals: 20 - many } });
+  crowd[0].on.ask({ k: "create", kind: "open", open: true, options: { circuit: 63, mode: "race", laps: 5, rivals: 8 - many } });
   await until("room", () => crowd[0].on.room);
   for (const r of crowd.slice(1)) r.on.ask({ k: "join", code: crowd[0].on.room!.code });
   await until("all in one lobby", () => crowd[0].on.room!.people.length === many);
 }
-for (let i = 0; i < pairs; i++) { const [a, b] = duos.slice(2 * i, 2 * i + 2); a.on.ask({ k: "create", kind: "duo", open: false, options: { circuit: [63, 7, 14][i % 3], mode: "race", laps: 5, rivals: 18 } }); await until("room", () => a.on.room); b.on.ask({ k: "join", code: a.on.room!.code }); await until("pair", () => b.on.room); }
+for (let i = 0; i < pairs; i++) { const [a, b] = duos.slice(2 * i, 2 * i + 2); a.on.ask({ k: "create", kind: "duo", open: false, options: { circuit: [63, 7, 14][i % 3], mode: "race", laps: 5, rivals: 6 } }); await until("room", () => a.on.room); b.on.ask({ k: "join", code: a.on.room!.code }); await until("pair", () => b.on.room); }
 for (const r of all) r.on.ask({ k: "ready", on: true });
 await until("all racing", () => all.every((r) => r.race?.ready && r.race.session.phase === "run"), 40000);
 const rooms = [...s.rooms.values()];

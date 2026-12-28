@@ -16,7 +16,7 @@ const setup = (circuit: number, cars: number, seed: number, more: Partial<Setup>
 /** everything that matters of a session, as text */
 const state = (s: Session) => JSON.stringify([s.t, s.phase, s.control.flag, s.control.yellows, s.weather.wet, s.weather.track, s.order.map((e) => e.id), s.loose.map((l) => [l.id, l.part, l.body.x, l.body.y, l.body.z, ...l.body.q]), s.control.safety?.car.save(), s.entries.map((e) => [...e.car.save(), e.prog, e.laps, e.lapT, e.pos, e.penalty, e.pitStops, e.car.tyre, e.pilot?.m, e.pilot?.left, e.out, e.dead, e.best?.time, e.log.length, e.owes.size, ...e.trace])]);
 
-for (const [name, key, cars, seed, at] of [["a race with everything that can go wrong", 63, 14, 5, [30, 95, 170]], ["the start and the first laps", 14, 20, 9, [4, 20, 120]]] as const) test(name, async () => {
+for (const [name, key, cars, seed, at] of [["a race with everything that can go wrong", 63, 7, 5, [30, 95, 170]], ["the start and the first laps", 14, 8, 9, [4, 20, 120]]] as const) test(name, async () => {
   const s = new Session(await load(key), setup(key, cars, seed)), tape = new Tape(s), r = new Rewind(s, Infinity, tape), step = () => { s.step(); s.notes.length = 0; tape.take(); r.take(); };
   let took = 0, worst = 0;
   for (const t of at) {

@@ -73,7 +73,7 @@ export function Entrance({ online: o, options, code: invited, onBack }: { online
                   <p className="max-w-lg text-[16px] text-neutral-200">You and a friend drive the two cars of one team through six weekends. Practice your own lines, share the strategy, and collect points for the same constructor.</p>
                   <div role="group" aria-label="Team">
                     <p className="mb-1.5 text-[14px] text-neutral-300">Team</p>
-                    <div className="grid grid-cols-2 gap-[2px] sm:grid-cols-5">{TEAMS.map((t) => <button key={t.name} type="button" aria-pressed={t.name === team} onClick={() => setTeam(t.name)} className={`flex items-center gap-2 px-2.5 py-2 text-left font-display text-[18px] font-bold leading-none transition-colors ${t.name === team ? "bg-white text-black" : "bg-black/45 hover:bg-white/20"}`}><i className="h-4 w-1" style={{ background: t.color }} />{t.short}</button>)}</div>
+                    <div className="grid grid-cols-2 gap-[2px] sm:grid-cols-4">{TEAMS.map((t) => <button key={t.name} type="button" aria-pressed={t.name === team} onClick={() => setTeam(t.name)} className={`flex items-center gap-2 px-2.5 py-2 text-left font-display text-[18px] font-bold leading-none transition-colors ${t.name === team ? "bg-white text-black" : "bg-black/45 hover:bg-white/20"}`}><i className="h-4 w-1" style={{ background: t.color }} />{t.short}</button>)}</div>
                   </div>
                   <div className="grid max-w-xl gap-5 sm:grid-cols-2">
                     <Choice label="Races" value={length} options={[["short", "About 9 min"], ["medium", "18 min"], ["long", "36 min"]]} onChange={setLength} />
@@ -89,7 +89,7 @@ export function Entrance({ online: o, options, code: invited, onBack }: { online
                     <span className="flex gap-[2px]"><input value={code} maxLength={8} placeholder="Code" autoCapitalize="characters" autoComplete="off" spellCheck={false} onChange={(e) => setCode(cleanCode(e.target.value))} className={`${field} w-[190px] uppercase tracking-[0.12em]`} /><button type="submit" disabled={!on || code.length < 5} className="bg-white px-5 font-display text-[22px] font-bold text-black disabled:bg-white/25 disabled:text-neutral-400">Join</button></span></label>
                 </form>
                 <div><p className="mb-2 text-[14px] text-neutral-300">Or open a lobby and send them yours</p>
-                  <div className="flex flex-wrap gap-[2px]"><Lobbies title="Two in one team" text="You take the two cars of a team." onClick={go(() => o.ask({ k: "create", kind: "duo", open: false, options: { ...o2, mode: "race" } }))} off={!on} /><Lobbies title="Everybody for themselves" text="Up to twenty people, each in any car." onClick={go(() => o.ask({ k: "create", kind: "open", open: false, options: { ...o2, mode: "race" } }))} off={!on} /></div>
+                  <div className="flex flex-wrap gap-[2px]"><Lobbies title="Two in one team" text="You take the two cars of a team." onClick={go(() => o.ask({ k: "create", kind: "duo", open: false, options: { ...o2, mode: "race" } }))} off={!on} /><Lobbies title="Everybody for themselves" text="Up to eight people, each in any car." onClick={go(() => o.ask({ k: "create", kind: "open", open: false, options: { ...o2, mode: "race" } }))} off={!on} /></div>
                 </div>
               </div>
             )}
@@ -100,7 +100,7 @@ export function Entrance({ online: o, options, code: invited, onBack }: { online
                     {o.rooms.map((r) => <li key={r.code}><button type="button" disabled={!on} onClick={go(() => o.ask({ k: "join", code: r.code }))} className="flex w-full items-center gap-4 bg-black/45 px-3 py-2 text-left transition-colors hover:bg-white/20"><span className="flex-1"><b className="block font-display text-[21px] font-bold leading-none">{circuitFacts(r.circuit).name}</b><span className="text-[14px] text-neutral-300">{r.host}&apos;s lobby, {r.options.mode === "race" ? `${r.options.laps} laps` : r.options.mode}</span></span><span className="font-display text-[22px] font-bold tabular-nums">{r.people} / {r.size}</span></button></li>)}
                   </ul>
                 )}
-                <div className="flex flex-wrap gap-[2px]"><Lobbies title="Open a lobby for anybody" text="Up to twenty people, each in any car." onClick={go(() => o.ask({ k: "create", kind: "open", open: true, options: { ...o2, mode: "race" } }))} off={!on} /></div>
+                <div className="flex flex-wrap gap-[2px]"><Lobbies title="Open a lobby for anybody" text="Up to eight people, each in any car." onClick={go(() => o.ask({ k: "create", kind: "open", open: true, options: { ...o2, mode: "race" } }))} off={!on} /></div>
               </div>
             )}
           </>

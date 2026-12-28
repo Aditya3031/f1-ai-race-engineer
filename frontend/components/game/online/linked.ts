@@ -1,4 +1,5 @@
 /** Playing online: this browser drives its own car ahead of the server and shows the others where they will be. */
+import { bend } from "@/lib/game/hands";
 import { idle, type Controls } from "@/lib/game/car";
 import { NetRace } from "@/lib/game/netrace";
 import type { Online } from "@/lib/game/online";
@@ -23,7 +24,7 @@ export class Linked implements Play {
   }
   get rate() { return this.net.rate; }
   read(dt: number) {
-    const e = this.session.entries[this.me], c = this.input.poll(dt, e.car.speed, !e.assists.tc && e.car.loose);
+    const e = this.session.entries[this.me], c = this.input.poll(dt, e.car.speed, !e.assists.tc && e.car.loose, bend(this.session.track, e.car));
     if (!e.drsOk) c.drs = false;
     this.now = this.away ? this.none : c;
     if (this.away) { this.none.up = c.up; this.none.down = c.down; }

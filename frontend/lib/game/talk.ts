@@ -6,7 +6,7 @@ import type { Table } from "./table";
 import type { Compound } from "./tyres";
 import type { Leg, Row } from "./weekend";
 
-/** duo: two people in one team; open: up to twenty, each in any car */
+/** duo: two people in one team; open: up to eight, each in any car */
 export type Kind = "duo" | "open";
 /** count: everybody is ready; load: waiting until all have the circuit on screen */
 export type State = "lobby" | "count" | "load" | "race";

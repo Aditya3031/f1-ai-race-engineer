@@ -105,8 +105,8 @@ export class Input {
   }
   private held(a: Action) { return this.map.keys[a].some((k) => this.down.has(k)); }
 
-  /** Once per picture; `v` is the car's speed in m/s, `loose` as for the hands. */
-  poll(dt: number, v: number, loose = false): Controls {
+  /** Once per picture; `v` is the car's speed in m/s, `loose` and `need` as for the hands. */
+  poll(dt: number, v: number, loose = false, need = 0): Controls {
     const c = this.ctl, on: Partial<Record<Action, number>> = {};
     for (const p of pads()) {
       const m = padMap(this.map, p);
@@ -128,7 +128,7 @@ export class Input {
       this.hands.steer = c.steer; this.hands.gas = c.throttle; this.hands.stop = c.brake;
     } else {
       const h = this.hands;
-      h.step(dt, v, { left: this.held("left"), right: this.held("right"), gas: this.held("gas"), brake: this.held("brake") }, loose);
+      h.step(dt, v, { left: this.held("left"), right: this.held("right"), gas: this.held("gas"), brake: this.held("brake") }, loose, need);
       c.steer = h.steer;
       c.throttle = h.gas;
       c.brake = h.stop;

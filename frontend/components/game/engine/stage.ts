@@ -304,7 +304,7 @@ export class GameStage extends BaseStage {
     const near = this.nearCars(this.cars, this.field), ghost = this.ghost?.mover;
     if (ghost) { if (near.length >= MOVERS) near.pop(); near.push(ghost); }
     this.post.render(Math.min(dt, 0.1), {
-      cut: this.eye.cut, moving: run || !!this.again, sky: this.sky, focus: this.eye.focus, focusAt: this.eye.focusAt, dof: this.eye.dof, cars: near, wet: W.uWet.value, rain: W.uRain.value,
+      cut: this.eye.cut, moving: run || !!this.again, crisp: true, sky: this.sky, focus: this.eye.focus, focusAt: this.eye.focusAt, dof: this.eye.dof, cars: near, wet: W.uWet.value, rain: W.uRain.value,
       lens: this.lens(this.play.session.t, this.cars, this.field, this.effects, this.eye.onboard >= 0),
     });
     this.onFrame?.(dt, !!this.again || (run && !this.way));

@@ -29,7 +29,8 @@ vec2 travel(vec2 uv, float d){
     for (int i = 0; i < ${MOVERS}; i++) {
       if (i >= uCars) break;
       vec3 q = (uCarInv[i] * w).xyz;
-      if (abs(q.x - 0.05) < 3.05 && abs(q.z) < 1.08 && q.y > 0.03 && q.y < 1.35) {
+      // the road under and behind it does not: at speed the car sits low and tilted, so stay clear of the ground, most of all behind the rear wheels
+      if (q.x > -2.75 && q.x < 3.10 && abs(q.z) < 1.08 && q.y > (q.x < -2.15 ? 0.13 : 0.05) && q.y < 1.35) {
         vec4 a = uNowVP * w, o = uPrevVP * (uCarWas[i] * vec4(q, 1.0));
         v = o.w > 0.0 ? (a.xy / a.w - o.xy / o.w) * 0.5 : vec2(0.0);
         break;
@@ -206,7 +207,7 @@ void main(){
  * where it is now. Also turns a smaller picture into a full-size one.
  */
 export const STEADY = (full: boolean) => /* glsl */ `
-uniform sampler2D uCur, uDepth, uHist; uniform vec2 uSize, uOut, uJit, uJitUv; uniform float uReset, uKeep; ${HISTORY}
+uniform sampler2D uCur, uDepth, uHist; uniform vec2 uSize, uOut, uJit, uJitUv; uniform float uReset, uKeep, uCrisp; ${HISTORY}
 vec3 pack(vec3 c){ c = min(c, vec3(400.0)); c /= 1.0 + luma(c); return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
 vec3 unpack(vec3 y){ vec3 c = max(vec3(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z), 0.0); return c / max(1e-3, 1.0 - luma(c)); }
 vec3 history(vec2 uv){
@@ -234,6 +235,8 @@ void main(){
   vec3 mid = (a + b) * 0.5, half_ = (b - a) * 0.5 + 1e-4, off = old - mid, u = abs(off / half_); float far = max(u.x, max(u.y, u.z));
   if (far > 1.0) old = mid + off / far;
   float speed = length(v * uOut), k = mix(uKeep, 0.16, clamp(speed / 28.0, 0.0, 1.0));
+  // what rushes past is read anew more often: carried along too long, it loses its detail
+  k = mix(k, 0.55, uCrisp * smoothstep(4.0, 40.0, speed));
   // a new sample that fell far from this pixel's middle says less about it
   k *= clamp(best * 1.15, 0.25, 1.0);
   gl_FragColor = vec4(unpack(mix(old, now, k)), 1.0);
@@ -298,7 +301,7 @@ void main(){
  * the steps between the screen's shades.
  */
 export const FILM = (lens: boolean, bloom: boolean) => /* glsl */ `
-uniform sampler2D uIn, uBloom, uDepth, uNoise; uniform vec2 uOut; uniform float uExposure, uGlow, uSharp, uTime, uHeat, uDrops, uTan, uFrame; uniform vec4 uLook; uniform vec3 uTint, uUpV; uniform vec4 uJet[${JETS}], uJetEnd[${JETS}]; ${LENS}
+uniform sampler2D uIn, uBloom, uDepth, uNoise; uniform vec2 uOut; uniform float uExposure, uGlow, uSharp, uEdge, uTime, uHeat, uDrops, uTan, uFrame; uniform vec4 uLook; uniform vec3 uTint, uUpV; uniform vec4 uJet[${JETS}], uJetEnd[${JETS}]; ${LENS}
 const mat3 IN = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
 const mat3 OUT = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
 vec3 squash(vec3 c){ return c / (1.0 + luma(c)); }
@@ -336,7 +339,7 @@ void main(){
   }
   ${bloom ? "c = mix(c, texture2D(uBloom, uv).rgb, uGlow);" : ""}
   c *= 1.0 - 0.16 * rim;
-  vec2 q = vUv - 0.5; c *= 1.0 - 0.34 * smoothstep(0.12, 0.62, dot(q, q));
+  vec2 q = vUv - 0.5; c *= 1.0 - uEdge * smoothstep(0.12, 0.62, dot(q, q));
   vec3 v = IN * max(c * uExposure * uTint, 0.0);
   v = clamp((log2(max(v, 1e-10)) + 12.47393) / 16.5, 0.0, 1.0);
   vec3 a = v * v, b = a * a;

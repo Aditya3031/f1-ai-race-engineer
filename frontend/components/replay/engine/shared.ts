@@ -34,6 +34,9 @@ export interface WorldUniforms {
   uAO: { value: THREE.Texture | null };
   uAOMat: { value: THREE.Matrix4 };
   uAOOn: { value: number };
+  /** the four cars nearest: where each is, and how far it has come since that map was made */
+  uAOAt: { value: THREE.Vector4[] };
+  uAOStep: { value: THREE.Vector3[] };
   /** what the watched car's paint mirrors: see shine.ts. K: in use, size, reach */
   uShine: { value: THREE.Texture | null };
   uShineAt: { value: THREE.Vector3[] };
@@ -101,6 +104,8 @@ export function worldUniforms(s: Surfaces): WorldUniforms {
     uAO: { value: null },
     uAOMat: { value: new THREE.Matrix4() },
     uAOOn: { value: 0 },
+    uAOAt: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -1e6, 0, 0)) },
+    uAOStep: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) },
     uShine: { value: null },
     uShineAt: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) },
     uShineNow: { value: new THREE.Vector3() },
@@ -210,11 +215,14 @@ uniform float uFrame;
 /** 0.04 .. 0.96, different every picture: cut-outs dithered with it get soft edges once pictures are combined */
 float dither(){ return 0.04 + 0.92 * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uFrame, vec2(0.06711056, 0.00583715)))); }
 #ifndef LITE
-uniform sampler2D uAO; uniform mat4 uAOMat; uniform float uAOOn;
+uniform sampler2D uAO; uniform mat4 uAOMat; uniform float uAOOn; uniform vec4 uAOAt[4]; uniform vec3 uAOStep[4];
 /** x: how open this spot is to the sky, y: sunlight left by small things right in front of it */
 vec2 shadeAt(vec3 w){
-  vec4 p = uAOMat * vec4(w, 1.0); vec2 q = p.xy / max(p.w, 1e-4) * 0.5 + 0.5, a = abs(q - 0.5);
-  vec4 t = texture2D(uAO, q); float ok = step(0.5, uAOOn) * step(0.0, p.w) * step(max(a.x, a.y), 0.5) * smoothstep(0.12 * p.w + 0.3, 0.05 * p.w + 0.1, abs(t.z - p.w));
+  // the map is one picture old: the shade under a car is looked up where the car was then, and what it has just left is not shaded
+  float gone = 0.0; vec3 at = w;
+  for (int i = 0; i < 4; i++) { float d = length(w - uAOAt[i].xyz), on = smoothstep(3.9, 3.3, d); at += uAOStep[i] * on; gone = max(gone, smoothstep(3.9, 3.3, length(w - uAOAt[i].xyz - uAOStep[i])) * (1.0 - on)); }
+  vec4 p = uAOMat * vec4(at, 1.0); vec2 q = p.xy / max(p.w, 1e-4) * 0.5 + 0.5, a = abs(q - 0.5);
+  vec4 t = texture2D(uAO, q); float ok = (1.0 - gone) * step(0.5, uAOOn) * step(0.0, p.w) * step(max(a.x, a.y), 0.5) * smoothstep(0.12 * p.w + 0.3, 0.05 * p.w + 0.1, abs(t.z - p.w));
   return mix(vec2(1.0), t.xy, ok);
 }
 #endif

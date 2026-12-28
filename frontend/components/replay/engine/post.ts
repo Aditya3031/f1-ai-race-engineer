@@ -23,7 +23,7 @@ export { JETS, MOVERS } from "./passes";
 export interface LensState { time: number; heat: number; drops: number; jets: { p: { pos: THREE.Vector3; fwd: THREE.Vector3 }; d: number; power: number }[] }
 /** a car's place now and in the last picture */
 export interface Mover { now: THREE.Matrix4; was: THREE.Matrix4 }
-export interface Frame { cut: boolean; moving: boolean; focus: THREE.Vector3; /** metres to what is sharp, if not to the focus itself */ focusAt?: number; dof: number; cars: Mover[]; wet: number; rain: number; lens: LensState; sky: Sky }
+export interface Frame { cut: boolean; moving: boolean; /** driving: no motion blur, detail kept at speed, corners hardly darkened */ crisp?: boolean; focus: THREE.Vector3; /** metres to what is sharp, if not to the focus itself */ focusAt?: number; dof: number; cars: Mover[]; wet: number; rain: number; lens: LensState; sky: Sky }
 
 const u = <T>(value: T) => ({ value });
 const half = (w: number, h: number, more: THREE.RenderTargetOptions = {}) =>
@@ -104,7 +104,7 @@ export class Post {
       ...lens, ...z, ...f, ...noise, uScene: u(this.rtScene.texture), uDepth: this.depthU, uAir: u(this.rtAir.texture), uSize: this.size, uHalf: this.halfSize, uProj: u(new THREE.Matrix4()), uCamW: u(new THREE.Matrix4()),
       uUp: u(new THREE.Vector3()), uEast: u(new THREE.Vector3()), uSouth: u(new THREE.Vector3()), uOpen: u(new THREE.Vector3()), uRough: u(0.03), uMirror: u(0), uAirOn: u(0),
     });
-    this.m.steady = pass(STEADY(q.name !== "low"), { ...hist, uCur: u(null), uDepth: this.depthU, uHist: u(null), uSize: this.size, uOut: this.out, uJit: this.jit, uJitUv: this.jitUv, uReset: u(1), uKeep: u(0.07) });
+    this.m.steady = pass(STEADY(q.name !== "low"), { ...hist, uCur: u(null), uDepth: this.depthU, uHist: u(null), uSize: this.size, uOut: this.out, uJit: this.jit, uJitUv: this.jitUv, uReset: u(1), uCrisp: u(0), uKeep: u(0.07) });
     if (q.motionBlur) this.m.smear = pass(SMEAR(q.name === "ultra" ? 15 : 10), { ...hist, ...f, uIn: u(null), uDepth: this.depthU, uOut: this.out, uJitUv: this.jitUv, uShutter: u(0) });
     if (q.dof) {
       this.m.focus = pass(FOCUS, { ...lens, uIn: u(null), uDepth: this.depthU, uOut: this.out, uDist: u(10), uAper: u(1) });
@@ -117,7 +117,7 @@ export class Post {
       this.m.up = pass(UP, { uIn: u(null), uBig: u(null), uTexel: u(new THREE.Vector2()), uMix: u(0.5) });
     }
     this.m.film = pass(FILM(q.motionBlur > 0, q.bloom), {
-      ...lens, ...noise, ...f, uIn: u(null), uBloom: u(this.rtUp[0].texture), uDepth: this.depthU, uOut: this.out, uExposure: u(1), uGlow: u(0), uSharp: u(0.16), uTime: this.time, uHeat: u(0), uDrops: u(0), uTan: u(0.4),
+      ...lens, ...noise, ...f, uIn: u(null), uBloom: u(this.rtUp[0].texture), uDepth: this.depthU, uOut: this.out, uExposure: u(1), uGlow: u(0), uEdge: u(0.34), uSharp: u(0.16), uTime: this.time, uHeat: u(0), uDrops: u(0), uTan: u(0.4),
       uLook: u(this.look), uTint: u(this.tint), uUpV: u(new THREE.Vector3(0, 1, 0)), uJet: u(Array.from({ length: JETS }, () => new THREE.Vector4())), uJetEnd: u(Array.from({ length: JETS }, () => new THREE.Vector4())),
     });
 
@@ -179,6 +179,12 @@ export class Post {
     lens.uNF.value.set(cam.near, cam.far);
     W.uSolidK.value.set(cam.near, cam.far, 1 / this.out.value.x, 1 / this.out.value.y);
     if (o.cut) W.uAOOn.value = 0;
+    W.uAOAt.value.forEach((at, i) => {
+      const c = o.cars[i], N = c?.now.elements, B = c?.was.elements;
+      if (!N || !B) { at.set(0, -1e6, 0, 0); W.uAOStep.value[i].set(0, 0, 0); return; }
+      at.set(N[12], N[13], N[14], 0);
+      W.uAOStep.value[i].set(B[12] - N[12], B[13] - N[13], B[14] - N[14]);
+    });
 
     r.autoClear = false;
     r.setRenderTarget(this.rtScene);
@@ -232,11 +238,12 @@ export class Post {
     s.uCur.value = cur;
     s.uHist.value = old.texture;
     s.uReset.value = o.cut || this.fresh ? 1 : 0;
+    s.uCrisp.value = o.crisp ? 1 : 0;
     s.uKeep.value = scale > 1.05 ? 0.09 : 0.07;
     this.draw(m.steady, now);
     let at = now;
 
-    if (m.smear && o.moving && !o.cut) {
+    if (m.smear && o.moving && !o.cut && !o.crisp) {
       m.smear.uniforms.uIn.value = at.texture;
       m.smear.uniforms.uShutter.value = Math.min(1, (q.motionBlur * 0.02) / Math.max(dt, 0.001));
       this.draw(m.smear, this.rtSmear);
@@ -286,6 +293,7 @@ export class Post {
     }
     f.uIn.value = at.texture;
     f.uGlow.value = this.glow;
+    f.uEdge.value = o.crisp ? 0.14 : 0.34;
     f.uExposure.value = o.sky.exposure;
     this.glass(o.lens);
     this.draw(m.film, null);

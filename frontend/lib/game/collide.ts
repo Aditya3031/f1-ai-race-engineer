@@ -27,6 +27,38 @@ function strike(a: Car, k: Corner, px: number, py: number, nx: number, ny: numbe
 /** Note how hard and where a car was hit, for what shakes, sounds and sparks. */
 export function felt(a: Car, v: number, x: number, y: number) { if (v > a.hit) { a.hit = v; a.hitX = x; a.hitY = y; } }
 
+/** what a stack of tyres or a block holds against each corner of a car that is pushed into it: at once, N; for every metre it has given way, N/m; and for being set in motion, kg/m */
+const SOFT = 18e3, STIFF = 62e3, HEAVY = 78;
+/** share of its depth that it can be pushed in, before the rail behind it takes over */
+export const GIVES = 0.8;
+/** The push of a soft wall at one place that moves at `v` m/s and is `deep` metres in. */
+export const yields = (v: number, deep: number) => SOFT + STIFF * deep + HEAVY * v * v;
+
+/** One step against tyre stacks and blocks. What has been pushed in stays that way, for whoever comes next as well. */
+export function cushions(a: Car, track: Track) {
+  const px = a.px, py = a.py, { dents } = a, near = dents && track.padsNear(px, py);
+  if (!near) return;
+  const cs = Math.cos(a.yaw), sn = Math.sin(a.yaw), { pads, cushion } = track, { deep } = cushion, rub = cushion.kind === "tyres" ? 0.55 : 0.35;
+  for (const k of outline(a)) {
+    const x = px + k.x * cs - k.y * sn, y = py + k.x * sn + k.y * cs;
+    for (const i of near) {
+      const p = pads[i], dx = x - p.x, dy = y - p.y, d = dx * p.nx + dy * p.ny;
+      if (d >= deep || d < -0.6 || Math.abs(dy * p.nx - dx * p.ny) > p.w / 2) continue;
+      const was = dents!.get(i) ?? 0, now = Math.min(deep * GIVES, deep - d);
+      if (now <= was + 1e-4) break;
+      const rx = x - a.x, ry = y - a.y, vx = a.vx - a.yr * ry, vy = a.vy + a.yr * rx, vn = -(vx * p.nx + vy * p.ny);
+      if (vn <= 0) break;
+      dents!.set(i, now);
+      const rn = rx * p.ny - ry * p.nx, soft = 1 / (1 / a.mass + (rn * rn) / IYAW), want = yields(vn, now) * H, most = holds(a, k.zone) * H, j = Math.min(want, most, vn * soft);
+      const tx = -p.ny, ty = p.nx, vt = vx * tx + vy * ty, rt = rx * ty - ry * tx, f = Math.max(-rub * j, Math.min(rub * j, -vt / (1 / a.mass + (rt * rt) / IYAW)));
+      a.push(x, y, k.up, p.nx * j + tx * f, p.ny * j + ty * f, 0);
+      if (want > most) crush(a, k.zone, vn * H * (1 - most / want), vn, k.x, p.nx * cs + p.ny * sn, -p.nx * sn + p.ny * cs);
+      if (vn > 1) felt(a, vn * 0.6, k.x, k.y);
+      break;
+    }
+  }
+}
+
 /** One step against the walls. */
 export function walls(a: Car, track: Track) {
   const px = a.px, py = a.py, list = track.wallsNear(px, py);

@@ -6,7 +6,7 @@
  * exactly this. Metres, x east, y north, z up; lateral positions are + to the left.
  */
 import { CircuitModel, smoothLoop, type LinePoint } from "@/lib/replay/circuit";
-import { ring, walkBarriers } from "@/lib/replay/barriers";
+import { cushionOf, markImpact, padsOf, ring, walkBarriers, type Cushion, type Pad } from "@/lib/replay/barriers";
 import type { CircuitFile } from "@/lib/replay/types";
 import { circuitFacts, type CircuitFacts } from "./circuits";
 import { racingLine, type Line } from "./line";
@@ -47,6 +47,10 @@ export class Track {
   readonly kerbR: Float32Array;
   /** walls as x1, y1, x2, y2 */
   readonly walls: Float32Array;
+  /** tyre stacks or blocks in front of some of them; how far they have been pushed in is up to each session */
+  readonly pads: Pad[];
+  readonly cushion: Cushion;
+  private soft = new Map<number, number[]>();
   /** side of the pit lane the garages are on, +1 left */
   readonly garageSide: 1 | -1;
   /** where the pit lane leaves and joins the road, metres round the lap */
@@ -85,7 +89,13 @@ export class Track {
     }
     this.pitIn = a;
     this.pitOut = b;
-    this.walls = this.buildWalls();
+    const runs = walkBarriers(c);
+    markImpact(c, runs);
+    this.cushion = cushionOf(file.key);
+    this.pads = padsOf(c, runs);
+    // a car's middle is at most 3.2 m from the corner that touches
+    this.pads.forEach((p, i) => { const r = this.cushion.deep + 4; for (let u = Math.floor((p.x - r) / 8); u <= Math.floor((p.x + r) / 8); u++) for (let v = Math.floor((p.y - r) / 8); v <= Math.floor((p.y + r) / 8); v++) { const k = (u + 8000) * 20000 + v + 8000, l = this.soft.get(k); if (l) l.push(i); else this.soft.set(k, [i]); } });
+    this.walls = this.buildWalls(runs);
   }
 
   /** metres from a to b going round the lap, -L/2 .. L/2 */
@@ -163,7 +173,7 @@ export class Track {
     const half = W[i] + (W[j] - W[i]) * f, d = Math.abs(lat) - half;
     o.beyond = d;
     if (d <= 0) {
-      o.z = zc + 0.02;
+      o.z = zc + 0.02 + uneven(x, y);
       o.kind = ROAD;
       o.p = -1;
       return o;
@@ -172,7 +182,7 @@ export class Track {
     if (k > 0.25 && d < KERB_W * k) {
       const v = d / k;
       // the tyre and its springs swallow part of the painted ramp
-      o.z = zc + 0.02 + k * (0.034 * smooth(v / 0.7) - 0.074 * smooth((v - 1.15) / 0.2) + 0.0035 * Math.sin(o.s * 8.4) * smooth(v / 0.3));
+      o.z = zc + 0.02 + uneven(x, y) + k * (0.034 * smooth(v / 0.7) - 0.074 * smooth((v - 1.15) / 0.2) + 0.0035 * Math.sin(o.s * 8.4) * smooth(v / 0.3));
       o.kind = KERB;
       o.p = -1;
       return o;
@@ -284,7 +294,7 @@ export class Track {
     return vote >= 0 ? 1 : -1;
   }
 
-  private buildWalls() {
+  private buildWalls(runs: ReturnType<typeof walkBarriers>) {
     const c = this.c, seg: number[] = [], P: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
     /** a wall may never stand on the road or across the pit lane, whatever the map says */
     const clear = (x: number, y: number) => {
@@ -302,7 +312,7 @@ export class Track {
         if (clear(x1, y1) && clear(x2, y2) && clear((x1 + x2) / 2, (y1 + y2) / 2)) seg.push(x1, y1, x2, y2);
       }
     };
-    for (const run of walkBarriers(c)) for (let i = 0; i + 1 < run.length; i++) add(run[i].x, run[i].y, run[i + 1].x, run[i + 1].y);
+    for (const run of runs) for (let i = 0; i + 1 < run.length; i++) add(run[i].x, run[i].y, run[i + 1].x, run[i + 1].y);
     for (const b of c.file.buildings) {
       const r = ring(b.p);
       const [x, y] = r[0] ?? [1e9, 1e9];
@@ -340,6 +350,9 @@ export class Track {
     return this.cells.get((Math.floor(x / 16) + 4000) * 10000 + Math.floor(y / 16) + 4000);
   }
 
+  /** The same for what is soft: places in `pads`. */
+  padsNear(x: number, y: number): number[] | undefined { return this.soft.get((Math.floor(x / 8) + 8000) * 20000 + Math.floor(y / 8) + 8000); }
+
   /** How far one can see from a to b before a wall is in the way, 0 .. 1. */
   sight(ax: number, ay: number, bx: number, by: number) {
     const W = this.walls, dx = bx - ax, dy = by - ay, n = Math.ceil(Math.hypot(dx, dy) / 8);
@@ -356,3 +369,5 @@ export class Track {
 
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 export { smooth, smoothLoop };
+/** Laid tarmac is never quite level: a few millimetres over car lengths, less over shorter ones. Too fine to be surveyed, so it is made up, but the same for everybody. */
+const uneven = (x: number, y: number) => 0.0022 * Math.sin(x * 0.61 + y * 0.37) * Math.sin(y * 0.53 - x * 0.29) + 0.0012 * Math.sin(x * 1.7 - y * 1.31) + 0.0008 * Math.sin(y * 2.9 + x * 2.3);

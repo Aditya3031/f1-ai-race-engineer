@@ -4,6 +4,7 @@
  * ground and the walls with impulses, a few hundred times a second. Same frame as the
  * car: x forward, y left, z up, all measured from the centre of gravity.
  */
+import { GIVES, yields } from "./collide";
 import { GRASS, GRAVEL, touch, type Touch, type Track } from "./track";
 
 const G = 9.81, RHO = 1.2;
@@ -64,6 +65,8 @@ export class Rigid {
   readonly where = [0, 0, 0];
   /** brakes on: wheels grip along as well */
   braked = 0;
+  /** how far soft walls have been pushed in */
+  dents: Map<number, number> | null = null;
   private at: Touch[];
   private readonly list: Contact[] = [];
 
@@ -124,7 +127,7 @@ export class Rigid {
     list.length = 0;
     this.hit = 0;
     let sink = 0;
-    const walls = track.wallsNear(this.x, this.y), W = track.walls, np = s.points.length / 3;
+    const walls = track.wallsNear(this.x, this.y), W = track.walls, np = s.points.length / 3, soft = this.dents && track.padsNear(this.x, this.y);
     unspun(q, 0, 0, -1, D);
     for (let i = 0; i < np + s.discs.length; i++) {
       const d = i < np ? null : s.discs[i - np];
@@ -133,9 +136,25 @@ export class Rigid {
       const px = this.x + C[0], py = this.y + C[1], pz = this.z + C[2], t = track.probe(px, py, at[i]);
       const deep = t.z - pz;
       if (deep > -0.004) {
-        const n = 1 / Math.hypot(t.gx, t.gy, 1), soft = t.kind === GRAVEL ? 1.7 : t.kind === GRASS ? 1.15 : 1;
+        const n = 1 / Math.hypot(t.gx, t.gy, 1), digs = t.kind === GRAVEL ? 1.7 : t.kind === GRASS ? 1.15 : 1;
         sink = Math.max(sink, t.kind === GRAVEL ? 0.4 : t.kind === GRASS ? 0.14 : 0.05);
-        list.push({ rx: C[0], ry: C[1], rz: C[2], nx: -t.gx * n, ny: -t.gy * n, nz: n, deep, mu: d?.free ? 1.05 : s.rub * soft, bounce: s.bounce / soft, j: 0, axle: d?.free ? 1 : 0 });
+        list.push({ rx: C[0], ry: C[1], rz: C[2], nx: -t.gx * n, ny: -t.gy * n, nz: n, deep, mu: d?.free ? 1.05 : s.rub * digs, bounce: s.bounce / digs, j: 0, axle: d?.free ? 1 : 0 });
+      }
+      if (soft && pz - t.z < track.cushion.tall) for (const w of soft) {
+        const p = track.pads[w], { deep } = track.cushion, dx = px - p.x, dy = py - p.y, on = dx * p.nx + dy * p.ny;
+        if (on >= deep || on < -0.6 || Math.abs(dy * p.nx - dx * p.ny) > p.w / 2) continue;
+        const was = this.dents!.get(w) ?? 0, now = Math.min(deep * GIVES, deep - on);
+        if (now <= was + 1e-4) break;
+        const vx = this.vx + o[1] * C[2] - o[2] * C[1], vy = this.vy + o[2] * C[0] - o[0] * C[2], vn = -(vx * p.nx + vy * p.ny);
+        // a part bounces off them; a whole car goes into them
+        if (s.m < 200) list.push({ rx: C[0], ry: C[1], rz: C[2], nx: p.nx, ny: p.ny, nz: 0, deep: Math.min(0.12, now - was), mu: 0.7, bounce: 0.28, j: 0, axle: 0 });
+        else if (vn > 0) {
+          const j = Math.min(yields(vn, now) * h, vn / this.give(C[0], C[1], C[2], p.nx, p.ny, 0)), vt = vx * -p.ny + vy * p.nx, f = Math.max(-0.5 * j, Math.min(0.5 * j, -vt * s.m * 0.4));
+          this.dents!.set(w, now);
+          this.shove(C[0], C[1], C[2], p.nx * j - p.ny * f, p.ny * j + p.nx * f, 0);
+          if (vn * 0.6 > this.hit) { this.hit = vn * 0.6; unspun(q, C[0], C[1], C[2], this.where); }
+        }
+        break;
       }
       if (!walls || pz - t.z > 3.6) continue;
       for (const w of walls) {

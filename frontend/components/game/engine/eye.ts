@@ -165,7 +165,7 @@ export class Eye {
     } else {
       const rear = kind === "rear", cockpit = kind === "cockpit", buzz = fast * (0.0014 + 0.001 * smoothstep(9000, 12000, car.rpm));
       const o = rear ? REAR : cockpit ? SEAT : kind === "nose" ? NOSE : TCAM;
-      const own = this.fit, at = !own ? o : cockpit ? [o[0] + own.seat.x, o[1] + own.seat.y] : rear ? own.cams.rear : kind === "nose" ? own.cams.nose : own.cams.tcam;
+      const own = this.fit, at = !own ? o : cockpit ? [o[0] + own.seat.x, o[1] + own.seat.y] : rear ? own.cams.rear : kind === "nose" ? own.cams.nose : [own.cams.tcam[0] - 0.06, own.cams.tcam[1] + 0.1];
       cam.position.set(at[0], at[1] + wob(t * 23, 6) * buzz, wob(t * 19, 7) * buzz).applyMatrix4(pose.m);
       // eyes lead into the corner
       const yaw = cockpit ? clamp(car.steer * 1.1, -0.3, 0.3) : 0;
@@ -243,6 +243,6 @@ export class Eye {
 const MID = new THREE.Vector3();
 const B = new THREE.Vector3(), BOOTH = { x: 0, y: 0, z: 0, kind: "low" } as Tower;
 /** on the car: forward, up, and how far down it looks over 16 m */
-const TCAM = [-0.30, 1.16, -2.3], SEAT = [0.03, 0.765, -2.6], NOSE = [2.02, 0.62, -1.7], REAR = [-0.62, 1.13, -0.95];
+const TCAM = [-0.36, 1.24, -3.3], SEAT = [0.03, 0.765, -2.6], NOSE = [2.02, 0.62, -1.7], REAR = [-0.62, 1.13, -0.95];
 const F = new THREE.Vector3(), S = new THREE.Vector3(), A = new THREE.Vector3(), U = new THREE.Vector3(), V = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const TURN = new THREE.Euler(), SHAKE = new THREE.Quaternion();

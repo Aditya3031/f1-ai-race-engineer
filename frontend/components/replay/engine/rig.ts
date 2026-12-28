@@ -6,6 +6,8 @@
  */
 import * as THREE from "three";
 
+/** turns of the steering wheel for one of the front wheels: a driver uses half a turn for a hairpin */
+export const HANDS = 9;
 export const RIG = /* glsl */ `
   attribute vec4 iK, iR;
   vec3 spin(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
@@ -31,7 +33,7 @@ export const RIG = /* glsl */ `
   void rig(inout vec3 p, inout vec3 n){
     float kind = floor(aD.x / 32.0 + 0.001), w = aD.w / 255.0; bool right = p.z > 0.0;
     if (kind < 0.5) return;
-    float dy = kind < 1.5 || (kind > 4.5 && kind < 5.5) ? (right ? iK.y : iK.x) : (right ? iK.w : iK.z), turn = clamp(iR.x * 5.5, -2.4, 2.4);
+    float dy = kind < 1.5 || (kind > 4.5 && kind < 5.5) ? (right ? iK.y : iK.x) : (right ? iK.w : iK.z), turn = clamp(iR.x * ${HANDS.toFixed(1)}, -2.4, 2.4);
     #ifdef BREAKS
       // arms whose wheel has been torn off hang down, bent backwards
       if (kind < 2.5 && off((kind < 1.5 ? 4.0 : 6.0) + (right ? 1.0 : 0.0))) { p += w * w * vec3(-0.30, -0.15, right ? -0.10 : 0.10) + w * vec3(0.0, 0.02 * sin(p.x * 40.0), 0.0); return; }

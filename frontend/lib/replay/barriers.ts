@@ -54,3 +54,49 @@ export function walkBarriers(c: CircuitModel): Spot[][] {
   }
   return out;
 }
+
+/** Where would a car that runs straight on end up? There the barrier gets something soft in front of it. */
+export function markImpact(c: CircuitModel, runs: Spot[][]) {
+  const p = c.centre;
+  for (const run of runs) {
+    const hit = run.map((s) => {
+      let votes = 0;
+      for (let L = 40; L <= 200; L += 10) {
+        const j = p.index(s.near - Math.round(L / p.step)), rx = s.x - p.x[j], ry = s.y - p.y[j];
+        const along = rx * p.tx[j] + ry * p.ty[j], off = Math.abs(-rx * p.ty[j] + ry * p.tx[j]);
+        if (along > 30 && along < 230 && off < 9 && Math.abs(s.nx * p.tx[j] + s.ny * p.ty[j]) > 0.34) votes++;
+      }
+      return votes >= 2 && s.edge > 6;
+    });
+    run.forEach((s, i) => { s.hit = hit[i] || ((hit[i - 1] || hit[i - 2]) && (hit[i + 1] || hit[i + 2])) || false; });
+  }
+}
+
+/** What stands in front of the rail there: stacks of tyres or plastic blocks, how deep and how tall, and how long one of them is. */
+export interface Cushion { kind: "tyres" | "blocks"; deep: number; tall: number; long: number }
+export const cushionOf = (key: number): Cushion => (key === 7 ? { kind: "tyres", deep: 1.5, tall: 1.16, long: 1.24 } : { kind: "blocks", deep: 1, tall: 1.2, long: 1.5 });
+/** One of them: the middle of its back on the rail, the way to the road, its length, how far along the run it is, and the ones beside it (-1: none). */
+export interface Pad { x: number; y: number; z: number; nx: number; ny: number; w: number; run: number; prev: number; next: number }
+/** In the same order for the drawing and for the physics. */
+export function padsOf(c: CircuitModel, runs: Spot[][]): Pad[] {
+  const { deep, long } = cushionOf(c.file.key), out: Pad[] = [], P: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
+  for (const run of runs) {
+    let last = -1;
+    for (let i = 0; i + 1 < run.length; i++) {
+      const a = run[i], b = run[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y);
+      if (!a.hit || !b.hit || L < 0.2) { if (!a.hit || !b.hit) last = -1; continue; }
+      const ex = (b.x - a.x) / L, ey = (b.y - a.y) / L, side = -ey * a.nx + ex * a.ny < 0 ? -1 : 1, nx = -ey * side, ny = ex * side, n = Math.max(1, Math.round(L / long));
+      for (let k = 0; k < n; k++) {
+        const f = (k + 0.5) / n, x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+        if (c.pit) {
+          const q = c.pit.nearest(x, y, 24);
+          if (q >= 0) { c.pit.project(x + nx * deep, y + ny * deep, P, q, 3); if (Math.abs(P.lat) < 4.6 && P.dist < 9) { last = -1; continue; } }
+        }
+        if (last >= 0) out[last].next = out.length;
+        out.push({ x, y, z: c.ground(x + nx * deep * 0.5, y + ny * deep * 0.5), nx, ny, w: L / n, run: a.run + (b.run - a.run) * f, prev: last, next: -1 });
+        last = out.length - 1;
+      }
+    }
+  }
+  return out;
+}

@@ -10,7 +10,7 @@
  * left, rear right. SI units unless a name says otherwise. Figures are those of a 2025
  * Formula 1 car as far as they are published, and tuned on the recorded laps beyond that.
  */
-import { walls, zoneAt } from "./collide";
+import { cushions, walls, zoneAt } from "./collide";
 import { carShape, crush, WHEEL, type Corner } from "./damage";
 import { quatOf, Rigid, spun } from "./rigid";
 import { GRASS, GRAVEL, KERB, PAVED, touch, type Touch, type Track } from "./track";
@@ -178,6 +178,8 @@ export class Car {
   readonly shed: number[] = [];
   /** its outline, worked out again after every dent: see outline() */
   shape_: Corner[] | null = null;
+  /** how far soft walls have been pushed in, by their number: the same for everybody in a session */
+  dents: Map<number, number> | null = null;
   /** joules recovered and used in this tick, for the display */
   flow = 0;
 
@@ -267,6 +269,7 @@ export class Car {
     r.x = this.x + a[0]; r.y = this.y + a[1]; r.z = this.z + a[2];
     r.vx = this.vx; r.vy = this.vy; r.vz = this.vz;
     spun(q, this.rr, -this.pr, this.yr, r.o);
+    r.dents = this.dents;
     this.thrown = r;
   }
   private tumble(c: Controls, track: Track) {
@@ -317,6 +320,11 @@ export class Car {
   /** 1 on its wheels, 0 on its side, -1 on its back */
   get upright() { const q = this.thrown?.q; return q ? 1 - 2 * (q[0] * q[0] + q[1] * q[1]) : 1; }
 
+  /** How far a corner's spring and tyre are pressed together, m; below 0 the wheel hangs in the air by that much. */
+  rides(i: number) { return C0[i] + this.zg[i] - (this.z + AX[i] * this.pitch + TY[i] * this.roll) - FLAT * this.flat[i]; }
+  /** The load that goes with it, N, without what the dampers and the anti-roll bars add for a moment. */
+  bears(i: number) { return Math.max(0, KS[i] * this.rides(i)); }
+
   /** How it sits on its springs against the ground under its wheels: height, nose up, left side up. */
   sits(): [number, number, number] {
     const g = this.zg, p = (g[0] + g[1] - g[2] - g[3]) / 2 / BASE, r = (g[0] + g[2] - g[1] - g[3]) / 2 / 1.62;
@@ -365,7 +373,7 @@ export class Car {
     for (let i = 0; i < SUB; i++) {
       if (this.thrown) { this.tumble(c, track); continue; }
       this.step(c, a, track);
-      if (solid) walls(this, track);
+      if (solid) { cushions(this, track); walls(this, track); }
       const g = this.zg;
       if (Math.abs(this.roll - (g[0] + g[2] - g[1] - g[3]) / 2 / 1.62) > 0.23 || Math.abs(this.pitch - (g[0] + g[1] - g[2] - g[3]) / 2 / BASE) > 0.2 || this.z - (g[0] + g[1] + g[2] + g[3]) / 4 > 0.42) this.fly();
     }

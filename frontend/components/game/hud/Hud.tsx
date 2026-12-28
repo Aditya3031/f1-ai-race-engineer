@@ -1,6 +1,6 @@
 "use client";
 /** Everything a driver reads at a glance. Numbers that change every picture are written straight to the page. */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { COMPOUND } from "@/lib/replay/livery";
 import { Engineer, type Say } from "@/lib/game/engineer";
 import { NOSE, REAR, WHEEL } from "@/lib/game/damage";
@@ -83,6 +83,41 @@ function Dash({ stage }: { stage: GameStage }) {
       </div>
     </section>
   );
+}
+
+/** Seen from over the driver's head, what matters most stands where the eyes are: on the halo. */
+function Near({ stage }: { stage: GameStage }) {
+  const leds = useRef<(HTMLSpanElement | null)[]>([]), gear = useRef<HTMLSpanElement>(null), speed = useRef<HTMLSpanElement>(null), pct = useRef<HTMLSpanElement>(null), ring = useRef<SVGCircleElement>(null), drs = useRef<HTMLSpanElement>(null);
+  usePaint(stage, () => {
+    const e = stage.shown, c = e.car, k = Math.max(0, Math.min(15, Math.ceil(((c.rpm - 8600) / 3200) * 15))), flash = c.rpm > 11800 && performance.now() % 120 < 55, b = c.ers / STORE, open = c.flap > 0.5;
+    leds.current.forEach((el, i) => { if (el) el.style.opacity = i < k && !flash ? "1" : "0.15"; });
+    text(gear.current, c.gear < 0 ? "R" : c.gear === 0 ? "N" : String(c.gear));
+    text(speed.current, String(Math.round(Math.abs(c.speed) * 3.6)));
+    text(pct.current, String(Math.round(b * 100)));
+    ring.current!.style.strokeDashoffset = (100 - 100 * b).toFixed(1);
+    ring.current!.style.stroke = e.ctl.ers === 2 ? "#ffd21f" : c.flow > 0 ? "#25e06a" : "#e9edf2";
+    drs.current!.style.color = open ? "#04140a" : e.drsOk ? "#25e06a" : "rgba(255,255,255,.3)";
+    drs.current!.style.background = open ? "#25e06a" : "transparent";
+  });
+  return (
+    <section aria-label="Car" className="bg-black/65 px-4 pb-1.5 pt-2 text-white">
+      <div className="flex justify-between gap-[5px]" aria-hidden>{LEDS.map((c, i) => <span key={i} ref={(el) => { leds.current[i] = el; }} className="h-[8px] w-[11px]" style={{ background: c, opacity: 0.15 }} />)}</div>
+      <div className="mt-1.5 flex items-center justify-between">
+        <span className="relative grid h-[52px] w-[52px] place-items-center" title="Battery">
+          <svg viewBox="0 0 40 40" className="absolute inset-0 -rotate-90" aria-hidden><circle cx="20" cy="20" r="17" fill="none" stroke="rgba(255,255,255,.16)" strokeWidth="4" /><circle ref={ring} cx="20" cy="20" r="17" fill="none" pathLength={100} strokeDasharray="100" strokeWidth="4" /></svg>
+          <span ref={pct} className="font-display text-[19px] font-bold leading-none tabular-nums">100</span>
+        </span>
+        <span ref={gear} className="w-[60px] text-center font-display text-[66px] font-black leading-[0.86]">1</span>
+        <span className="flex w-[62px] flex-col items-end leading-none"><span ref={speed} className="font-display text-[34px] font-bold leading-[0.95] tabular-nums">0</span><span ref={drs} className="mt-0.5 px-1.5 font-display text-[16px] font-black leading-tight">DRS</span></span>
+      </div>
+    </section>
+  );
+}
+/** The car's figures, in the corner or on the halo, whichever suits the camera. */
+function Figures({ stage, scale }: { stage: GameStage; scale: (origin: string) => CSSProperties }) {
+  useBeat(stage, 8);
+  const near = stage.eye.view === "tcam" && stage.eye.onboard >= 0;
+  return near ? <div className="absolute left-1/2 top-[70%] -translate-x-1/2"><div style={scale("top center")}><Near stage={stage} /></div></div> : <div className="absolute bottom-4 right-4" style={scale("bottom right")}><Dash stage={stage} /></div>;
 }
 
 /** White while whole, then yellow, orange and red. */
@@ -378,7 +413,7 @@ export function Hud({ stage, size, online, menu }: { stage: GameStage; size: { w
       {!small && <div className="absolute right-4 top-4 flex flex-col items-end gap-1.5" style={at("top right")}><TrackMap stage={stage} car={stage.me.number} flags={() => ({ all: stage.play.session.control.flag !== "green", at: stage.play.session.control.yellows })} /><Air stage={stage} />{mate && <Mate stage={stage} mate={mate} />}{online && <span className="text-[12px] text-neutral-300">{keyName(loadMapping().keys.radio[0])} for the radio</span>}</div>}
       {!small && <div className="absolute bottom-4 left-4" style={at("bottom left")}><Tyres stage={stage} /></div>}
       <div className="absolute bottom-[13%] left-1/2" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "bottom center" }}><Wrecked stage={stage} /></div>
-      <div className="absolute bottom-4 right-4" style={at("bottom right")}><Dash stage={stage} /></div>
+      <Figures stage={stage} scale={at} />
     </div>
   );
 }

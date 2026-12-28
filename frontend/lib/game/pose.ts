@@ -6,6 +6,8 @@ import { CG, ORIGIN, STORE, TICK, type Car } from "./car";
 import { quatOf, spun } from "./rigid";
 
 const HALF_BASE = 1.8, HALF_TRACK = 0.81;
+/** stiffness of the tyre alone, N/m */
+const TYRE = 2.9e5;
 
 export class Pose {
   x = 0; y = 0; z = 0; yaw = 0; yr = 0; grade = 0; bank = 0; heave = 0; pitch = 0; roll = 0; steer = 0;
@@ -13,6 +15,9 @@ export class Pose {
   readonly lift = new Float64Array(4);
   readonly turn = new Float64Array(4);
   readonly slip = new Float64Array(4);
+  /** how fast each wheel turns, rad/s, and how far its tyre is pressed flat, m */
+  readonly whirl = new Float64Array(4);
+  readonly press = new Float64Array(4);
   /** off its wheels: how it lies in the air */
   loose = false;
   readonly q = [0, 0, 0, 1];
@@ -27,6 +32,10 @@ export class Pose {
       this.lift[i] = g[i] - mean - (i < 2 ? 1 : -1) * ((front - rear) / 2) - (i % 2 ? -1 : 1) * ((left - right) / 2);
       this.turn[i] = before.turn[i] + c.w[i] * span;
       this.slip[i] = c.slip[i];
+      this.whirl[i] = c.w[i];
+      this.press[i] = Math.min(0.034, c.bears(i) / TYRE);
+      // a wheel without load hangs from the car instead of staying on the road
+      this.lift[i] += Math.max(0, -c.rides(i));
     }
     this.heave = c.z + ORIGIN * c.pitch - mean;
     this.pitch = c.pitch - this.grade;
@@ -37,7 +46,7 @@ export class Pose {
       spun(r.q, ORIGIN, 0, -CG, AT);
       this.x = r.x + AT[0]; this.y = r.y + AT[1]; this.z = r.z + AT[2];
       this.grade = this.bank = this.heave = this.pitch = this.roll = 0;
-      for (let i = 0; i < 4; i++) { this.q[i] = r.q[i]; this.lift[i] = 0; }
+      for (let i = 0; i < 4; i++) { this.q[i] = r.q[i]; this.lift[i] = this.press[i] = 0; }
     }
     this.steer = c.steer;
     this.vx = c.vx; this.vy = c.vy; this.ax = c.accX; this.ay = c.accY;
@@ -70,6 +79,8 @@ export class Rig {
     state.lift = new Float32Array(4);
     state.turn = new Float32Array(4);
     state.slip = new Float32Array(4);
+    state.whirl = new Float32Array(4);
+    state.press = new Float32Array(4);
     state.under = new Uint8Array(4);
   }
 
@@ -117,6 +128,8 @@ export class Rig {
       o.lift![i] = mix(a.lift[i], b.lift[i], f);
       o.turn![i] = mix(a.turn[i], b.turn[i], f) % (Math.PI * 2);
       o.slip![i] = b.slip[i];
+      o.whirl![i] = mix(a.whirl[i], b.whirl[i], f);
+      o.press![i] = mix(a.press[i], b.press[i], f);
       o.under![i] = c.on[i].kind;
     }
     o.scrape = b.scrape;

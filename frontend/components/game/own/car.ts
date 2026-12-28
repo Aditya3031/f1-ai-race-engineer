@@ -5,6 +5,7 @@ import { AXLE_F, AXLE_R } from "@/components/replay/engine/car";
 import type { WorldUniforms } from "@/components/replay/engine/shared";
 import { HANGS, NOSE, partShape, REAR, WHEEL, WING_L, WING_R } from "@/lib/game/damage";
 import type { Harm } from "@/lib/replay/motion";
+import { HANDS } from "@/components/replay/engine/rig";
 import { ownMaterial, type Live } from "./look";
 import type { OwnModel, Paint, Piece } from "./read";
 import { BODY, HELM, HOLD, SPIN } from "./rig";
@@ -44,7 +45,7 @@ export class OwnCar {
     this.cams = model.cams;
     this.seat = model.helm ? new THREE.Vector3(model.helm.at[0] - 0.4, model.helm.at[1] - 0.578, 0) : new THREE.Vector3(0.24, 0.05, 0);
     const w = model.wheels;
-    this.live = { uRing: { value: new THREE.Color(RING.SOFT) }, uLamp: { value: 0 }, uWheel: { value: w ? w[0].r : 0.36 }, uTurned: { value: average(model) } };
+    this.live = { uRing: { value: new THREE.Color(RING.SOFT) }, uLamp: { value: 0 }, uWheel: { value: w ? w[0].r : 0.36 }, uTurned: { value: average(model) }, uCut: { value: 0 } };
     this.things.push(this.live.uTurned.value);
     this.tilt = (w ?? []).map((x) => new THREE.Quaternion().setFromUnitVectors(Z, V.set(...x.axle)));
     this.ahead = w ? (w[0].at[0] + w[1].at[0]) / 2 - AXLE_F : 0;
@@ -155,9 +156,10 @@ export class OwnCar {
    * @param body where the car is, leaning and pitching; `road` the same without that, which the wheels follow
    * @param o steering angle, how far each wheel is pushed up, turned and pressed flat, sideways drag, blur 0..1
    */
-  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { bare?: number; steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number; tyre: string; lamp: number; harm?: Harm }) {
+  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { bare?: number; steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number[]; tyre: string; lamp: number; harm?: Harm }) {
     this.live.uRing.value.set(RING[o.tyre] ?? RING.SOFT);
     this.live.uLamp.value = o.lamp;
+    this.live.uCut.value = o.tyre === "INTERMEDIATE" ? 1 : o.tyre === "WET" ? 2 : 0;
     const h = o.harm, lost = h?.lost ?? 0;
     for (const [k, p] of this.parts) {
       if (k === BODY) { body.toArray(p.m.array); p.m.needsUpdate = true; continue; }
@@ -171,7 +173,7 @@ export class OwnCar {
       if (k === HELM) {
         // as far as the driver's hands turn it: see rig() in carlook.ts
         const { at, axle } = this.model.helm!;
-        M.compose(V.set(...at), Q.setFromAxisAngle(Q3.set(...axle), Math.max(-2.4, Math.min(2.4, o.steer * 5.5))), ONE).premultiply(body).toArray(p.m.array);
+        M.compose(V.set(...at), Q.setFromAxisAngle(Q3.set(...axle), Math.max(-2.4, Math.min(2.4, o.steer * HANDS))), ONE).premultiply(body).toArray(p.m.array);
         p.m.needsUpdate = true;
         continue;
       }
@@ -191,7 +193,7 @@ export class OwnCar {
       if (!still) Q.multiply(Q2.setFromAxisAngle(Z, -roll));
       M.compose(V.set(w.at[0], w.r - flat + (o.lift ? o.lift[j] : 0), w.at[2]), Q, ONE).premultiply(road).toArray(p.m.array);
       p.u.setXYZW(0, up.x, up.y, up.z, flat);
-      p.v.setXYZW(0, still ? 0 : o.blur, j < 2 ? 0.25 : 0.75, still ? 0 : 0.6, o.drag);
+      p.v.setXYZW(0, still ? 0 : o.blur[j], j < 2 ? 0.25 : 0.75, still ? 0 : 0.6, o.drag);
       p.m.needsUpdate = p.u.needsUpdate = p.v.needsUpdate = true;
     }
   }

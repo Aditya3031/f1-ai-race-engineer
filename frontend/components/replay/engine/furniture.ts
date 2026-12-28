@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { rng, type CircuitModel, type LinePoint } from "@/lib/replay/circuit";
 import type { TrackStatus } from "@/lib/replay/types";
 import type { Figures } from "./people";
-import { walkBarriers, type Spot } from "@/lib/replay/barriers";
+import { markImpact, walkBarriers, type Spot } from "@/lib/replay/barriers";
 import { ring, type Pt, type Scenery } from "./scenery";
 import { Builder, worldify, type WorldUniforms } from "./shared";
 import type { Signs } from "./signs";
@@ -16,7 +16,6 @@ import { Tufts } from "./tufts";
 import { FIN, frame, type Yard } from "./works";
 
 function mark(c: CircuitModel, runs: Spot[][], stands: Scenery["stands"]) {
-  const p = c.centre;
   // places the public can reach: near stands, mapped paths and streets
   const cell = 16, busy = new Set<number>(), key = (x: number, y: number) => Math.round(x / cell) * 100003 + Math.round(y / cell);
   for (const l of c.file.lines) {
@@ -34,17 +33,7 @@ function mark(c: CircuitModel, runs: Spot[][], stands: Scenery["stands"]) {
     });
     run.forEach((s, i) => {
       for (let j = Math.max(0, i - 6); j <= Math.min(run.length - 1, i + 6); j++) if (pub[j]) { s.fence = true; break; }
-      // would a car that runs straight on end up here?
-      let votes = 0;
-      for (let L = 40; L <= 200; L += 10) {
-        const j = p.index(s.near - Math.round(L / p.step)), rx = s.x - p.x[j], ry = s.y - p.y[j];
-        const along = rx * p.tx[j] + ry * p.ty[j], off = Math.abs(-rx * p.ty[j] + ry * p.tx[j]);
-        if (along > 30 && along < 230 && off < 9 && Math.abs(s.nx * p.tx[j] + s.ny * p.ty[j]) > 0.34) votes++;
-      }
-      s.hit = votes >= 2 && s.edge > 6;
     });
-    const hit = run.map((s) => s.hit);
-    run.forEach((s, i) => { s.hit = hit[i] || ((hit[i - 1] || hit[i - 2]) && (hit[i + 1] || hit[i + 2])) || false; });
   }
 }
 
@@ -231,6 +220,7 @@ export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniform
   const group = new THREE.Group(), p = c.centre, rand = rng(c.file.key * 13 + 9);
   const runs = walkBarriers(c);
   mark(c, runs, stands);
+  markImpact(c, runs);
   group.add(buildRails(runs, W));
 
   // --- impact walls and boards

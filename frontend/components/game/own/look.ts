@@ -5,7 +5,7 @@ import { liteTier, type WorldUniforms } from "@/components/replay/engine/shared"
 import type { Paint } from "./read";
 
 /** What changes while driving, shared by all materials of one car. */
-export interface Live { uRing: { value: THREE.Color }; uLamp: { value: number }; uWheel: { value: number }; uTurned: { value: THREE.Texture } }
+export interface Live { uRing: { value: THREE.Color }; uLamp: { value: number }; uWheel: { value: number }; uTurned: { value: THREE.Texture }; /** 0 slick, 1 intermediate, 2 full wet */ uCut: { value: number } }
 
 const plain = (r: number, g: number, b: number) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); t.needsUpdate = true; return t; };
 let none: { white: THREE.Texture; flat: THREE.Texture } | null = null;
@@ -45,7 +45,7 @@ export function ownMaterial(W: WorldUniforms, p: Paint, live: Live) {
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", /* glsl */ `#include <common>
         varying vec2 vUvO; varying float vAo; varying vec3 vL; flat varying vec4 vV;
-        uniform sampler2D uMap, uBump, uMr, uLight, uTurned; uniform vec4 uTint, uPbr, uKind, uGlow; uniform vec3 uRing; uniform float uLamp, uWheel;
+        uniform sampler2D uMap, uBump, uMr, uLight, uTurned; uniform vec4 uTint, uPbr, uKind, uGlow; uniform vec3 uRing; uniform float uLamp, uWheel, uCut;
         // the file's own relief, in the frame its picture is laid out in
         vec3 mapped(vec3 n, vec3 pos){
           vec3 t = texture2D(uBump, vUvO).xyz * 2.0 - 1.0; t.xy *= vec2(uKind.w, -uKind.w);
@@ -76,6 +76,21 @@ export function ownMaterial(W: WorldUniforms, p: Paint, live: Live) {
         }
         // a wheel turning fast is seen as the average of what passes by
         if (vV.x > 0.0) { vec4 a = texture2D(uTurned, vec2(length(vL.xy) / uWheel, vV.y)); a *= a; pc = mix(pc, a.rgb + uRing * a.a, vV.x); }
+        float rim = length(vL.xy);
+        if (uKind.y > 0.5 && rim > 0.965 * uWheel) {
+          // the tread: scuffed and with bits of rubber picked up, which streak as it turns faster; or the cuts of a wet-weather tyre
+          float a = atan(vL.y, vL.x + 1e-6), smear = vV.x, on = smoothstep(0.965, 0.98, rim / uWheel);
+          float n = texture2D(uNoise, vec2(a * 0.6366, vL.z * 1.3)).g, fine = texture2D(uNoise, vec2(a * 1.9099, vL.z * 5.0)).r, line = texture2D(uNoise, vec2(a * 0.1592, vL.z * 9.0)).g;
+          float bits = smoothstep(0.58, 0.72, texture2D(uNoise, vec2(a * 4.4563, vL.z * 12.0)).r) * smoothstep(0.36, 0.6, fine);
+          pc = mix(pc, vec3(0.0165, 0.016, 0.0155) * (0.55 + 1.0 * mix(mix(n, fine, 0.5), line, smear)) + vec3(0.030, 0.029, 0.028) * bits * (1.0 - 0.75 * smear), on);
+          rgh = mix(rgh, mix(0.60 + 0.34 * n, 0.66 + 0.2 * line, smear), on); bumpH += 0.0010 * bits * on * (1.0 - smear);
+          if (uCut > 0.5) {
+            float full = uCut - 1.0, w = abs(vL.z), arc = a * 0.36, q = arc * mix(13.0, 9.6, full) * 0.7 + w * mix(4.2, 3.0, full) + 0.6 * sin(w * 24.0) * (1.0 - full);
+            float cut = edge((abs(fract(q) - 0.5) - mix(0.40, 0.36, full)) * 0.1) * smoothstep(0.004, 0.012, w), rib = edge(mix(0.0028, 0.0065, full) - abs(w - mix(0.045, 0.04, full))) + full * edge(0.0055 - abs(w - 0.105)), g = max(mix(cut, 0.24, smear), rib) * on;
+            pc *= 1.0 - 0.75 * g; selfAo *= 1.0 - 0.6 * g; bumpH -= 0.004 * g * (1.0 - smear);
+          }
+          rgh = mix(rgh, 0.35, uWet * 0.7);
+        }
         diffuseColor.rgb = pc;`);
     if (p.blend) s.fragmentShader = s.fragmentShader.replace("gl_FragColor = vec4(airHaze(gl_FragColor.rgb, vW), 2.0);", "gl_FragColor = vec4(airHaze(gl_FragColor.rgb, vW) * tex.a, tex.a);");
   };

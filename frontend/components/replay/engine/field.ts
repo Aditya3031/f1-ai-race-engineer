@@ -37,7 +37,7 @@ export interface Other {
   group: THREE.Object3D;
   /** how far its seat is from the usual car's */
   seat: THREE.Vector3;
-  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { bare?: number; steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number; tyre: string; lamp: number; harm?: Harm }): void;
+  place(body: THREE.Matrix4, road: THREE.Matrix4, up: THREE.Vector3, o: { bare?: number; steer: number; lift: ArrayLike<number> | null | undefined; turn: ArrayLike<number> | null | undefined; spin: number; flat: number[]; drag: number; blur: number[]; tyre: string; lamp: number; harm?: Harm }): void;
 }
 
 export class Field {
@@ -193,7 +193,7 @@ export class Field {
 
   /** A car that is drawn from its own file moves the way the others do. */
   private wear(i: number, t: number, v: number, wet: number, noHelmet: boolean) {
-    const c = this.cars[i], { car, driver, attrs } = this.others.get(i)!, g = clamp(c.latAccel / 9.81, -5, 5), press = 0.009 + 0.008 * (v / 90) ** 2;
+    const c = this.cars[i], { car, driver, attrs } = this.others.get(i)!, g = clamp(c.latAccel / 9.81, -5, 5);
     wheelBase(c, M2);
     car.group.visible = driver.visible = true;
     this.colours(attrs, 0, i, t, wet, noHelmet);
@@ -201,7 +201,7 @@ export class Field {
     driver.setMatrixAt(0, M1.makeTranslation(car.seat).premultiply(this.poses[i].m));
     driver.instanceMatrix.needsUpdate = true;
     car.place(this.poses[i].m, M2, V3.setFromMatrixColumn(M2, 1), {
-      bare: c.bare, steer: c.steer, lift: c.lift, turn: c.turn, spin: this.spin[i], flat: [-1, 1, -1, 1].map((s) => press * (1 + g * 0.09 * s)), drag: g * -0.0045, blur: clamp((v - 5) / 16, 0, 1), tyre: this.facts.tyre(c, t, i),
+      bare: c.bare, steer: c.steer, lift: c.lift, turn: c.turn, spin: this.spin[i], flat: [-1, 1, -1, 1].map((s, j) => pressed(c, j, v, g, s)), drag: g * -0.0045, blur: [0, 1, 2, 3].map((j) => smear(c, j, v)), tyre: this.facts.tyre(c, t, i),
       lamp: wet > 0.25 || c.inPit || c.harm?.dead ? (Math.sin(t * 25) > 0 ? 1 : 0.05) : 0, harm: c.harm,
     });
   }
@@ -232,12 +232,13 @@ export class Field {
     wheelBase(c, w);
     const comp = this.trim(i, t).comp, h = c.harm;
     // the tyres are pressed flat by weight and downforce, and dragged sideways in a corner
-    const press = 0.009 + 0.008 * (v / 90) ** 2, drag = clamp(g, -5, 5) * 0.0045, up = V3.setFromMatrixColumn(w, 1);
-    const blur = clamp((v - 5) / 16, 0, 1), turn = Math.min(0.9, v / WHEEL_R / 700); // how far a wheel turns during a 1/700 s exposure
+    const drag = clamp(g, -5, 5) * 0.0045, up = V3.setFromMatrixColumn(w, 1);
     for (let j = 0; j < 4; j++) {
       const front = j < 2, side = j % 2 ? 1 : -1, ax = front ? AXLE_F : AXLE_R, tz = side * (front ? TRACK_F : TRACK_R);
       // how far the road has pushed this wheel up into the body
-      const lift = c.lift ? c.lift[j] : 0, flat = press * (1 + clamp(g, -5, 5) * 0.09 * side) + (h ? h.flat[j] * 0.05 : 0), bent = h ? h.bend[j] : 0, travel = V1.set(ax, lift, tz).applyMatrix4(w).sub(V2.set(ax, 0, tz).applyMatrix4(pose.m)).dot(pose.up), roll = c.turn ? c.turn[j] : this.spin[i];
+      const lift = c.lift ? c.lift[j] : 0, flat = pressed(c, j, v, g, side) + (h ? h.flat[j] * 0.05 : 0), bent = h ? h.bend[j] : 0, travel = V1.set(ax, lift, tz).applyMatrix4(w).sub(V2.set(ax, 0, tz).applyMatrix4(pose.m)).dot(pose.up), roll = c.turn ? c.turn[j] : this.spin[i];
+      // and how far it turns during a 1/700 s exposure
+      const blur = smear(c, j, v), turn = Math.min(0.9, (c.whirl ? Math.abs(c.whirl[j]) : v / WHEEL_R) / 700);
       A.iK.setComponent(k, j, travel - flat);
       m.makeRotationY((front ? c.steer : 0) + bent * 0.16 + (side < 0 ? Math.PI : 0));
       m.multiply(M3.makeRotationX((front ? -0.05 : -0.022) - Math.abs(bent) * 0.2)); // camber
@@ -256,6 +257,15 @@ export class Field {
     }
   }
 }
+
+/**
+ * How much of a wheel's pattern is smeared, 0..1. In the game every wheel has a speed of its own: a
+ * locked one is sharp at any speed of the car, a spinning one is smeared on the spot, and at full
+ * speed a trace of the pattern still flickers through, as it does on television.
+ */
+const smear = (c: CarState, j: number, v: number) => { if (!c.whirl) return clamp((v - 5) / 16, 0, 1); const x = clamp((Math.abs(c.whirl[j]) - 14) / 100, 0, 1); return 0.93 * x * (2 - x); };
+/** how far the load presses a tyre flat, m; `side` + = right */
+const pressed = (c: CarState, j: number, v: number, g: number, side: number) => (c.press ? c.press[j] : (0.009 + 0.008 * (v / 90) ** 2) * (1 + clamp(g, -5, 5) * 0.09 * side));
 
 /** Helmet, arms, chest and belts out of the usual car, without the steering wheel between the hands or the legs below it. */
 function driverOf(body: THREE.BufferGeometry) {

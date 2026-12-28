@@ -1,6 +1,7 @@
 /**
  * Runs a whole session without a picture and prints what happened.
  *   node server/build.mjs run scripts/game/race.ts <circuit> <laps> [cars] [level] [seed] [rain]
+ * SHORT=1: tyres and fuel go as in a race of full length. RAIN=t:strength,t:strength plans showers. PITS=1 prints every stop.
  */
 import "./node_fetch";
 import { gunzip } from "@/lib/replay/codec";
@@ -14,7 +15,9 @@ import { DRY } from "@/lib/game/weather";
 const [key = 63, laps = 2, cars = 20, level = 1, seed = 3, rain = 0] = process.argv.slice(2).map(Number);
 const file = JSON.parse(new TextDecoder().decode(await gunzip(await (await fetch(`/replay/circuits/${key}.json.gz`)).arrayBuffer()))) as CircuitFile;
 const t0 = performance.now(), track = new Track(file), t1 = performance.now();
-const setup: Setup = { circuit: key, mode: "race", laps, minutes: 0, seats: (process.env.GRID === "reverse" ? RACERS.slice(0, cars).reverse() : RACERS.slice(0, cars)).map((r) => ({ racer: r.number, human: false })), weather: rain ? { sky: "overcast", showers: [{ t: 0, rain }], wet: rain * 0.6 } : DRY, level, damage: 1, wear: 1, burn: 1, seed };
+const share = process.env.SHORT ? Math.min(6, Math.max(1, track.facts.laps / laps)) : 1;
+const setup: Setup = { circuit: key, mode: "race", laps, minutes: 0, seats: (process.env.GRID === "reverse" ? RACERS.slice(0, cars).reverse() : RACERS.slice(0, cars)).map((r) => ({ racer: r.number, human: false })), weather: rain ? { sky: "overcast", showers: [{ t: 0, rain }], wet: rain * 0.6 } : DRY, level, damage: 1, wear: share, burn: share, seed };
+if (process.env.RAIN) setup.weather = { sky: "overcast", wet: 0, showers: process.env.RAIN.split(",").map((q) => { const [t, r] = q.split(":").map(Number); return { t, rain: r }; }) };
 const s = new Session(track, setup), t2 = performance.now();
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, "0")}`, code = (i: number) => s.entries[i].racer.code;
 // DEBUG=1 prints the last seconds before a knock for both cars, DEBUG=2 the next five knocks, and so on
@@ -29,9 +32,11 @@ const tell = (i: number, j: number) => {
     console.log(`${q.t.toFixed(2)} | ${one(i)} || ${one(j)} | ${f1(dx * c + dy * n)} ${f1(-dx * n + dy * c)}`);
   }
 };
+const inLane = new Map<number, number>(), lanes: number[] = [], waits: number[] = [];
+if (process.env.PITS) for (const e of s.entries) console.log(`  ${e.racer.code}: ${e.plan.map((q) => `${q.tyre} ${q.laps}`).join(", ")}`);
 let seen = 0, contacts = 0, resets = 0, last = "", swaps = 0, worst = 0;
 const orderNow = () => s.order.map((e) => e.racer.code).join(" ");
-while (s.phase !== "done" && s.t < laps * 130 + 80) {
+while (s.phase !== "done" && s.t < laps * 130 + 140) {
   const a = performance.now();
   s.step();
   if (process.env.LIMITS) for (const n of s.notes) if (n.kind === "limits" && n.t === s.t) { const e = s.entries[n.car], A = e.ai; console.log(`limits ${e.racer.code} lap ${e.laps + 1} at ${e.car.mid.s.toFixed(0)} m, ${e.car.mid.beyond.toFixed(1)} m out, v ${(e.car.speed * 3.6).toFixed(0)} plan ${(A.speed(0) * 3.6).toFixed(0)} d ${A.on.d.toFixed(1)} path ${A.off.toFixed(1)} goal ${A.goal.toFixed(1)} lo ${A.lo.toFixed(1)} hi ${A.hi.toFixed(1)} leave ${A.leaveL.toFixed(1)} ${A.leaveR.toFixed(1)} down ${e.car.down.toFixed(2)} steer ${A.out.steer.toFixed(2)}`); }
@@ -43,12 +48,19 @@ while (s.phase !== "done" && s.t < laps * 130 + 80) {
     if (n.kind === "contact") { contacts++; if (contacts < 25) console.log(`  ${s.t.toFixed(1)} contact ${code(n.car)} ${code(n.other!)} ${n.v!.toFixed(1)} m/s at ${s.entries[n.car].car.mid.s.toFixed(0)} m`); }
     else if (n.kind === "reset" && debug && told.size < 99) { told.add(-n.car - 1); const i = n.car, near = s.entries.map((e, k) => ({ k, d: Math.hypot(e.car.x - tape[0].x[i], e.car.y - tape[0].y[i]) })).filter((q) => q.k !== i).sort((a, b) => a.d - b.d)[0]; tell(i, near.k); resets++; console.log(`  ${s.t.toFixed(1)} back on track: ${code(n.car)}`); }
     else if (n.kind === "reset") { resets++; console.log(`  ${s.t.toFixed(1)} back on track: ${code(n.car)} at ${s.entries[n.car].car.mid.s.toFixed(0)} m`); }
-    else if (n.kind === "lap" && n.overall) console.log(`  ${s.t.toFixed(1)} fastest lap ${code(n.car)} ${fmt(n.lap.time)}`);
+    else if (n.kind === "penalty") console.log(`  ${s.t.toFixed(1)} penalty ${code(n.car)} ${n.seconds} s, ${n.reason}`);
+    else if (n.kind === "pit") {
+      const e = s.entries[n.car], p = e.pilot;
+      if (n.state === "box") waits.push(p!.work);
+      if (n.state === "missed" || (process.env.PITS && n.state !== "tyre")) console.log(`  ${s.t.toFixed(1)} pit ${code(n.car)} ${n.state} ${n.tyre} lap ${e.laps + 1}${p ? `, ${p.work.toFixed(1)} s, ${(p.m - p.box).toFixed(2)} m off its marks, ${(Math.abs(p.beside) - 3.2).toFixed(2)} m aside` : ""} wear ${(Math.max(...e.car.wear) * 100).toFixed(0)}%`);
+    } else if (n.kind === "lap" && n.overall) console.log(`  ${s.t.toFixed(1)} fastest lap ${code(n.car)} ${fmt(n.lap.time)}`);
     else if (n.kind === "go" || n.kind === "flag" || n.kind === "end") console.log(`  ${s.t.toFixed(1)} ${n.kind}`);
   }
+  for (const e of s.entries) { if (e.pilot && !inLane.has(e.id)) inLane.set(e.id, s.t); else if (!e.pilot && inLane.has(e.id)) { lanes.push(s.t - inLane.get(e.id)!); inLane.delete(e.id); } }
   if (s.n % 60 === 0) { const o = orderNow(); if (last && o !== last) swaps++; last = o; }
 }
 const t3 = performance.now();
 console.log(`track ${(t1 - t0).toFixed(0)} ms, session ${(t2 - t1).toFixed(0)} ms, ${s.n} ticks in ${((t3 - t2) / 1000).toFixed(1)} s = ${((t3 - t2) / s.n).toFixed(2)} ms each (worst ${worst.toFixed(1)}), ${(s.n * TICK).toFixed(0)} s raced`);
 console.log(`contacts ${contacts}, put back ${resets}, seconds with a change of order ${swaps}, phase ${s.phase}`);
-for (const e of s.order) console.log(`${String(e.pos).padStart(3)} ${e.racer.code} grid ${String(e.id + 1).padStart(2)} laps ${e.laps} best ${e.best ? fmt(e.best.time) : "-"} gap ${e.gap.toFixed(1)} strikes ${e.strikes} wear ${(Math.max(...e.car.wear) * 100).toFixed(0)}% wing ${e.car.wing.toFixed(2)}`);
+if (lanes.length) console.log(`${lanes.length} stops: ${Math.min(...lanes).toFixed(1)} to ${Math.max(...lanes).toFixed(1)} s in the lane, ${(lanes.reduce((a, b) => a + b, 0) / lanes.length).toFixed(1)} on average; ${Math.min(...waits).toFixed(1)} to ${Math.max(...waits).toFixed(1)} s in the box; reckoned loss ${s.lane!.loss.toFixed(1)} s`);
+for (const e of s.order) console.log(`${String(e.pos).padStart(3)} ${e.racer.code} grid ${String(e.id + 1).padStart(2)} laps ${e.laps} best ${e.best ? fmt(e.best.time) : "-"} gap ${e.gap.toFixed(1)} strikes ${e.strikes} wear ${(Math.max(...e.car.wear) * 100).toFixed(0)}% wing ${e.car.wing.toFixed(2)} stops ${e.pitStops} ${e.car.tyre} ${e.car.age} laps${e.penalty ? ` +${e.penalty} s` : ""}`);

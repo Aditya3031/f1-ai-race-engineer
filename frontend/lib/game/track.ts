@@ -197,10 +197,11 @@ export class Track {
         if (Math.abs(along) < q.step * 1.5 && al * this.garageSide < 14 && al * this.garageSide > -PIT_HALF - 0.6) {
           o.p = m;
           o.pitLat = al;
-          const v = Math.min(1, Math.max(0, (d + 0.4) / 2.5)), pz = q.z[m] + 0.012;
+          // between two stations of the lane its height runs on evenly
+          const e = along > 0 ? Math.min(q.n - 1, m + 1) : Math.max(0, m - 1), sl = e === m ? 0 : (q.z[e] - q.z[m]) / ((e - m) * q.step), v = Math.min(1, Math.max(0, (d + 0.4) / 2.5)), pz = q.z[m] + sl * along + 0.012;
           z = Math.abs(al) < PIT_HALF + 0.6 ? Math.max(z, z + (pz - z) * v) : z + (pz - z) * v;
           o.kind = PAVED;
-          if (v > 0.9) { const e = m + 1 < q.n ? m + 1 : m, sl = (q.z[e] - q.z[e - 1]) / q.step; o.gx = sl * q.tx[m]; o.gy = sl * q.ty[m]; }
+          if (v > 0.9) { o.gx = sl * q.tx[m]; o.gy = sl * q.ty[m]; }
         }
       }
     }

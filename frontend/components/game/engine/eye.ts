@@ -40,6 +40,9 @@ export class Eye {
   private pan = 0;
   private tilt = 0;
   private lens = 40;
+  /** puts the television camera on the pit wall while the car is in the lane; false when it is not */
+  booth: ((at: THREE.Vector3) => boolean) | null = null;
+  private stood = new THREE.Vector3();
 
   constructor(private c: CircuitModel, private towers: Tower[]) {}
 
@@ -71,17 +74,21 @@ export class Eye {
       up.addScaledVector(S.set(-flat.z, 0, flat.x), -this.lean);
       fov = 47 + 15 * fast + clamp(car.accel, -50, 14) * 0.05;
     } else if (kind === "tv") {
-      this.watch(car, v, dt, cut);
-      const w = this.towers[this.tower];
+      const pits = !!this.booth?.(B);
+      if (!pits) this.watch(car, v, dt, cut);
+      const w = pits ? BOOTH : this.towers[this.tower];
       if (w) {
-        cam.position.set(w.x, w.z, -w.y);
+        if (pits) cam.position.copy(B); else cam.position.set(w.x, w.z, -w.y);
+        if (cam.position.distanceToSquared(this.stood) > 1) this.cut = true;
+        this.stood.copy(cam.position);
         const to = A.copy(pose.pos).addScaledVector(flat, Math.min(1, v / 35) * 1.6);
         to.y += 0.6;
-        const d = V.copy(to).sub(cam.position), len = d.length(), yaw = Math.atan2(d.z, d.x), pitch = Math.asin(clamp(d.y / len, -1, 1)), size = w.kind === "low" ? 6 : 8.5;
+        const d = V.copy(to).sub(cam.position), len = d.length(), yaw = Math.atan2(d.z, d.x), pitch = Math.asin(clamp(d.y / len, -1, 1)), size = pits ? 5.4 : w.kind === "low" ? 6 : 8.5;
         const hold = this.cut ? 1 : 1 - Math.exp(-dt / 0.05);
         this.pan += turn(yaw - this.pan) * hold;
         this.tilt += (pitch - this.tilt) * hold;
-        this.lens += (clamp(deg(2 * Math.atan(size / 2 / len)), 3.2, 50) - this.lens) * (this.cut ? 1 : 1 - Math.exp(-dt / 0.25));
+        this.lens += (clamp(deg(2 * Math.atan(size / 2 / len)), 3.2, pits ? 62 : 50) - this.lens) * (this.cut ? 1 : 1 - Math.exp(-dt / 0.25));
+        if (pits) this.lens = Math.min(this.lens, 58);
         A.set(Math.cos(this.pan) * Math.cos(this.tilt), Math.sin(this.tilt), Math.sin(this.pan) * Math.cos(this.tilt)).multiplyScalar(len).add(cam.position);
         fov = this.lens;
         near = 1;
@@ -151,6 +158,7 @@ export class Eye {
     void dt;
   }
 }
+const B = new THREE.Vector3(), BOOTH = { x: 0, y: 0, z: 0, kind: "low" } as Tower;
 /** on the car: forward, up, and how far down it looks over 16 m */
 const TCAM = [-0.42, 1.1, -1.25], SEAT = [0.03, 0.735, -2.2], NOSE = [1.62, 0.5, -0.75], REAR = [-0.62, 1.13, -0.95];
 const F = new THREE.Vector3(), S = new THREE.Vector3(), A = new THREE.Vector3(), U = new THREE.Vector3(), V = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);

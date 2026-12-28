@@ -52,7 +52,7 @@ export class Scene {
     }
   }
 
-  put(k: number, car: Car, ai: Driver, prog: number, solid: boolean, human: boolean) {
+  put(k: number, car: Car, ai: Driver, prog: number, solid: boolean, human: boolean, joining = false) {
     const on = ai.where(car), t = car.mid, { limit, track } = this, v = ai.along;
     this.cars[k] = car;
     this.s[k] = on.s; this.d[k] = on.d; this.k[k] = on.k; this.i[k] = on.i;
@@ -60,8 +60,8 @@ export class Scene {
     this.a[k] += (car.accX - this.a[k]) * 0.35;
     this.prog[k] = prog;
     this.leaveL[k] = ai.leaveL; this.leaveR[k] = ai.leaveR;
-    // somebody in the pit lane is not in anybody's way
-    this.solid[k] = solid && !(t.p >= 0 && t.beyond > 1) ? 1 : 0;
+    // somebody in the pit lane is not in anybody's way, until about to come out
+    this.solid[k] = solid && (joining || !(t.p >= 0 && t.beyond > 1)) ? 1 : 0;
     // how good it is in corners: known for the computer's drivers, watched for people
     if (!human) this.pace[k] = Math.sqrt((ai.skill.pace * car.gripNow()) / this.share);
     else if (limit[on.i] < 70) this.pace[k] += (clamp(v / limit[on.i], 0.7, 1.08) - this.pace[k]) * 0.02;
@@ -69,7 +69,9 @@ export class Scene {
     const far = 2 * Math.max(10, v), most = (v + 2) / this.pace[k], jump = 4;
     while (x < far && limit[i] > most) { x += track.line.ds[i] * jump; i = (i + jump) % track.n; }
     // whoever is held up brakes when the next one does, not where the corner asks for it
-    this.free[k] = ai.cap < v + 4 ? 0 : x / Math.max(10, v);
+    this.free[k] = ai.cap < v + 4 || ai.bound !== null ? 0 : x / Math.max(10, v);
+    // on its way to the pit lane
+    if (ai.bound !== null) this.pace[k] = Math.min(this.pace[k], 0.72);
   }
 
   /** Metres one car is ahead of another, as they would drive them. */
@@ -92,6 +94,8 @@ export class Craft {
   private still = 0;
   /** spending what the battery has saved up */
   private burn = false;
+  /** just out of the pits: how much longer to mind whoever comes past, s */
+  join = 0;
 
   constructor(private readonly d: Driver) {}
 
@@ -161,6 +165,18 @@ export class Craft {
   /** Several times a second: which piece of road is best? */
   choose(me: number, f: Scene) {
     const { d } = this, { track, skill, on } = d, { line } = track, v = Math.max(8, f.v[me]), my = f.d[me];
+    d.bold = 0;
+    if (d.bound !== null) { d.goal = d.bound; d.hurry = true; this.guard = 0; return; }
+    // stay at the edge of the road while anybody much quicker is about to come by
+    if (this.join > 0) {
+      this.join -= 8 / 60;
+      for (let o = 0; o < f.n; o++) {
+        if (o === me || !f.solid[o]) continue;
+        const back = -f.ahead(me, o), quick = f.v[o] - v;
+        if (back > -LONG && back < 260 && (back < LONG + 4 || (quick > 1 && back / quick < 3.4))) { d.goal = my; d.hurry = false; return; }
+      }
+      if (v > 0.85 * f.limit[on.i]) this.join = 0;
+    }
     const i = Math.floor(track.along(on.s + Math.min(60, 10 + v * 0.5), on.i)), L = line.left[i] - 1.2, R = -line.right[i] + 1.2;
     const bend = f.bend[on.i], inside = f.inside[on.i], corner = bend < 12, dear = corner ? 0.5 : bend < 40 + v * 0.8 ? 0.25 : 0.05;
 

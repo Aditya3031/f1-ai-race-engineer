@@ -36,13 +36,13 @@ const LEDS = Array.from({ length: 15 }, (_, i) => (i < 5 ? "#25e06a" : i < 10 ? 
 function Dash({ stage }: { stage: GameStage }) {
   const leds = useRef<(HTMLSpanElement | null)[]>([]), gear = useRef<HTMLSpanElement>(null), speed = useRef<HTMLSpanElement>(null), gas = useRef<HTMLDivElement>(null), stop = useRef<HTMLDivElement>(null), wheel = useRef<HTMLDivElement>(null), bat = useRef<HTMLDivElement>(null), pct = useRef<HTMLSpanElement>(null), mode = useRef<HTMLSpanElement>(null), drs = useRef<HTMLDivElement>(null);
   usePaint(stage, () => {
-    const e = stage.me, c = e.car, k = Math.max(0, Math.min(15, Math.ceil(((c.rpm - 8600) / 3200) * 15))), flash = c.rpm > 11800 && performance.now() % 120 < 55;
+    const e = stage.me, c = e.car, h = e.hands, k = Math.max(0, Math.min(15, Math.ceil(((c.rpm - 8600) / 3200) * 15))), flash = c.rpm > 11800 && performance.now() % 120 < 55;
     leds.current.forEach((el, i) => { if (el) el.style.opacity = i < k && !flash ? "1" : "0.13"; });
     text(gear.current, c.gear < 0 ? "R" : c.gear === 0 ? "N" : String(c.gear));
     text(speed.current, String(Math.round(Math.abs(c.speed) * 3.6)));
-    gas.current!.style.transform = `scaleY(${e.ctl.throttle.toFixed(3)})`;
-    stop.current!.style.transform = `scaleY(${e.ctl.brake.toFixed(3)})`;
-    wheel.current!.style.transform = `translateX(${(-e.ctl.steer * 50).toFixed(1)}%)`;
+    gas.current!.style.transform = `scaleY(${h.throttle.toFixed(3)})`;
+    stop.current!.style.transform = `scaleY(${h.brake.toFixed(3)})`;
+    wheel.current!.style.transform = `translateX(${(-h.steer * 50).toFixed(1)}%)`;
     const b = c.ers / STORE;
     bat.current!.style.transform = `scaleX(${b.toFixed(3)})`;
     bat.current!.style.background = e.ctl.ers === 2 ? "#ffd21f" : e.ctl.ers === 0 ? "#25e06a" : "#e9edf2";
@@ -81,7 +81,7 @@ function Dash({ stage }: { stage: GameStage }) {
 /** Tyre temperature by colour, and how much of each is worn away. */
 function Tyres({ stage }: { stage: GameStage }) {
   useBeat(stage, 4);
-  const c = stage.me.car, r = RUBBER[c.tyre];
+  const me = stage.me, c = me.car, r = RUBBER[c.tyre], next = me.stint + 1 < me.plan.length && !me.finished && stage.play.session.weather.wet < 0.08 ? me.laps - c.age + me.plan[me.stint].laps : 0;
   const tint = (t: number) => { const k = t < r.lo ? (t - r.lo) / 30 : t > r.hi ? (t - r.hi) / 25 : 0; return k < 0 ? `color-mix(in srgb, #3f8cff ${Math.min(100, -k * 100)}%, #35c46a)` : `color-mix(in srgb, #ff3b20 ${Math.min(100, k * 100)}%, #35c46a)`; };
   return (
     <section aria-label="Tyres" className="flex items-center gap-3 bg-black/70 px-3 py-2.5 text-white">
@@ -95,6 +95,7 @@ function Tyres({ stage }: { stage: GameStage }) {
         <div className="mt-1 text-[12px] text-neutral-300">{c.age} {c.age === 1 ? "lap" : "laps"} old</div>
         <div className="mt-0.5 font-display text-[22px] font-bold tabular-nums">{Math.round((1 - Math.min(1, Math.max(...c.wear))) * 100)}%</div>
         <div className="text-[12px] text-neutral-300">tread left</div>
+        {next > 0 && <div className="mt-1 text-[12px] text-neutral-300">Stop: lap <b className="font-semibold text-white">{next}</b></div>}
       </div>
     </section>
   );
@@ -126,6 +127,7 @@ function Clock({ stage }: { stage: GameStage }) {
         })}
       </div>
       <div className="mt-1 flex justify-between text-[13px] tabular-nums text-neutral-300"><span>Best <b className="font-semibold text-white">{lapText(e.best?.time)}</b></span><span>Last <b className={`font-semibold ${e.last && !e.last.valid ? "text-neutral-500 line-through" : "text-white"}`}>{lapText(e.last?.time)}</b></span></div>
+      {session.entries.length === 1 && session.left !== null && <div className="mt-1 text-[13px] text-neutral-300">Time left <b className="font-semibold tabular-nums text-white"><Left s={session.left} /></b></div>}
       {e.timing && !e.valid && !e.finished && <div className="mt-1 text-[13px] font-semibold text-[#ff7a5c]">Lap won&apos;t count</div>}
       <span className="sr-only">{f.name}</span>
     </section>
@@ -162,17 +164,20 @@ function Board({ session, me, rows }: { session: Session; me: Entry; rows: numbe
 
 function Order({ stage, tall }: { stage: GameStage; tall: boolean }) {
   useBeat(stage, 4);
-  const { session } = stage.play, e = stage.me, race = session.setup.mode === "race";
+  const { session } = stage.play, e = stage.me;
   return (
     <section aria-label="Order" className="w-[214px]">
       <div className="flex items-end justify-between bg-black/75 px-3 pb-1.5 pt-1 text-white">
         <span className="font-display text-[40px] font-black leading-[0.95]">P{e.pos}<span className="text-[20px] text-neutral-400"> / {session.entries.length}</span></span>
-        {race && <span className="pb-0.5 text-right font-display text-[21px] font-bold leading-none">Lap {Math.min(session.setup.laps, e.laps + 1)}<span className="text-neutral-400"> / {session.setup.laps}</span></span>}
+        <span className="pb-0.5 text-right font-display text-[21px] font-bold leading-none tabular-nums">{session.left !== null ? <Left s={session.left} /> : <>Lap {Math.min(session.setup.laps, e.laps + 1)}<span className="text-neutral-400"> / {session.setup.laps}</span></>}</span>
       </div>
       <Board session={session} me={e} rows={tall ? 20 : 9} />
     </section>
   );
 }
+
+/** Time left in practice or qualifying. */
+const Left = ({ s }: { s: number }) => (s > 0 ? <>{Math.floor(s / 60)}:{String(Math.floor(s % 60)).padStart(2, "0")}</> : <span className="text-[17px]">Last lap</span>);
 
 /** Five red lights, as on the gantry, for cameras that cannot see it. */
 function Lights({ stage }: { stage: GameStage }) {
@@ -193,12 +198,14 @@ function Choked({ stage }: { stage: GameStage }) {
 
 function PitStatus({ stage }: { stage: GameStage }) {
   useBeat(stage, 8);
-  const e = stage.me;
-  if (stage.play.session.setup.mode !== "race" || (!e.pitRequested && e.pitService <= 0)) return null;
-  const service = e.pitService > 0;
+  const e = stage.me, p = e.pilot;
+  if (!e.pitRequested && !p) return null;
+  const tyre = <span className="inline-flex items-center gap-1.5"><span className="h-[13px] w-[13px] rounded-full border-[3px]" style={{ borderColor: COMPOUND[e.nextTyre] }} />{e.nextTyre[0] + e.nextTyre.slice(1).toLowerCase()}</span>;
   return (
-    <div className="bg-black/85 px-3 py-1.5 font-display text-[16px] font-bold tracking-wide text-white" role="status">
-      {service ? `IN BOX · ${e.pitService.toFixed(1)} s` : `PIT CALLED · ${e.nextTyre} · LIMITER ${e.fed.limiter ? "ON" : "OFF"}`}
+    <div className="flex items-center gap-3 bg-black/85 px-4 py-1.5 font-display text-[19px] font-bold text-white" role="status">
+      {p?.phase === "box" ? <><span className="w-[62px] text-[30px] leading-none tabular-nums">{(p.work - p.left).toFixed(1)}</span>{p.left > 0 ? tyre : "Waiting for a gap"}</>
+        : p ? <><span className="text-[30px] leading-none tabular-nums">{Math.round(e.car.speed * 3.6)}</span>{p.phase === "in" ? <>Pit lane {tyre}</> : "Out of the pits"}</>
+        : <>{e.auto ? "Into the pits" : "Box this lap"} {tyre}</>}
     </div>
   );
 }

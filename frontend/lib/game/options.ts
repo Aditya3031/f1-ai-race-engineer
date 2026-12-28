@@ -5,6 +5,7 @@ import type { Mode, Seat, Setup } from "./session";
 import { RACERS, racer, TEAMS } from "./teams";
 import type { Compound } from "./tyres";
 import type { Shower, SkyKind, WeatherPlan } from "./weather";
+import { SHOTS, sprintLaps, type Format, type Leg } from "./weekend";
 import { sunPosition } from "@/lib/replay/sun";
 
 export type WeatherChoice = "dry" | "cloudy" | "light" | "heavy" | "changing" | "drying";
@@ -14,6 +15,8 @@ export type Help = "easy" | "medium" | "hard";
 export interface Options {
   circuit: number;
   mode: Mode;
+  /** what belongs to a race weekend */
+  format: Format;
   /** race number of the driver whose seat the player takes */
   driver: number;
   laps: number;
@@ -33,7 +36,7 @@ export interface Options {
   tyre: Compound | null;
 }
 
-export const START: Options = { circuit: 63, mode: "trial", driver: 1, laps: 5, minutes: 15, rivals: 19, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: true, scaled: true, grid: 10, tyre: null };
+export const START: Options = { circuit: 63, mode: "trial", format: "race", driver: 1, laps: 5, minutes: 15, rivals: 19, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: true, scaled: true, grid: 10, tyre: null };
 
 /** Percent on the slider to the share of its grip a computer driver uses. */
 export const level = (strength: number) => 0.86 + 0.145 * (strength / 100);
@@ -64,18 +67,20 @@ export function epochOf(f: CircuitFacts, hour: Hour, lat: number, lon: number) {
 
 export function assists(help: Help): Assists { return { ...ASSISTS[help] }; }
 
-/** One player's session. `seed` makes it repeatable. */
-export function setupOf(o: Options, seed: number): { setup: Setup; me: number } {
-  const f = circuitFacts(o.circuit), race = o.mode === "race", me = racer(o.driver) ?? RACERS[0];
+/** One player's session. `seed` makes it repeatable; a weekend says which part of it this is and, after qualifying, who starts where. */
+export function setupOf(o: Options, seed: number, leg: Leg | null = null, order: number[] | null = null): { setup: Setup; me: number } {
+  const f = circuitFacts(o.circuit), mode: Mode = leg ? (leg === "qualifying" ? "qualifying" : "race") : o.mode, race = mode === "race", me = racer(o.driver) ?? RACERS[0];
+  const laps = leg === "qualifying" ? SHOTS : leg === "sprint" ? sprintLaps(o.laps) : mode === "qualifying" ? 0 : o.laps;
   let x = (seed % 2147483646) + 1;
   const rand = () => (x = (x * 48271) % 2147483647) / 2147483647;
   for (let i = 0; i < 5; i++) rand();
   // the grid: by team and driver with a little luck, as qualifying usually turns out
   const worth = (r: (typeof RACERS)[number]) => (TEAMS.find((t) => t.name === r.team)?.pace ?? 1) * r.skill.pace + (rand() - 0.5) * 0.008;
-  const count = o.mode === "trial" ? 0 : o.rivals, others = RACERS.filter((r) => r !== me).map((r) => ({ r, w: worth(r) })).sort((a, b) => b.w - a.w).slice(0, count).map((v) => v.r);
-  const seats: Seat[] = others.map((r) => ({ racer: r.number, human: false }));
+  const count = mode === "trial" ? 0 : o.rivals, others = RACERS.filter((r) => r !== me).map((r) => ({ r, w: worth(r) })).sort((a, b) => b.w - a.w).slice(0, count).map((v) => v.r);
+  let seats: Seat[] = others.map((r) => ({ racer: r.number, human: false }));
   const mine: Seat = { racer: me.number, human: true, assists: assists(o.help), tyre: o.tyre ?? undefined }, at = race ? Math.max(0, Math.min(seats.length, o.grid - 1)) : 0;
   seats.splice(at, 0, mine);
-  const seconds = race ? o.laps * (f.key === 7 ? 108 : f.key === 14 ? 74 : 95) : o.minutes * 60, share = race && o.scaled ? Math.min(6, Math.max(1, f.laps / o.laps)) : 1;
-  return { me: at, setup: { circuit: f.key, mode: o.mode, laps: o.laps, minutes: o.minutes, seats, weather: planWeather(o.weather, seconds, rand), level: level(o.strength), damage: o.damage ? 1 : 0, wear: share, burn: share, seed } };
+  if (order) seats = order.map((n) => (n === me.number ? mine : { racer: n, human: false }));
+  const lap = f.key === 7 ? 108 : f.key === 14 ? 74 : 95, seconds = race ? laps * lap : leg ? 4 * lap : o.minutes * 60, share = race && o.scaled ? Math.min(6, Math.max(1, f.laps / o.laps)) : 1;
+  return { me: seats.indexOf(mine), setup: { circuit: f.key, mode, laps, minutes: leg ? 0 : o.minutes, rule: leg === "sprint" ? false : undefined, seats, weather: planWeather(o.weather, seconds, rand), level: level(o.strength), damage: o.damage ? 1 : 0, wear: share, burn: share, seed } };
 }

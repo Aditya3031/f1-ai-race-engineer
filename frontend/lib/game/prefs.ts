@@ -8,7 +8,7 @@ const read = <T,>(key: string): T | null => { try { return JSON.parse(localStora
 const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private window */ } };
 
 const ONE_OF: Partial<Record<keyof Options, readonly unknown[]>> = {
-  circuit: CIRCUITS.map((c) => c.key), mode: ["trial", "practice", "qualifying", "race"], driver: RACERS.map((r) => r.number), weather: ["dry", "cloudy", "light", "heavy", "changing", "drying"],
+  circuit: CIRCUITS.map((c) => c.key), mode: ["trial", "practice", "qualifying", "race"], format: ["race", "quali", "sprint"], driver: RACERS.map((r) => r.number), weather: ["dry", "cloudy", "light", "heavy", "changing", "drying"],
   hour: ["morning", "afternoon", "sunset", "night"], help: ["easy", "medium", "hard"], line: ["off", "corners", "full"], tyre: [null, "SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"],
 };
 const RANGE: Partial<Record<keyof Options, [number, number]>> = { laps: [1, 78], minutes: [5, 60], rivals: [0, 19], strength: [0, 100], grid: [1, 20] };

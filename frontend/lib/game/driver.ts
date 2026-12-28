@@ -67,6 +67,9 @@ export class Driver {
   readonly plan = new Float32Array(AHEAD);
   /** never faster than this (behind another car, safety car, pit lane), m/s */
   cap = Infinity;
+  /** the way to the pit lane: metres beside the line to keep to, and the speed allowed */
+  bound: number | null = null;
+  ceiling = Infinity;
   /** how hard the car ahead makes it brake, m/s2 */
   capDec = 0;
   private mood = 0;
@@ -93,7 +96,7 @@ export class Driver {
 
   /** Speed profile for the road ahead: how fast each piece can be taken, worked back from the slowest. */
   look(car: Car, share: number) {
-    const { line, n } = this.track, on = this.where(car), i0 = on.i, can = this.can.set(car, share * car.gripNow()), { side, dist, gaps, plan } = this;
+    const { line, n } = this.track, on = this.where(car), i0 = on.i, can = this.can.set(car, share * car.gripSafe()), { side, dist, gaps, plan } = this;
     // where the path will be beside the racing line: from where it is now over to where it should be
     const away = Math.abs(this.goal) + Math.abs(this.off) + this.leaveL + this.leaveR > 0.02 || this.pressed;
     let far = -on.f * line.ds[i0];
@@ -187,7 +190,7 @@ export class Driver {
     this.here = this.drift = 0;
     this.look(car, this.skill.pace * (1 - 0.02 * this.skill.error * (1 + this.mood)) * (1 + 0.014 * this.bold));
     // glide to the wanted offset without jerks: gently back to the line, quickly to pass or to make room
-    const quick = this.pressed || this.hurry, slew = Math.min(v * 0.12, Math.max(quick ? 5.2 : 2.6, Math.abs(this.drift) + 1.5)), hard = (this.pressed ? 15 : quick ? 10 : 6) * TICK, want = Math.max(-slew, Math.min(slew, this.drift + (this.here - this.off) * (this.pressed ? 2.6 : 1.7))), step = Math.max(-hard, Math.min(hard, want - this.rate));
+    const quick = this.pressed || this.hurry, slew = Math.min(v * 0.12, Math.max(quick ? 5.2 : 2.6, Math.abs(this.drift) + 1.5)), hard = (this.pressed ? 15 : quick ? 10 : 6) * TICK, turn = this.back(hard / TICK * 0.85, v), want = turn ? turn * Math.max(5.2, slew) : Math.max(-slew, Math.min(slew, this.drift + (this.here - this.off) * (this.pressed ? 2.6 : 1.7))), step = Math.max(-hard, Math.min(hard, want - this.rate));
     this.rate += step;
     this.off += this.rate * TICK;
     this.push = step / TICK;
@@ -203,6 +206,25 @@ export class Driver {
     // running wide with the front tyres already doing all they can: only less speed helps
     if (this.wide > 0 && v > 12) { out.throttle *= Math.max(0, 1 - this.wide * 1.2); if (this.wide > 1.5) out.brake = Math.max(out.brake, Math.min(0.3, (this.wide - 1.5) * 0.12)); }
     return out;
+  }
+
+  /**
+   * Moving across the road takes time to stop: +1 or -1 when the car has to begin moving left or
+   * right now to be back over the white lines where the road ahead gets narrower.
+   */
+  private back(a: number, v: number) {
+    const { off, rate, on, track } = this, { line, n } = track;
+    if (Math.abs(off) < 0.6 && Math.abs(rate) < 1) return 0;
+    const top = 5, reach = v * 1.7, tl = Math.max(0, (top - rate) / a), tr = Math.max(0, (top + rate) / a);
+    let far = 0;
+    for (let i = on.i, m = 0; far < reach && m < 90; m += SKIP) {
+      const t = far / v, l = Math.min(t, tl), r = Math.min(t, tr);
+      if (off + rate * l + 0.5 * a * l * l + top * (t - l) < -Math.max(0, line.right[i]) - 0.35) return this.hi - off > 0.6 ? 1 : 0;
+      if (off + rate * r - 0.5 * a * r * r - top * (t - r) > Math.max(0, line.left[i]) + 0.35) return off - this.lo > 0.6 ? -1 : 0;
+      far += line.ds[i] + line.ds[i + 1 === n ? 0 : i + 1];
+      i = (i + SKIP) % n;
+    }
+    return 0;
   }
 
   /** sideways acceleration of the path against the racing line, m/s2 */
@@ -224,12 +246,15 @@ export class Driver {
 
   /** Throttle and brake that keep to the plan, `free` times as fast. */
   private pace(car: Car, out: Controls, free: number) {
-    const v = car.speed, x = Math.max(0, this.along * 0.06), reach = 2 * this.stride, now = Math.min(this.cap, free * this.speed(x)), next = Math.min(this.cap, free * this.speed(x + reach));
-    const drag = this.can.cd * v * v, dec = Math.max((now * now - next * next) / (2 * reach), this.capDec), over = car.u - now;
+    const v = car.speed, x = Math.max(0, this.along * 0.06), reach = 2 * this.stride, cap = Math.min(this.cap, this.ceiling), now = Math.min(cap, free * this.speed(x)), next = Math.min(cap, free * this.speed(x + reach));
+    const drag = this.can.cd * v * v, dec = Math.max((now * now - next * next) / (2 * reach), this.capDec, this.ceiling < v + 1 ? 21 : 0), over = car.u - now;
     out.brake = 0;
     out.throttle = 0;
     if (over > 0.25 || (dec > drag + 3 && over > -0.8)) out.brake = Math.max(0, Math.min(1, ((dec - drag + over * 7) * car.mass * R) / BRAKE));
     else out.throttle = Math.max(0, Math.min(1, 0.35 - over * 0.6));
+    // spinning wheels move nobody
+    const spin = Math.max(car.w[2], car.w[3]) * R - Math.max(0, car.u);
+    if (v < 12 && spin > 6) out.throttle = Math.min(out.throttle, Math.max(0.15, 0.9 - (spin - 6) * 0.1));
   }
 
   /**

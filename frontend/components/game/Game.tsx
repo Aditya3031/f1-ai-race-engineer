@@ -8,6 +8,7 @@ import { loadTrack } from "@/lib/game/load";
 import { assists, epochOf, setupOf, type Options } from "@/lib/game/options";
 import { saveLap } from "@/lib/game/records";
 import { Session } from "@/lib/game/session";
+import { classify, LEG_NAME, LEGS, runOut, type Leg, type Row } from "@/lib/game/weekend";
 import { GameStage } from "./engine/stage";
 import { VIEWS } from "./engine/eye";
 import { Hud } from "./hud/Hud";
@@ -31,7 +32,8 @@ export const keepQuality = (q: QualityName) => { try { localStorage.setItem(QKEY
 
 type Screen = "ready" | "drive" | "pause" | "over";
 
-export default function Game({ options, quality: asked, onExit }: { options: Options; quality?: QualityName | null; onExit: () => void }) {
+/** `onLeg` is told the result of every part of a weekend, the last one too. */
+export default function Game({ options, quality: asked, onExit, onLeg, exit }: { options: Options; quality?: QualityName | null; onExit: () => void; onLeg?: (leg: Leg, rows: Row[]) => void; exit?: string }) {
   const host = useRef<HTMLDivElement>(null), slot = useRef<HTMLDivElement>(null);
   const [load, setLoad] = useState<{ text: string; f: number } | null>({ text: "Loading the circuit", f: 0.08 });
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +43,8 @@ export default function Game({ options, quality: asked, onExit }: { options: Opt
   const [again, setAgain] = useState(0);
   const [quality, setQuality] = useState<QualityName | null>(asked ?? null);
   const [opt, setOpt] = useState(options);
+  // a weekend: which part of it this is, and the order qualifying has given
+  const legs = options.mode === "race" ? LEGS[options.format] : null, [part, setPart] = useState(0), leg = legs?.[part] ?? null, grid = useRef<number[] | null>(null);
   const audio = useRef<Audio | null>(null), now = useRef<Screen>("ready");
   now.current = screen;
 
@@ -59,7 +63,7 @@ export default function Game({ options, quality: asked, onExit }: { options: Opt
     (async () => {
       const q = quality ?? chosenQuality(), track = await loadTrack(opt.circuit);
       if (dead) return;
-      const { setup, me } = setupOf(opt, again * 7919 + Math.floor(Date.now() / 1000) % 100000), session = new Session(track, setup);
+      const { setup, me } = setupOf(opt, again * 7919 + Math.floor(Date.now() / 1000) % 100000, leg, grid.current), session = new Session(track, setup);
       input = new Input(loadMapping());
       const solo = new Solo(session, me, input), f = track.c.file;
       const s = await GameStage.create(el, track, solo, QUALITY[q], epochOf(track.facts, opt.hour, f.lat, f.lon), say);
@@ -110,7 +114,9 @@ export default function Game({ options, quality: asked, onExit }: { options: Opt
         if (session.phase !== "grid" || session.t > 2.2) stage.eye.crane = -1;
       }
       if (stage.me.finished && stage.eye.view !== "tv" && session.t - stage.me.finished > 1.2) stage.eye.view = "tv";
-      if (now.current === "drive" && (session.phase === "done" || (stage.me.finished && session.t - stage.me.finished > 7))) setScreen("over");
+      // in qualifying the others are only seconds behind
+      const wait = session.setup.mode === "race" ? 7 : 40;
+      if (now.current === "drive" && (session.phase === "done" || (stage.me.finished && session.t - stage.me.finished > wait))) setScreen("over");
     };
     stage.painters.add(watch);
     const away = () => { if (document.hidden && now.current === "drive") go("pause"); };
@@ -123,7 +129,16 @@ export default function Game({ options, quality: asked, onExit }: { options: Opt
     setOpt(n);
     if (run) { run.stage.guide.mode = n.line; run.stage.me.assists = assists(n.help); }
   };
-  const f = circuitFacts(opt.circuit);
+  const f = circuitFacts(opt.circuit), following = legs?.[part + 1];
+  /** The last cars come home, the result goes into the books, and the next part of the weekend is built. */
+  const settle = async () => {
+    const { session } = run!.solo;
+    run!.stage.paused = true;
+    await runOut(session);
+    const rows = classify(session, leg);
+    if (leg) onLeg?.(leg, rows);
+    if (leg === "qualifying") grid.current = rows.map((r) => r.racer);
+  };
 
   return (
     <div ref={host} className="fixed inset-0 select-none overflow-hidden bg-black text-neutral-100">
@@ -137,19 +152,24 @@ export default function Game({ options, quality: asked, onExit }: { options: Opt
           <div className="!absolute inset-0 opacity-60"><Photo src={photoOf(opt)} /></div>
           <div className="!absolute inset-0 bg-gradient-to-t from-[#070809] via-[#070809]/40 to-transparent" />
           <p className="font-display text-5xl font-black sm:text-7xl">{f.name}</p>
-          <p className="mt-1 text-lg text-neutral-300">{f.place}, {f.country}</p>
+          <p className="mt-1 text-lg text-neutral-300">{f.place}, {f.country}{legs && legs.length > 1 ? `. ${LEG_NAME[legs[part]]}` : ""}</p>
           <p className="mt-6 text-neutral-400" role="status">{load.text}</p>
           <div className="mt-3 h-1 w-full max-w-md bg-white/15"><div className="h-full origin-left bg-signal transition-transform duration-300" style={{ transform: `scaleX(${load.f})` }} /></div>
         </div>
       ) : null}
       {run && !load && (screen === "drive" || screen === "pause") && <Hud stage={run.stage} size={size} />}
-      {run && !load && screen === "ready" && <Ready options={opt} input={run.input} onGo={() => go("drive")} />}
+      {run && !load && screen === "ready" && <Ready options={opt} mode={run.solo.session.setup.mode} laps={run.solo.session.setup.laps} input={run.input} onGo={() => go("drive")} />}
       {run && screen === "pause" && (
         <Pause options={opt} quality={run.stage.q.name} view={run.stage.eye.view} onView={(v) => { run.stage.eye.view = v; }} onChange={change}
           onQuality={(q) => { keepQuality(q); setLoad({ text: "Changing the graphics", f: 0.1 }); setQuality(q); }}
           onResume={() => go("drive")} onRestart={() => { setLoad({ text: "Back to the start", f: 0.1 }); setAgain(again + 1); }} onExit={onExit} />
       )}
-      {run && screen === "over" && <Results session={run.solo.session} me={run.solo.me} onAgain={() => { setLoad({ text: "Back to the grid", f: 0.1 }); setAgain(again + 1); }} onExit={onExit} />}
+      {run && screen === "over" && (
+        <Results session={run.solo.session} me={run.solo.me} leg={leg} next={following ? `On to the ${LEG_NAME[following].toLowerCase()}` : undefined} exit={exit}
+          onNext={async () => { await settle(); setLoad({ text: "To the grid", f: 0.1 }); setPart(part + 1); setAgain(again + 1); }}
+          again={legs && legs.length > 1 ? "Again" : "Race again"} onAgain={onLeg ? undefined : () => { setLoad({ text: "Back to the start", f: 0.1 }); setAgain(again + 1); }}
+          onExit={async () => { if (onLeg && leg && !following) await settle(); onExit(); }} />
+      )}
     </div>
   );
 }

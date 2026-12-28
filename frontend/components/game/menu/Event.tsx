@@ -7,6 +7,7 @@ import type { Options } from "@/lib/game/options";
 import { recordOf } from "@/lib/game/records";
 import type { Mode } from "@/lib/game/session";
 import { racer } from "@/lib/game/teams";
+import { sprintLaps } from "@/lib/game/weekend";
 import { lapText } from "../hud/Hud";
 import { HELPS, LINES } from "../Pause";
 import { Big, Choice, Slide } from "../ui";
@@ -52,13 +53,14 @@ export function Event({ value: o, onChange, onStart, onBack }: { value: Options;
             ))}
           </div>
           {!race && <Choice label="Session" value={o.mode} options={(["trial", "practice", "qualifying"] as const).map((m) => [m, MODE[m]] as const)} onChange={(mode) => onChange({ mode })} />}
-          {race && <Choice label="Laps" value={o.laps} options={LAPS[o.circuit].map((n, i, a) => [n, i === a.length - 1 ? `${n}, full race` : String(n)] as const)} onChange={(laps) => onChange({ laps })} />}
+          {race && <Choice label="Weekend" value={o.format} options={[["race", "The race"], ["quali", "Qualifying and race"], ["sprint", `Qualifying, sprint and race`]]} onChange={(format) => onChange({ format })} />}
+          {race && <Choice label={o.format === "sprint" ? `Laps of the race; the sprint has ${sprintLaps(o.laps)}` : "Laps"} value={o.laps} options={LAPS[o.circuit].map((n, i, a) => [n, i === a.length - 1 ? `${n}, full race` : String(n)] as const)} onChange={(laps) => onChange({ laps })} />}
           {(o.mode === "practice" || o.mode === "qualifying") && <Choice label="Length" value={o.minutes} options={[[10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "60 min"]]} onChange={(minutes) => onChange({ minutes })} />}
           {o.mode !== "trial" && (
             <div className="grid gap-5 sm:grid-cols-2">
               <Slide label="Opponents" value={o.rivals} min={0} max={19} show={(v) => (v ? String(v) : "None")} onChange={(rivals) => onChange({ rivals, grid: Math.min(o.grid, rivals + 1) })} />
               <Slide label="Their pace" value={o.strength} min={0} max={100} step={5} show={(v) => `${strength(v)}, ${v}`} onChange={(v) => onChange({ strength: v })} />
-              {race && o.rivals > 0 && <Slide label="You start" value={Math.min(o.grid, o.rivals + 1)} min={1} max={o.rivals + 1} show={(v) => (v === 1 ? "On pole" : v === o.rivals + 1 ? "Last" : `From ${v}`)} onChange={(grid) => onChange({ grid })} />}
+              {race && o.format === "race" && o.rivals > 0 && <Slide label="You start" value={Math.min(o.grid, o.rivals + 1)} min={1} max={o.rivals + 1} show={(v) => (v === 1 ? "On pole" : v === o.rivals + 1 ? "Last" : `From ${v}`)} onChange={(grid) => onChange({ grid })} />}
             </div>
           )}
           <Choice label="Weather" value={o.weather} options={WEATHERS} onChange={(weather) => onChange({ weather })} />
@@ -81,7 +83,7 @@ export function Event({ value: o, onChange, onStart, onBack }: { value: Options;
         </div>
       </div>
       <div className="flex items-center gap-[2px] bg-gradient-to-t from-black/80 to-transparent px-6 pb-6 pt-3 sm:px-12 lg:pb-9">
-        <Big onClick={onStart}>{race ? "To the grid" : "Out on track"}</Big>
+        <Big onClick={onStart}>{race && o.format === "race" ? "To the grid" : race ? "To qualifying" : "Out on track"}</Big>
         <Big quiet onClick={onBack}>Back</Big>
         {me && <p className="ml-5 hidden text-[15px] text-neutral-200 sm:block">{me.name}, {me.team}</p>}
       </div>

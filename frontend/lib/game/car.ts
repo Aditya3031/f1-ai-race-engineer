@@ -214,6 +214,11 @@ export class Car {
 
   /** Most grip the tyres can give now against a perfect dry medium, for drivers who plan ahead. */
   gripNow() { return (this.grip[0] * this.wetG[0] + this.grip[1] * this.wetG[1] + this.grip[2] * this.wetG[2] + this.grip[3] * this.wetG[3]) / 4; }
+  /** The same for a careful driver: once one axle is much worse than the other, the car is only as good as that one. */
+  gripSafe() {
+    const f = (this.grip[0] * this.wetG[0] + this.grip[1] * this.wetG[1]) / 2, r = (this.grip[2] * this.wetG[2] + this.grip[3] * this.wetG[3]) / 2;
+    return (f + r) / 2 - 0.75 * Math.max(0, Math.abs(f - r) - 0.05);
+  }
 
   /** One sixtieth of a second. */
   tick(c: Controls, a: Assists, track: Track, air: Climate) {

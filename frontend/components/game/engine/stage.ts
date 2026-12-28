@@ -98,6 +98,15 @@ export class GameStage extends BaseStage {
     this.scene.add(field.group, this.effects.group, this.guide.mesh);
     this.sky.wind.set(6, -3);
     this.eye = new Eye(world.circuit, placeTowers(world.circuit, world.scenery.blockers, world.scenery.trees.canopy));
+    // television cameras on the pit wall: one beside the box, others along the lane
+    const { lane } = play.session;
+    if (lane) this.eye.booth = (at) => {
+      const p = play.session.entries[this.watching >= 0 ? this.watching : play.me]?.pilot;
+      if (!p || p.m < lane.limit[0] - 70 || p.m > lane.limit[1] + 60) return false;
+      const here = p.m > p.box - 48 && p.m < p.box + 26 ? p.box + 7.5 : 90 * Math.ceil((p.m + 4) / 90), j = Math.min(lane.n - 1, Math.round(here / 2)), off = -track.garageSide * 2.7, x = lane.x[j] - lane.ty[j] * off, y = lane.y[j] + lane.tx[j] * off;
+      at.set(x, world.circuit.ground(x, y) + 1.9, -y);
+      return true;
+    };
     this.ticker = new Ticker(() => {
       play.step();
       play.session.entries.forEach((e, i) => { if (!e.out) this.rigs[i].take(e.car); });

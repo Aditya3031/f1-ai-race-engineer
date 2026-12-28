@@ -14,24 +14,30 @@ def rbox(y0, y1, z0, z1, r, n=10):
 
 
 def mirrors():
+    """In real lengths, from photographs of both sides: the outer end stands further back, the housing is held by a plate that turns up beside it and by an upright below."""
     c = "Aerodynamics"
+    Y0, Y1, Z0, Z1 = 0.5265, 0.7355, 0.7010, 0.7620
+    skew = lambda P: P + np.stack([-0.194 * (P[..., 1] - 0.631), 0 * P[..., 1], 0 * P[..., 1]], -1)
+    X = 0.5690  # rear edge at mid span
     # housing: front rounded, open to the rear with the glass inside
     rows = []
-    Y0, Y1, Z0, Z1 = 0.5265, 0.7455, 0.7090, 0.7700
-    for x, i in ((0.6540, 0.0060), (0.6512, 0.0045), (0.6500, 0.0025), (0.6506, 0.0006), (0.6530, 0.0), (0.6700, 0.0), (0.7000, 0.0002), (0.7300, 0.0012), (0.7500, 0.0030), (0.7640, 0.0062), (0.7740, 0.0110), (0.7800, 0.0165), (0.7830, 0.0225), (0.7838, 0.0275)):
+    for x, i in ((0.0040, 0.0060), (0.0012, 0.0045), (0.0, 0.0025), (0.0006, 0.0006), (0.0030, 0.0), (0.0200, 0.0), (0.0500, 0.0002), (0.0800, 0.0012), (0.0980, 0.0030), (0.1110, 0.0062), (0.1200, 0.0110), (0.1255, 0.0165), (0.1284, 0.0225), (0.1292, 0.0275)):
         q = rbox(Y0 + i * 1.0, Y1 - i * 1.0, Z0 + i, Z1 - i, max(0.0022, 0.0125 - i * 0.35))
-        rows.append(np.column_stack([np.full(len(q), x), q]))
+        rows.append(skew(np.column_stack([np.full(len(q), X + x), q])))
     loft("Mirror housing", rows, c, "Paint", (False, True), True, 40)
-    inner = [np.column_stack([np.full(40, x), rbox(Y0 + i, Y1 - i, Z0 + i, Z1 - i, 0.0085)]) for x, i in ((0.6540, 0.0060), (0.6600, 0.0052), (0.6660, 0.0050))]
+    inner = [skew(np.column_stack([np.full(40, X + x), rbox(Y0 + i, Y1 - i, Z0 + i, Z1 - i, 0.0085)])) for x, i in ((0.0040, 0.0060), (0.0100, 0.0052), (0.0160, 0.0050))]
     sheet("Mirror housing, inside", np.array([np.vstack([r, r[:1]]) for r in inner]), c, "Black plastic", flip=False)
     q = rbox(Y0 + 0.005, Y1 - 0.005, Z0 + 0.005, Z1 - 0.005, 0.0085)
     m = q.mean(0)
-    G = np.stack([np.column_stack([0.6615 - 0.0016 * (1 - t**2) * np.ones(41), np.vstack([m + (q - m) * t, m + (q[:1] - m) * t])]) for t in np.linspace(0.02, 1, 10)])
+    G = skew(np.stack([np.column_stack([X + 0.0115 - 0.0016 * (1 - t**2) * np.ones(41), np.vstack([m + (q - m) * t, m + (q[:1] - m) * t])]) for t in np.linspace(0.02, 1, 10)]))
     sheet("Mirror glass", G, c, "Mirror", flip=normals(G)[4, 10, 0] > 0)
-    # stay to the chassis, blade on the chassis with a mark on it, stay to the sidepod
-    wing("Mirror stay", [(0.792, 0.548, 0.7190), (0.797, 0.40, 0.7195), (0.800, 0.200, 0.7195)], [(0.732, 0.548, 0.7190), (0.729, 0.40, 0.7195), (0.728, 0.200, 0.7195)], c, "Paint", 0.15, 0.0, 26, 40, 0.002)
-    plate("Mirror blade", [(0.7270, 0.6450), (0.7250, 0.7180), (0.7300, 0.7235), (0.7940, 0.7235), (0.8000, 0.7180), (0.8060, 0.6450)], 0.0085, c, "Paint", lambda a, b: np.stack([a, 0.1985 + 0.10 * np.maximum(0, 0.665 - b), b], -1))
-    plate("Mirror foot", [(0.6620, 0.6380), (0.6640, 0.6850), (0.7200, 0.6900), (0.7300, 0.7150), (0.7640, 0.7150), (0.7620, 0.6380)], 0.0055, c, "Paint", lambda a, b: np.stack([a, 0.5660 + 0 * a, b], -1))
+    # plate from the blade on the chassis outwards, turning up beside the housing
+    path = [(0.1985, 0.6880, 0.7205, 0.6400, 0), (0.2500, 0.6880, 0.7310, 0.6430, 0), (0.3000, 0.6880, 0.7385, 0.6450, 0), (0.3600, 0.6880, 0.7405, 0.6470, 0), (0.4200, 0.6880, 0.7390, 0.6490, 0), (0.4650, 0.6880, 0.7330, 0.6490, 0), (0.4850, 0.6895, 0.7285, 0.6480, 14), (0.4990, 0.6955, 0.7240, 0.6460, 40), (0.5070, 0.7060, 0.7200, 0.6440, 66), (0.5100, 0.7200, 0.7160, 0.6420, 85), (0.5105, 0.7400, 0.7120, 0.6400, 90), (0.5105, 0.7600, 0.7040, 0.6400, 90)]
+    up = [(0, -math.sin(math.radians(a)), math.cos(math.radians(a))) for *_, a in path]
+    wing("Mirror stay", [(x, y, z) for y, z, x, _, _ in path], [(x, y, z) for y, z, _, x, _ in path], c, "Paint", 0.062, 0.0, 26, 90, 0.002, up=up)
+    # black blade on the chassis with the team partner's sign on its inner face; black upright from the sidepod
+    plate("Mirror blade", [(0.7260, 0.6000), (0.7300, 0.6865), (0.7275, 0.6895), (0.6350, 0.6895), (0.6325, 0.6865), (0.6290, 0.6000)], 0.0050, c, "Black plastic", lambda a, b: np.stack([a, 0.2020 + 0.09 * (0.729 - a) * smooth(0.729, 0.63, a), b], -1))
+    plate("Mirror foot", [(0.6620, 0.6000), (0.6620, 0.7040), (0.5700, 0.7040), (0.5230, 0.6950), (0.5170, 0.6880), (0.5150, 0.6000)], 0.0050, c, "Black plastic", lambda a, b: np.stack([a, 0.6180 - 0.194 * (a - 0.61) * 0.5, b], -1))
 
 
 def cameras():
@@ -72,21 +78,36 @@ def cameras():
 
 def aerials():
     c = "Aerodynamics"
-    bar("Aerial", [(1.0950, 0.030, 0.670), (1.0930, 0.030, 0.780), (1.0890, 0.030, 0.888)], lambda k: 0.0014 - 0.0005 * k, c, "Black plastic", 12, mirror=False)
-    knobs("Aerial foot", Frame((1.0950, 0.030, 0.6765), (1, 0, 0), (0, 1, 0), (0, 0, 1)), [(0, 0, [(0.0060, -0.004), (0.0060, 0.0030), (0.0040, 0.0100), (0.0020, 0.0120)])], c, "Black plastic", 24)
-    # speed sensor and its wire frame in front of the TAG Heuer panel
+    for name, y in (("left", 0.030), ("right", -0.125)):
+        p, n = on_tub(1.118, y)
+        z = p[2]
+        bar(f"Aerial {name}", [(1.1180, y, z), (1.1160, y, z + 0.110), (1.1120, y, z + 0.218)], lambda k: 0.0014 - 0.0005 * k, c, "Black plastic", 12, mirror=False)
+        knobs(f"Aerial foot {name}", Frame((1.1180, y, z), (1, 0, 0), (0, 1, 0), (0, 0, 1)), [(0, 0, [(0.0110, -0.004), (0.0110, 0.0008), (0.0100, 0.0014), (0.0062, 0.0014), (0.0060, 0.0030), (0.0040, 0.0100), (0.0020, 0.0120)])], c, "Black plastic", 28)
+    # speed sensor with its wire frame, and behind it the sensor under a glass dome on a wedge-shaped foot
     x = 1.500
     z = 0.6315
     for s in (1, -1):
-        bar(f"Sensor frame {'left' if s > 0 else 'right'}", [(x - 0.018, s * 0.036, z - 0.004), (x - 0.008, s * 0.028, z + 0.050), (x + 0.006, s * 0.017, z + 0.108), (x + 0.013, s * 0.009, z + 0.128), (x + 0.018, 0.0, z + 0.134)], 0.0016, c, "Metal", 12, n=40, mirror=False)
-    bar("Pitot stem", [(x - 0.004, 0, z - 0.004), (x - 0.002, 0, z + 0.060), (x + 0.004, 0, z + 0.112), (x + 0.012, 0, z + 0.121), (x + 0.050, 0, z + 0.122)], 0.0021, c, "Metal", 14, n=50, mirror=False)
-    f = Frame((x - 0.050, 0, 0.6405), (1, 0, 0), (0, 1, 0), (0, 0, 1))
-    knobs("Sensor dome", f, [(0, 0, [(0.0200, -0.010), (0.0196, 0.0010), (0.0165, 0.0052), (0.0105, 0.0088), (0.0045, 0.0100), (0.0004, 0.0102)])], c, "Metal", 40)
+        q = Curve([(x - 0.026, s * 0.036, z - 0.004), (x - 0.016, s * 0.029, z + 0.052), (x - 0.004, s * 0.019, z + 0.112), (x + 0.004, s * 0.010, z + 0.138), (x + 0.010, 0.0, z + 0.147)])
+        bar(f"Sensor frame {'left' if s > 0 else 'right'}", q.even(16), 0.0016, c, "Metal", 12, n=40, mirror=False)
+    bar("Pitot stem", Curve([(x + 0.008, 0, z - 0.004), (x + 0.009, 0, z + 0.060), (x + 0.011, 0, z + 0.118), (x + 0.020, 0, z + 0.131), (x + 0.040, 0, z + 0.1335), (x + 0.108, 0, z + 0.1335)]).even(24), 0.0021, c, "Black plastic", 14, n=70, mirror=False)
+    bar("Pitot tip", [(x + 0.090, 0, z + 0.1335), (x + 0.114, 0, z + 0.1335)], 0.0024, c, "Metal", 14, n=6, mirror=False)
+    p, n = on_tub(1.388, 0.0)
+    f = Frame((1.388, 0, p[2] + 0.0075), (1, 0, 0), (0, 1, 0), (0, 0, 1))
+    knobs("Sensor dome ring", f, [(0, 0, [(0.0232, -0.010), (0.0232, 0.0008), (0.0224, 0.0016), (0.0206, 0.0016), (0.0200, 0.0004)])], c, "Metal", 48)
+    knobs("Sensor dome", f, [(0, 0, [(0.0204, -0.002), (0.0196, 0.0040), (0.0165, 0.0084), (0.0105, 0.0118), (0.0045, 0.0131), (0.0004, 0.0133)])], c, "Glass black", 48)
+    rows = []
+    for a, w, h in ((-0.024, 0.0240, 0.0002), (-0.022, 0.0262, 0.0062), (0.0, 0.0300, 0.0078), (0.030, 0.0295, 0.0062), (0.060, 0.0285, 0.0040), (0.068, 0.0280, 0.0030), (0.0705, 0.0272, 0.0002)):
+        q, n = on_tub(1.388 + a, 0.0)
+        g = np.linspace(0, PI, 34)
+        k = np.abs(np.sin(g)) ** 0.22 * np.sign(np.sin(g) + 1e-12)
+        rows.append(np.column_stack([np.full(34, 1.388 + a), np.sign(np.cos(g)) * np.abs(np.cos(g)) ** 0.35 * w, q[2] - 0.0015 + k * (h + 0.0015) - 0.28 * (np.cos(g) * w) ** 2]))
+    P = np.array(rows)
+    sheet("Sensor foot", P, c, "Paint", flip=normals(P)[3, 17, 2] < 0, mirror=False, angle=28)
 
 
-def on_tub(x, y):
+def on_tub(x, y, skin="tub"):
     """point and outward normal on the top of the survival cell"""
-    t = body.S["tub"]
+    t = body.S[skin]
     u = t.u_at(x, t.col(1))
     v = np.linspace(0, t.col(4), 400)
     P = t.on(np.full(400, float(u)), v)
@@ -102,20 +123,41 @@ def on_tub(x, y):
 
 def chassis_top():
     c = "Bodywork"
-    # two small intakes on the number
-    rows = []
-    for x, w, h in ((1.6620, 0.0180, 0.0008), (1.6560, 0.0195, 0.0060), (1.6480, 0.0205, 0.0100), (1.6380, 0.0210, 0.0118), (1.6240, 0.0212, 0.0122)):
-        g = np.linspace(0, PI, 30)
-        p, n = on_tub(x, 0.075)
-        rows.append(np.column_stack([np.full(30, x), 0.075 + np.sign(np.cos(g)) * np.abs(np.cos(g)) ** 0.5 * w, p[2] - 0.0012 + np.abs(np.sin(g)) ** 0.6 * h]))
-    P = np.array(rows)
-    s = Skin(P, (1e-6, 1e-6))
-    P = s.at(np.linspace(0, 1, 30), np.linspace(0, 1, 60))
-    sheet("Chassis intake", P, c, "Paint", flip=normals(P)[15, 30, 2] < 0, solid=0.0012)
-    p, n = on_tub(1.6265, 0.075)
-    plate("Chassis intake, dark", [(-0.0195, 0.0), (0.0195, 0.0), (0.0190, 0.0085), (-0.0190, 0.0085)], 0.0006, c, "Dark", lambda a, b: np.stack([np.full_like(a, 1.6285), 0.075 + a, p[2] + b], -1))
-    # fixing points with a red ring behind the nose
-    p, n = on_tub(1.848, 0.1395)
+    # two small intakes beside the number: a low mouth facing forwards, the skin behind it falls back to the chassis (photos 12, 48)
+    import fit
+    g = np.linspace(-2.6, 3.2, 4000)
+    x0, y0 = float(np.interp(1.629, fit.x_real(g), g)), 0.0605
+    t = np.linspace(1, -1, 71)
+    tub = body.S["tub"]
+
+    def top_z(x, y):
+        """height of the chassis top"""
+        Q = tub.on(np.full(1200, float(tub.u_at(x, 0.2))), np.linspace(0, 1, 1200))
+        Q = Q[: int(np.argmax(Q[:, 1] > 0.115))]
+        return np.interp(y, Q[:, 1], Q[:, 2])
+
+    def hood(d, w, h, sink=0.0, soft=0.0):
+        """one section d behind the mouth, standing on the chassis: boxy at the mouth, a gentle swell behind it"""
+        y = y0 + t * w
+        z = top_z(x0 - d, y)
+        f = (1 - np.abs(t) ** 6.0) ** 0.52
+        f = f + (np.cos(t * PI / 2) ** 2 - f) * soft
+        return np.column_stack([np.full(len(t), x0 - d), y, z - sink + f * h])
+
+    # inside, a rounded lip, and the skin running out behind it
+    form = tab([(0.0, 0.0212, 0.0131, 0), (0.0060, 0.0213, 0.0132, 0.02), (0.0140, 0.0217, 0.0127, 0.12), (0.0230, 0.0221, 0.0117, 0.24), (0.0330, 0.0226, 0.0098, 0.65), (0.0440, 0.0231, 0.0074, 0.88), (0.0560, 0.0235, 0.0048, 1), (0.0690, 0.0238, 0.0024, 1), (0.0820, 0.0240, 0.0008, 1), (0.0940, 0.0240, 0.0, 1)])
+    rows = [(d, 0.0200 - 0.0333 * d, 0.0119 - 0.06 * d, 0) for d in np.linspace(0.030, 0.0010, 12)]
+    rows += [(0.0008 - 0.0008 * math.sin(a), 0.0206 - 0.0006 * math.cos(a), 0.0125 - 0.0006 * math.cos(a), 0) for a in np.linspace(0, PI, 11)]
+    rows += [(d, *form(np.array([d]))[0]) for d in np.linspace(0.0014, 0.094, 64)]
+    P = np.array([hood(d, w, h, 0.0004, min(1, max(0, q))) for d, w, h, q in rows])
+    sheet("Chassis intake", P, c, "Paint", flip=normals(P)[60, 35, 2] < 0)
+    Q = np.array([hood(d, w, h, 0.0007) for d, w, h in ((0.0295, 0.0192, 0.0102), (0.0150, 0.0194, 0.0108), (0.0060, 0.0196, 0.0112))])
+    sheet("Chassis intake, inside", Q, c, "Dark", flip=normals(Q)[1, 30, 2] > 0)
+    B = hood(0.0290, 0.0192, 0.0102, 0.0007)
+    m = B.mean(0)
+    sheet("Chassis intake, dark", np.array([m + (B - m) * t for t in np.linspace(0, 1, 5)]), c, "Dark", flip=False)
+    # fixing points with a red ring at the rear end of the nose
+    p, n = on_tub(1.8465, 0.1370, "nose")
     a = np.cross(n, (1, 0, 0))
     a /= np.linalg.norm(a)
     f = Frame(p, a, np.cross(n, a), n)
@@ -123,19 +165,6 @@ def chassis_top():
     knobs("Jack point ring L", f, [(0, 0, [(0.0135, -0.003), (0.0135, 0.0006), (0.0128, 0.0010), (0.0082, 0.0010), (0.0078, 0.0004), (0.0078, -0.010)])], c, "Red ring", 48)
     m = A(1, -1, 1)
     knobs("Jack point ring R", Frame(p * m, a * m, -np.cross(n, a) * m, n * m), [(0, 0, [(0.0135, -0.003), (0.0135, 0.0006), (0.0128, 0.0010), (0.0082, 0.0010), (0.0078, 0.0004), (0.0078, -0.010)])], c, "Red ring", 48)
-    # medical light on the right of the cockpit's front
-    p, n = on_tub(1.056, 0.105)
-    knobs("Warning light", Frame(p, (1, 0, 0), (0, 1, 0), n), [(0, 0, [(0.0068, -0.002), (0.0068, 0.0016), (0.0060, 0.0024), (0.0040, 0.0046), (0.0004, 0.0054)])], c, "LED blue", 28)
-    # screws
-    pts, nn = [], []
-    for x in (1.878,):
-        for y in (0.020, 0.060, 0.098):
-            q, n = on_tub(x, y)
-            pts.append(q), nn.append(n)
-    for x, y in ((1.560, 0.045), (1.470, 0.062), (1.400, 0.062), (1.700, 0.110), (1.600, 0.125), (1.300, 0.150), (1.150, 0.165), (1.000, 0.180)):
-        q, n = on_tub(x, y)
-        pts.append(q), nn.append(n)
-    screws("Chassis screws", pts, nn, c, 0.0032)
 
 
 def body_screws():
@@ -166,62 +195,94 @@ def body_screws():
 def ducts():
     """what is seen inside the openings"""
     c = "Bodywork"
-    # airbox: the front of the roll hoop cover rolls into a rounded mouth, then a throat to the engine and two struts
+    # airbox: the front of the roll hoop cover rolls into a rounded mouth; the ring stands on two struts with open space beneath
     co = body.S["cover"]
-    u = co.u_at(-0.0552, 0.2)
-    E = co.on(np.full(700, float(u)), np.linspace(0, 1, 700))
-    n = 150
-    E = Curve(E).even(n)
+    x0 = -0.0552
+    E = co.on(np.full(900, float(co.u_at(x0, 0.2))), np.linspace(0, 1, 900))
+    ce, w, h, r = A(0, 0.9365), 0.0830, 0.0565, 0.0430
+    zf, zb = 0.905, 0.8720  # the ring leaves the flank here and closes underneath
+
+    def turn(P):
+        """evenly by angle around the middle of the mouth, from the top (0) to the bottom (pi)"""
+        a = np.arctan2(P[:, 0], P[:, 1] - ce[1])
+        g = np.linspace(0, PI, 260)
+        return np.column_stack([np.interp(g, a, P[:, 0]), np.interp(g, a, P[:, 1])])
+
+    e = E[E[:, 2] > zf][:, 1:]
+    p0, k0 = e[-1], (e[-1] - e[-12]) / np.linalg.norm(e[-1] - e[-12])
+    t = np.linspace(0, 1, 120)[1:, None]
+    p3 = A(0.042, zb)
+    curl = (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * (p0 + k0 * 0.024) + 3 * (1 - t) * t**2 * (p3 + A(0.030, 0)) + t**3 * p3
+    B = turn(np.vstack([e, curl, np.column_stack([np.linspace(p3[0], 0, 40)[1:], np.full(39, zb)])]))
     # mouth: a rounded box
-    g = np.linspace(PI / 2, -PI / 2, 400)
-    w, z0, z1 = 0.0865, 0.8455, 1.0000
-    c_, s_ = np.cos(g), np.sin(g)
-    O = np.column_stack([np.zeros(400), np.abs(c_) ** 0.62 * w * (1 - 0.05 * (s_ < 0) * np.abs(s_)), (z0 + z1) / 2 + np.sign(s_) * np.abs(s_) ** 0.62 * (z1 - z0) / 2])
-    k = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(O, axis=0), axis=1))])
-    L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(E, axis=0), axis=1))])
-    # points of the mouth that lie opposite the points of the edge
-    q = tab([(0, 0), (0.42, 0.44), (0.62, 0.65), (1.0, 0.85)])(L / L[-1])[:, 0] * k[-1]
-    # below the mouth the edge goes on along the deck to the middle
-    m = 60
-    deck = np.column_stack([np.full(m, -0.0552), np.linspace(E[-1, 1], 0, m + 1)[1:], np.zeros(m)])
-    deck[:, 2] = headrest_top(deck[:, 1]) - 0.012 * smooth(0, 0.12, np.linspace(0, 1, m)) - 0.004
-    E2 = np.vstack([E, deck])
-    q = np.concatenate([q, np.linspace(q[-1], k[-1], m + 1)[1:]])
-    M = np.column_stack([np.zeros(n + m), np.interp(q, k, O[:, 1]), np.interp(q, k, O[:, 2])])
-    t = np.linspace(0, 1, 44)
-    gap = np.linalg.norm((E2 - M)[:, 1:], axis=1)
-    low = smooth(0.90, 0.80, E2[:, 2])
-    G = np.zeros((n + m, 44, 3))
-    for i in range(n + m):
-        yz = E2[i, 1:] + (M[i, 1:] - E2[i, 1:]) * t[:, None]
-        # round nose of the lip next to the mouth, level where it meets the cover
-        rise = np.sin(np.minimum(1, t / 0.55) * PI / 2) ** 1.3 * np.sqrt(np.maximum(0, 1 - np.maximum(0, (t - 0.55) / 0.45) ** 2.4))
-        fwd = lerp(0.0085, 0.0200, low[i])
-        G[i] = np.column_stack([-0.0552 + rise * fwd - 0.006 * t**6, yz])
-        if low[i] > 0.5 and i >= n:
-            G[i, :, 0] += 0.018 * (1 - t) ** 2 * smooth(0, 0.35, (i - n) / m)
-    # no crease from the corner at the deck: smoother and smoother towards the mouth
-    for s in (3, 6, 10, 16):
-        w = np.exp(-((np.arange(-3 * s, 3 * s + 1) / s) ** 2) / 2)
-        w /= w.sum()
-        a = np.concatenate([G[3 * s:0:-1] * A(1, -1, 1), G, G[-2:-3 * s - 2:-1] * A(1, -1, 1)])
-        B = np.apply_along_axis(lambda v: np.convolve(v, w, "valid"), 0, a)
-        f = (smooth(0.02, 0.5, t) * (1 - smooth(0.72, 0.95, t)))[None, :, None] * low[:, None, None]
-        G = lerp(G, B, f)
-    sheet("Airbox mouth", G, c, "Paint", flip=normals(G)[60, 20, 0] < 0)
-    ce = A(0, 0.925)
-    rows = [np.column_stack([np.full(n + m, x), ce + (M[:, 1:] - ce) * f]) for x, f in ((-0.0612, 1.0), (-0.0650, 0.992), (-0.0800, 0.975), (-0.1200, 0.94), (-0.1800, 0.88), (-0.2700, 0.79), (-0.3700, 0.69), (-0.4600, 0.60))]
+    g = np.linspace(0, PI / 2, 60)
+    M = turn(np.vstack([[(0, ce[1] + h)], np.column_stack([w - r + r * np.sin(g), ce[1] + h - r + r * np.cos(g)]), np.column_stack([w - r + r * np.cos(g), ce[1] - h + r - r * np.sin(g)]), [(0, ce[1] - h)]]))
+    n, t = len(B), np.linspace(0, 1, 40)
+    rise = np.sin(np.minimum(1, t / 0.55) * PI / 2) ** 1.3 * np.sqrt(np.maximum(0, 1 - np.maximum(0, (t - 0.55) / 0.45) ** 2.4))
+    G = np.zeros((n, 40, 3))
+    for i in range(n):
+        G[i] = np.column_stack([x0 + 0.0085 * rise - 0.006 * t**6, B[i] + (M[i] - B[i]) * t[:, None]])
+    sheet("Airbox mouth", G, c, "Paint", flip=normals(G)[20, 20, 0] < 0)
+    rows = [np.column_stack([np.full(n, x), ce + (M - ce) * f]) for x, f in ((-0.0612, 1.0), (-0.0650, 0.992), (-0.0800, 0.975), (-0.1200, 0.95), (-0.1800, 0.92), (-0.2700, 0.88), (-0.3700, 0.84), (-0.4600, 0.80))]
     P = np.array(rows)
-    sheet("Airbox throat", P, c, "Carbon satin", flip=np.sum(normals(P)[2, 60] * (P[2, 60] - A(-0.08, 0, 0.925))) > 0)
+    sheet("Airbox throat", P, c, "Carbon satin", flip=np.sum(normals(P)[2, 60] * (P[2, 60] - A(-0.08, *ce))) > 0)
     b_ = P[-1][:, 1:]
     plate("Airbox filter", np.vstack([b_, (b_ * A(-1, 1))[-2:0:-1]])[::4], 0.004, c, "Dark", lambda a, b: np.stack([np.full_like(a, -0.452), a, b], -1), False)
-    bar("Airbox strut", [(-0.085, 0.056, 0.846), (-0.105, 0.034, 0.920), (-0.120, 0.010, 1.000)], 0.01, c, "Carbon satin", 24, chordwise=(0.050, 0.0090), n=24)
+    bar("Airbox strut", [(-0.085, 0.050, 0.878), (-0.105, 0.037, 0.937), (-0.120, 0.026, 0.996)], 0.01, c, "Carbon satin", 24, chordwise=(0.050, 0.0070), n=24)
+    # underside of the ring, running back and down into the wall behind the struts
+    k = np.nonzero(B[:, 1] < zf + 0.004)[0]
+    L = B[k]
+    T = np.gradient(L, axis=0)
+    T /= np.linalg.norm(T, axis=1, keepdims=True)
+    out = np.column_stack([T[:, 1], -T[:, 0]])
+    out *= np.sign(np.sum(out * (L - ce), 1))[:, None]
+    grow = smooth(0, 0.30, np.linspace(0, 1, len(k)))[:, None]
+    flank = lambda x, z: np.interp(z, *(lambda q: (q[::-1, 2], q[::-1, 1]))(co.on(np.full(300, float(co.u_at(x, 0.4))), np.linspace(0.02, 1, 300))[60:]))
+    rows = []
+    for a in np.linspace(0, PI / 2, 9):
+        rows.append(np.column_stack([np.full(len(k), x0 - 0.009 * (1 - math.cos(a))), L + out * grow * 0.0085 * math.sin(a)]))
+    low = rows[-1][:, 1:]
+    for x in np.linspace(-0.075, -0.185, 14):
+        rows.append(np.column_stack([np.full(len(k), x), low]))
+    R_ = 0.040
+    for a in np.linspace(0, PI / 2, 14)[1:]:
+        q = low - A(0, 1) * R_ * (1 - math.cos(a))
+        rows.append(np.column_stack([np.full(len(k), -0.185 - R_ * math.sin(a)), q]))
+    for d in np.linspace(0, 0.13, 14)[1:]:
+        rows.append(np.column_stack([np.full(len(k), -0.225), rows[22 + 13][:, 1:] - A(0, 1) * d]))
+    P = np.array(rows)
+    for i in range(10, len(P)):  # the wall is as wide as the space between the struts
+        f = flank(P[i, 0, 0], P[i, 0, 2]) - 0.008
+        P[i, :, 1] *= 1 + (f / P[i, 0, 1] - 1) * (P[i, :, 1] / P[i, 0, 1]) ** 2
+    sheet("Airbox underside", P, c, "Paint", flip=normals(P)[15, -10, 2] > 0)
+    # inner faces of the two struts with their rounded front edge
+    xs = np.concatenate([[x0, -0.0610, -0.0680], np.linspace(-0.076, -0.236, 40)])
+    vs = np.linspace(0, 1, 900)
+    row = []
+    for x in xs:
+        q = co.on(np.full(900, float(co.u_at(x, 0.4))), vs)
+        z = q[:, 2]
+        j = np.nonzero(z > 0.915)[0][-1]
+        q = Curve(q[j:]).even(140)
+        row.append(q)
+    S_ = np.array(row)
+    N_ = normals(S_)
+    N_ *= np.sign(N_[20, 60, 1])
+    I_ = S_ - N_ * 0.0165
+    a, b, d0, d1 = S_[0], I_[2], S_[0] - S_[1], I_[2] - I_[4]
+    d0, d1 = (d / np.linalg.norm(d, axis=1, keepdims=True) * 0.0120 for d in (d0, d1))
+    s_ = np.linspace(0, 1, 13)[:, None, None]
+    nose = (1 - s_) ** 3 * a + 3 * (1 - s_) ** 2 * s_ * (a + d0) + 3 * (1 - s_) * s_**2 * (b + d1) + s_**3 * b
+    P = np.concatenate([nose, I_[3:]])
+    p = Panel(P, 1 if normals(P)[30, 60, 1] < 0 else -1)
+    p.cut(lambda V: -poly(V, body.HOLE, 0.006)).rim(0.003, 0.008, only=p.ncut, steps=4)
+    p.put("Roll hoop strut", c, "Paint")
     # sidepod: cores behind the slot under the lip and behind the upright opening
     plate("Radiator, slot", [(0.318, 0.562), (0.500, 0.576), (0.520, 0.600), (0.505, 0.638), (0.318, 0.640)], 0.010, c, "Radiator", lambda a, b: np.stack([0.850 - 0.5 * (b - 0.556), a, b], -1))
     plate("Radiator, upright", [(0.246, 0.300), (0.283, 0.300), (0.286, 0.530), (0.246, 0.530)], 0.010, c, "Radiator", lambda a, b: np.stack([0.735 - 0.10 * (b - 0.3), a, b], -1))
-    for k in range(5):
-        x = -0.485 - k * 0.047
-        plate(f"Louvre blade {k + 1}", [(x + 0.020, 0.726), (x + 0.014, 0.664), (x - 0.026, 0.664), (x - 0.020, 0.726)], 0.0016, c, "Paint carbon", lambda a, b, x=x: np.stack([a, 0.352 - 0.55 * (x + 0.012 - a) * 0.9 - 0.008, b], -1))
+    # cooling louvres: each one a ramp from the wall down to its open front end
+    for k, x in enumerate(body.LOUVRES):
+        plate(f"Louvre ramp {k + 1}", [(x - 0.006, 0.7225), (x - 0.006, 0.6735), (x - 0.0615, 0.6735), (x - 0.0615, 0.7225)], 0.0014, c, "Carbon satin", lambda a, b, x=x: np.stack([a, body.wall(a, b) - 0.0012 - 0.024 * np.clip((a - x + 0.0600) / 0.060, 0, 1) ** 1.15, b], -1))
 
 
 def headrest_top(y):

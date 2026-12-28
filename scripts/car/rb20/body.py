@@ -26,6 +26,16 @@ NOSE = table([
     (1.780, "0,57.3 6.4,57.2 11.6,56.9 14.4,55.0 15.3,45.4 14.9,32.8 12.6,30.0 7.0,29.6 0,29.6"),
 ])
 
+# widest place of each section, m, measured on a photograph taken straight onto the nose (scale from a front view of the whole car)
+WIDE = {3.114: 0.0900, 3.110: 0.0940, 3.090: 0.1030, 3.050: 0.1090, 2.950: 0.1110, 2.800: 0.1175, 2.600: 0.1280, 2.300: 0.1385, 2.000: 0.1450, 1.780: 0.1540}
+# joints in real x 1.838 (to the survival cell, behind the red jack rings) and 2.475 (front section of the nose)
+# side opening behind the airbox struts; front edges of the four cooling louvres (photos 10 and 58)
+HOLE = [(-0.122, 0.822), (-0.118, 0.775), (-0.178, 0.775), (-0.166, 0.808)]
+LOUVRES = (-0.4600, -0.5275, -0.5950, -0.6615)
+WALL = []
+wall = lambda x, z: WALL[-1](x, z)
+JOINT, SEAM = 1.8130, 2.4530
+
 # ---- survival cell from the nose joint to behind the cockpit rim
 TUB = table([
     (2.000, "0,52.5 5.8,52.4 10.4,52.0 12.9,50.2 13.7,41.8 13.3,32.4 11.3,29.9 6.2,29.4 0,29.4"),
@@ -39,6 +49,15 @@ TUB = table([
     (0.550, "0,66.5 9.0,66.5 17.6,66.4 23.9,65.7 25.0,52.0 24.8,32.0 22.6,26.0 12.8,25.0 0,25.0"),
     (0.250, "0,66.3 9.0,66.3 17.6,66.3 23.9,65.7 25.0,51.0 24.8,30.0 22.6,22.0 12.8,21.0 0,21.0"),
 ])
+
+# the flat top ahead of the cockpit lies 8 mm higher than drawn (photos 10, 48 and 58)
+for _row in TUB:
+    _row[:4, 2] += 0.008 * smooth(1.75, 1.45, _row[0, 0]) * smooth(0.70, 0.95, _row[0, 0]) * A(1, 1, 1, 0.55)
+
+# towards the cockpit and beside it the top lies 2 cm lower than drawn (photos 10, 12, 48, 58)
+RIM = lambda x: -0.0205 * smooth(1.300, 1.075, x) * smooth(0.10, 0.27, x)
+for _row in TUB:
+    _row[:5, 2] += float(RIM(_row[0, 0])) * A(1, 1, 1, 1, 0.45)
 
 # ---- engine cover above the gulley: ridge ... shoulder ... waist ... bottom of the gulley
 COVER = table([
@@ -96,6 +115,12 @@ POD = table([
 ])
 NO = {n: i for i, n in enumerate(NAMES)}
 
+for _t in (NOSE, TUB):
+    for _row in _t:
+        for _x, _w in WIDE.items():
+            if abs(_row[0, 0] - _x) < 1e-6:
+                _row[:, 1] *= _w / _row[:, 1].max()
+
 # cockpit opening seen from above (x, half width)
 OPENING = [(-0.4, -0.5), (-0.4, 0.262), (0.42, 0.262), (0.44, 0.2605), (0.48, 0.2495), (0.55, 0.2315), (0.60, 0.2180), (0.65, 0.2045), (0.70, 0.1920), (0.75, 0.1795), (0.79, 0.1640), (0.812, 0.146), (0.834, 0.126), (0.850, 0.103), (0.862, 0.070), (0.869, 0.035), (0.871, 0.0), (0.871, -0.5)]
 
@@ -136,24 +161,27 @@ def build():
     u = np.concatenate([np.linspace(0, n.u_at(3.05), 26)[:-1], rows(n, 3.05, 1.8, 0.008)])
     P = n.at(u, cols(n, 0, 8, 0.004))
     q = Panel(P, outward(P, (2.4, 0, 0.35)))
-    q.cut(lambda V: V[:, 0] - 1.8962).rim(0.0008, 0.012)
+    q.cut(lambda V: V[:, 0] - SEAM - 0.0006).rim(0.0005, 0.010)
     # air for the driver: a small opening in the black tip
-    q.cut(lambda V: np.where(V[:, 2] > 0.2, -poly(np.abs(V), [(3.036, -0.02), (3.036, 0.0085), (3.012, 0.0125), (3.012, -0.02)], 0.0025, (0, 1)), 0.05)).rim(0.0015, 0.02, only=q.ncut)
+    q.cut(lambda V: np.where(V[:, 2] > 0.2, -poly(np.abs(V), [(3.034, -0.02), (3.034, 0.0095), (2.992, 0.0175), (2.992, -0.02)], 0.0025, (0, 1)), 0.05)).rim(0.0015, 0.02, only=q.ncut)
+    q.put("Nose tip", "Chassis", "Paint")
+    q = Panel(P, outward(P, (2.4, 0, 0.35)))
+    q.cut(lambda V: SEAM - 0.0006 - V[:, 0]).rim(0.0005, 0.010)
+    q.cut(lambda V: V[:, 0] - JOINT - 0.0012).rim(0.0008, 0.012, only=q.ncut)
     q.put("Nose", "Chassis", "Paint")
     # ---------------- survival cell
     P = t.at(rows(t, 1.96, 0.27, 0.008), cols(t, 0, 8, 0.005))
     q = Panel(P, outward(P, (1.0, 0, 0.45)))
-    q.cut(lambda V: 1.8938 - V[:, 0]).rim(0.0008, 0.012)
+    q.cut(lambda V: JOINT - 0.0012 - V[:, 0]).rim(0.0008, 0.012)
     q.cut(lambda V: np.where(V[:, 2] > 0.5, -poly(np.abs(V) * A(0, 1, 1) + V * A(1, 0, 0), OPENING, axes=(0, 1)), 0.05))
     q.rim(0.006, 0.030, only=q.ncut, steps=7)
     q.put("Survival cell", "Chassis", "Paint")
     # ---------------- engine cover: roll hoop cover, then the big cover
     P = c.at(rows(c, -0.055, -1.708, 0.0075), cols(c, 0, 9, 0.0045))
     o = outward(P, (-0.8, 0, 0.6))
-    hole = [(-0.122, 0.822), (-0.118, 0.775), (-0.178, 0.775), (-0.166, 0.808)]
     q = Panel(P, o)
     q.cut(lambda V: V[:, 0] + 0.3792).rim(0.0008, 0.010)
-    q.cut(lambda V: -poly(V, hole, 0.006)).rim(0.004, 0.02, only=q.ncut, steps=5)
+    q.cut(lambda V: -poly(V, HOLE, 0.006)).rim(0.004, 0.0160, only=q.ncut, steps=5)
     q.put("Roll hoop cover", "Bodywork", "Paint")
     q = Panel(P, o)
     q.cut(lambda V: -0.3812 - V[:, 0]).rim(0.0008, 0.010)
@@ -192,11 +220,14 @@ def build():
     q.cut(lambda V: np.maximum(np.maximum(0.79 - V[:, 0], V[:, 1] - 0.300), (V[:, 2] - mid(V[:, 0])[:, 0]) * 1.0)).rim(0.0045, 0.02, only=q.ncut, steps=5)
     # inlet under the lip
     q.cut(lambda V: np.where(V[:, 2] < 0.63, -box(V, A(0.885, 0.322), A(0.955, 0.478), 0.022, (0, 1)), 0.05)).rim(0.0045, 0.03, only=q.ncut, steps=5)
-    # cooling slots in the wall under the shoulder
-    for k in range(5):
-        x = -0.485 - k * 0.047
-        s_ = [(x + 0.014, 0.722), (x + 0.008, 0.668), (x - 0.021, 0.668), (x - 0.015, 0.722)]
-        q.cut(lambda V: np.where((V[:, 1] > 0.31) & (V[:, 1] < 0.40), -poly(V, s_, 0.003), 0.05)).rim(0.0015, 0.012, only=q.ncut)
+    # cooling louvres in a carbon insert of the wall under the shoulder
+    V = P[(P[..., 0] < -0.35) & (P[..., 0] > -1.0) & (P[..., 2] > 0.60) & (P[..., 2] < 0.76) & (P[..., 1] > 0.24)]
+    f = lambda x, z: np.stack([((x + 0.65) / 0.3) ** i * ((z - 0.69) / 0.07) ** j for i in range(6) for j in range(5)], -1)
+    K = np.linalg.lstsq(f(V[:, 0], V[:, 2]), V[:, 1], rcond=None)[0]
+    WALL.append(lambda x, z: f(np.asarray(x, float), np.asarray(z, float)) @ K)
+    for x in LOUVRES:
+        s_ = [(x, 0.7225), (x, 0.6735), (x - 0.0600, 0.6735), (x - 0.0600, 0.7225)]
+        q.cut(lambda V: np.where((V[:, 1] > 0.25) & (V[:, 1] < 0.42), -poly(V, s_, 0.0045), 0.05)).rim(0.0012, 0.018, only=q.ncut)
     q.put("Sidepod and shoulder", "Bodywork", "Paint")
 
 

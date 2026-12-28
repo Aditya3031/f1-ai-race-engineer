@@ -5,8 +5,8 @@ C = "Cockpit"
 
 # half width of the headrest's outer and inner edge along x
 OUTER = tab([(0.00, 0.264), (0.10, 0.262), (0.20, 0.2665), (0.30, 0.270), (0.40, 0.2665), (0.44, 0.2590), (0.48, 0.2480), (0.55, 0.2300), (0.60, 0.2165), (0.65, 0.2030), (0.70, 0.1905), (0.75, 0.1780), (0.80, 0.1640)])
-INNER = tab([(0.00, 0.163), (0.30, 0.163), (0.40, 0.1585), (0.50, 0.1610), (0.60, 0.1640), (0.80, 0.1560)])
-SIDE = tab([(0.00, 0.7570), (0.10, 0.7575), (0.205, 0.7570), (0.24, 0.7530), (0.268, 0.7420), (0.300, 0.7170), (0.336, 0.6880), (0.368, 0.6710), (0.40, 0.6638), (0.46, 0.6618), (0.80, 0.6615)])
+INNER = tab([(0.00, 0.163), (0.15, 0.163), (0.24, 0.158), (0.34, 0.151), (0.42, 0.1530), (0.50, 0.1610), (0.60, 0.1640), (0.80, 0.1560)])
+SIDE = tab([(0.00, 0.7480), (0.10, 0.7470), (0.190, 0.7435), (0.222, 0.7390), (0.243, 0.7290), (0.270, 0.7050), (0.300, 0.6780), (0.330, 0.6570), (0.360, 0.6455), (0.40, 0.6415), (0.46, 0.6405), (0.66, 0.6405), (0.72, 0.6450), (0.80, 0.6560)])
 
 
 def headrest_z(x, y):
@@ -20,25 +20,32 @@ def headrest():
     x, y = np.linspace(0.004, 0.802, 260), np.linspace(-0.004, 0.280, 100)
     X, Y = np.meshgrid(x, y, indexing="ij")
     P = np.stack([X, Y, headrest_z(X, Y)], -1)
-    p = Panel(P, 1 if normals(P)[100, 50, 2] > 0 else -1)
-    p.cut(lambda V: V[:, 1], rim=False)
-    p.edge.clear()
-    # outer edge
-    p.cut(lambda V: np.minimum(OUTER(V[:, 0])[:, 0] - V[:, 1], np.minimum(V[:, 0] - 0.013, 0.792 - V[:, 0]))).rim(0.0065, 0.045, only=p.ncut, steps=7)
-    # room for the head and the driver: a rounded bay open to the front
     bay = lambda V: np.linalg.norm(np.stack([np.maximum(0, 0.150 - V[:, 0]), np.maximum(0, V[:, 1] - (INNER(V[:, 0])[:, 0] - 0.055))], -1), axis=1) - 0.055
-    p.cut(bay).rim(0.0110, 0.100, only=p.ncut, steps=9)
-    p.put("Headrest", C, "Headrest")
+    # painted navy on top and in front, the sides towards the helmet and the rear are padded in yellow
+    zone = lambda V: np.minimum(bay(V) - 0.0135, V[:, 0] - 0.105 + 0.30 * np.maximum(0, 0.215 - V[:, 1]) ** 1.2)
+    for name, s, material, deep in (("Headrest", 0, "Paint", 0), ("Headrest, inside", 1, "Headrest", 0.170), ("Headrest, front inside", 2, "Black plastic", 0.100)):
+        p = Panel(P, 1 if normals(P)[100, 50, 2] > 0 else -1)
+        p.cut(lambda V: V[:, 1], rim=False)
+        p.cut(zone if s == 0 else lambda V: -zone(V), rim=False)
+        if s:
+            p.cut(lambda V: (0.335 - V[:, 0]) * (1 if s == 1 else -1), rim=False)
+        p.edge.clear()
+        # outer edge
+        p.cut(lambda V: np.minimum(OUTER(V[:, 0])[:, 0] - V[:, 1], np.minimum(V[:, 0] - 0.013, 0.792 - V[:, 0]))).rim(0.0065, 0.045, only=p.ncut, steps=7)
+        # room for the head and the driver: a rounded bay open to the front
+        if s:
+            p.cut(bay).rim(0.0110, deep, only=p.ncut, steps=9)
+        p.put(name, C, material)
     # the black pad behind the helmet
-    y, z = np.linspace(-0.074, 0.074, 70), np.linspace(0.606, 0.786, 80)
+    y, z = np.linspace(-0.082, 0.074, 74), np.linspace(0.640, 0.785, 80)
     Y, Z = np.meshgrid(y, z, indexing="ij")
-    P = np.stack([0.0985 + 0.016 * np.cos(Y / 0.074 * PI / 2) ** 0.7 - 0.10 * np.maximum(0, Z - 0.745) ** 1.35 * 3, Y, Z], -1)
+    P = np.stack([0.0985 + 0.016 * np.maximum(0, np.cos((Y + 0.0065) / 0.0815 * PI / 2)) ** 0.7 - 0.10 * np.maximum(0, Z - 0.745) ** 1.35 * 3, Y, Z], -1)
     p = Panel(P, 1 if normals(P)[30, 30, 0] > 0 else -1)
-    p.cut(lambda V: box(V, A(-0.066, 0.612), A(0.066, 0.774), 0.022, (1, 2))).rim(0.0075, 0.030, steps=6)
+    p.cut(lambda V: box(V, A(-0.0745, 0.655), A(0.0615, 0.7665), 0.022, (1, 2))).rim(0.0075, 0.030, steps=6)
     p.put("Headrest pad", C, "Foam", False)
     # two straps to pull the headrest out, and its fixing pins
     for s in (1,):
-        bar("Headrest pin", [(0.725, 0.170, 0.655), (0.725, 0.170, 0.668)], 0.006, C, "Red plastic", 24)
+        bar("Headrest pin", [(0.725, 0.170, 0.640), (0.725, 0.170, 0.652)], 0.006, C, "Red plastic", 24)
         bar("Headrest rear pin", [(0.040, 0.215, 0.750), (0.040, 0.215, 0.7625)], 0.006, C, "Red plastic", 24)
 
 
@@ -261,9 +268,9 @@ def fittings():
     # deflector round the front of the opening, black with the team's name on it
     g = np.linspace(0, 1, 90)
     e = Curve([(0.874, 0.0, 0), (0.872, 0.035, 0), (0.864, 0.071, 0), (0.850, 0.105, 0), (0.830, 0.130, 0), (0.800, 0.149, 0), (0.768, 0.158, 0)]).even(90)
-    h = 0.0225 * smooth(1.0, 0.72, g) + 0.004
+    h = 0.0450 - 0.0165 * smooth(0.070, 0.150, e[:, 1]) - 0.012 * smooth(0.80, 1.0, g)
     v = np.linspace(0, 1, 14)
-    P = np.stack([np.column_stack([e[:, 0] - 0.012 * t * smooth(1, 0.6, g), e[:, 1] * (1 - 0.03 * t), 0.6640 + 0.002 * (1 - g) + h * t]) for t in v], 1)
+    P = np.stack([np.column_stack([e[:, 0] - 0.012 * t * smooth(1, 0.6, g), e[:, 1] * (1 - 0.03 * t), 0.6360 + h * t]) for t in v], 1)
     p = Panel(P, 1 if normals(P)[5, 5, 0] > 0 else -1)
     p.border()
     for q in [q for q in p.edge if abs(p.V[q[0]][1]) < 1e-5 and abs(p.V[q[1]][1]) < 1e-5]:

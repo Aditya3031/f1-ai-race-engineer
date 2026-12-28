@@ -66,18 +66,18 @@ def wheel(tag, x, inner, tread):
     # ---------------- rim: barrel with both flanges; closed profile
     a, b = inner + 0.0145, OUT - 0.0155  # flanges
     o = [(0.2300, b - 0.030), (0.2300, b - 0.012), (0.2325, b - 0.0070), (0.2390, b - 0.0045), (0.2440, b - 0.0020), (0.2470, b + 0.0015), (0.2486, b + 0.0045), (0.2478, b + 0.0072), (0.2450, b + 0.0085), (0.2415, b + 0.0080), (0.2385, b + 0.0060), (0.2345, b + 0.0030), (0.2310, b - 0.0010),
-         (0.2262, b - 0.0100), (0.2235, b - 0.0200), (0.2215, b - 0.0450)]
+         (0.2404, b + 0.0036), (0.2328, b + 0.0040), (0.2264, b + 0.0020), (0.2245, b - 0.0040), (0.2238, b - 0.0180), (0.2230, b - 0.0300), (0.2215, b - 0.0520)]
     i = [(0.2215, a + 0.0450), (0.2240, a + 0.0200), (0.2275, a + 0.0080), (0.2330, a - 0.0010), (0.2400, a - 0.0050), (0.2450, a - 0.0070), (0.2484, a - 0.0055), (0.2486, a - 0.0020), (0.2460, a + 0.0010), (0.2390, a + 0.0045), (0.2325, a + 0.0070), (0.2300, a + 0.0120), (0.2300, a + 0.0400), (0.2255, a + 0.070), (0.2255, b - 0.075)]
     turned(f"{T} rim", o + i, "Wheels", "Rim", 200, x, 35, True)
     # red ring on the rim's edge
-    ring = [(0.2487, b + 0.0050), (0.2482, b + 0.0076), (0.2452, b + 0.0091), (0.2412, b + 0.0086), (0.2382, b + 0.0067), (0.2384, b + 0.0055), (0.2414, b + 0.0074), (0.2450, b + 0.0079), (0.2476, b + 0.0066), (0.2480, b + 0.0048)]
+    ring = [(0.2400, b + 0.0034), (0.2397, b + 0.0050), (0.2384, b + 0.0061), (0.2339, b + 0.0066), (0.2285, b + 0.0052), (0.2262, b + 0.0032), (0.2248, b - 0.0005), (0.2241, b - 0.0040), (0.2249, b - 0.0040), (0.2268, b + 0.0016), (0.2328, b + 0.0036), (0.2392, b + 0.0030)]  # measured on photo 10
     turned(f"{T} rim ring", ring, "Wheels", "Red ring", 200, x, 50, True)
     # ---------------- spokes, seen from inside
     k = 10
     rows = []
     for s in np.linspace(0, 1, 14):
         r = lerp(0.052, 0.2235, s)
-        y = OUT - 0.085 + 0.045 * s**1.6
+        y = OUT - 0.085 + 0.022 * s**1.6
         w, h = 0.011 - 0.003 * math.sin(s * PI) + 0.010 * s**5, 0.017 - 0.006 * s
         g = np.arange(20) / 20 * 2 * PI
         c_, s_ = np.cos(g), np.sin(g)
@@ -97,6 +97,10 @@ def wheel(tag, x, inner, tread):
     # ---------------- cover: domed, dished at the middle, with holes near its edge
     pr = [(0.0690, -0.0560), (0.0695, -0.0530), (0.0712, -0.0500), (0.0745, -0.0455), (0.0800, -0.0375), (0.0860, -0.0290), (0.0930, -0.0212), (0.1010, -0.0152), (0.1100, -0.0115), (0.1210, -0.0095), (0.1340, -0.0086), (0.1500, -0.0084), (0.1650, -0.0092), (0.1790, -0.0112),
           (0.1910, -0.0148), (0.2010, -0.0202), (0.2085, -0.0272), (0.2130, -0.0345), (0.2146, -0.0390)]
+    hub = 0.0660 if tag == "front" else 0.0560  # outside of the coloured ring
+    pr = [(max(r, hub + 0.0006) * (1 + 0.008 * float(smooth(0.08, 0.14, r))), y) for r, y in pr]
+    if tag == "rear":
+        pr.insert(1, (0.0690, -0.0556))
     c = Curve(np.column_stack([np.array(pr), np.zeros(len(pr))]), power=1.0).even(110)[:, :2]
     n = 320
     g = np.linspace(0, 2 * PI, n + 1)
@@ -104,22 +108,24 @@ def wheel(tag, x, inner, tread):
     N = normals(G)
     N[:, 0] = N[:, -1] = (N[:, 0] + N[:, -1]) / np.linalg.norm(N[:, 0] + N[:, -1], axis=1, keepdims=True)
     p = Panel(G, 1 if N[50, 10, 1] > 0 else -1, N)
-    hole = [(0.176, 80, 0.0145)] + [(0.187, d, 0.0062) for d in (47, 108, 148, 196, 237, 278, 330, 12)]
+    # seven small holes, evenly spaced, and a large one for the valve midway between two of them
+    v0 = 73.6 if tag == "front" else 167.0
+    hole = [(0.1710, v0, 0.0180)] + [(0.1740, v0 + 360 / 7 * (q + 0.5), 0.0068) for q in range(7)]
     for r, d, q in hole:
         h = A(math.cos(math.radians(d)) * r, math.sin(math.radians(d)) * r)
         p.cut(lambda V, h=h, q=q: np.hypot(V[:, 0] - h[0], V[:, 2] - h[1]) - q).rim(0.0016, 0.010, only=p.ncut)
     o_ = p.put(f"{T} cover", "Wheels", "Cover", False)
     twin(o_, f"{T} cover", x)
-    turned(f"{T} cover edge", [(0.2140, OUT - 0.0390), (0.2140, OUT - 0.0460), (0.2260, OUT - 0.0465), (0.2262, OUT - 0.0445), (0.2160, OUT - 0.0440), (0.2155, OUT - 0.0390)], "Wheels", "Dark", 160, x, 30, True)
+    turned(f"{T} cover edge", [(0.2156, OUT - 0.0390), (0.2156, OUT - 0.0460), (0.2262, OUT - 0.0465), (0.2264, OUT - 0.0445), (0.2176, OUT - 0.0440), (0.2170, OUT - 0.0390)], "Wheels", "Dark", 160, x, 30, True)
     # ring round the hub: green-yellow for car 1
-    turned(f"{T} hub ring", [(0.0685, OUT - 0.0530), (0.0690, OUT - 0.0470), (0.0672, OUT - 0.0452), (0.0640, OUT - 0.0452), (0.0622, OUT - 0.0468), (0.0618, OUT - 0.0530)], "Wheels", "Hub ring", 128, x, 40, True)
+    turned(f"{T} hub ring", [(hub - 0.0002, OUT - 0.0545), (hub, OUT - 0.0482), (hub - 0.0014, OUT - 0.0462), (hub - 0.0040, OUT - 0.0454), (hub - 0.0066, OUT - 0.0462), (hub - 0.0080, OUT - 0.0482), (hub - 0.0082, OUT - 0.0545)], "Wheels", "Hub ring", 128, x, 40, True)
     # ---------------- nut and axle end
     g6 = 36
     a_ = np.arange(g6) / g6 * 2 * PI
     lobes = 1 - 0.10 * (0.5 + 0.5 * np.cos(a_ * 6)) ** 2
     rows = []
     for r, y, k_ in ((0.0560, -0.060, 0), (0.0560, -0.048, 0), (0.0535, -0.0455, 0), (0.0455, -0.0450, 0.5), (0.0445, -0.0300, 1), (0.0425, -0.0275, 1), (0.0330, -0.0270, 0), (0.0315, -0.0285, 0), (0.0305, -0.0420, 0)):
-        rr = r * lerp(np.ones(g6), lobes, k_)
+        rr = r * lerp(np.ones(g6), lobes, k_) * (0.94 if tag == "front" else 0.80)
         rows.append(np.column_stack([np.cos(a_) * rr, np.full(g6, OUT + y), np.sin(a_) * rr]))
     o_ = loft("nut", rows, "Wheels", "Nut", (False, False), False, 30)
     twin(o_, f"{T} wheel nut", x)
@@ -127,7 +133,7 @@ def wheel(tag, x, inner, tread):
     # three pins of the nut's lock
     rows = []
     # valve, in the large hole
-    h = A(math.cos(math.radians(80)) * 0.176, 0, math.sin(math.radians(80)) * 0.176)
+    h = A(math.cos(math.radians(v0)) * 0.1710, 0, math.sin(math.radians(v0)) * 0.1710)
     o_ = spin("valve", [(0.0001, OUT - 0.0120), (0.0030, OUT - 0.0120), (0.0036, OUT - 0.0128), (0.0036, OUT - 0.0215), (0.0044, OUT - 0.0220), (0.0044, OUT - 0.0300), (0.0062, OUT - 0.0305), (0.0062, OUT - 0.0500)], "Wheels", "Metal", 24, tuple(h), "y", False, 30)
     twin(o_, f"{T} valve", x)
 

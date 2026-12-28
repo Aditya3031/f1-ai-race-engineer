@@ -32,20 +32,20 @@ def onboard(car):
     p = car.grid("tcam", np.array(rows), Z["tcam"])
     if np.sum([np.cross(p.v[q[1]] - p.v[q[0]], p.v[q[2]] - p.v[q[0]]) @ (p.v[q].mean(0) - A(-0.4, Y, 0)) for q in p.f]) < 0:
         p.f = [q[::-1] for q in p.f]
-    car.wing("tstalk", [(-0.340 - 0.02 * v, mix(0.965, 1.020, v), 0) for v in (0, 0.5, 1)], [(-0.475 + 0.0 * v, mix(0.965, 1.020, v), 0) for v in (0, 0.5, 1)], Z["carbon"], camber=0, thick=0.26, n=car.pick(8, 4, 2))
+    right_half(car.wing("tstalk", [(-0.340 - 0.02 * v, mix(0.965, 1.020, v), 0) for v in (0, 0.5, 1)], [(-0.475 + 0.0 * v, mix(0.965, 1.020, v), 0) for v in (0, 0.5, 1)], Z["carbon"], camber=0, thick=0.26, n=car.pick(8, 4, 2)))
     if car.L == 2:
         return
     # nose camera pods
     rows = []
     for x, a, b in ((2.505, 0.003, 0.004), (2.500, 0.012, 0.018), (2.480, 0.019, 0.030), (2.440, 0.0215, 0.034), (2.390, 0.018, 0.029), (2.345, 0.010, 0.017), (2.325, 0.002, 0.004)):
         m = car.pick(16, 8)
-        rows.append([(x, 0.372 + 0.03 * (2.42 - x) + a * math.sin(g), 0.142 - 0.02 * (x - 2.42) + b * math.cos(g)) for g in np.arange(m) / m * 2 * PI])
+        rows.append([(x, 0.372 + 0.03 * (2.42 - x) + a * math.sin(g), 0.131 - 0.02 * (x - 2.42) + b * math.cos(g)) for g in np.arange(m) / m * 2 * PI])
     car.loft("nosecam", rows, Z["satin"], angle=60)
     if car.L:
         return
-    car.tube("pitot", line([(2.02, 0.485, 0), (2.024, 0.535, 0), (2.030, 0.572, 0), (2.055, 0.582, 0), (2.085, 0.583, 0), (2.135, 0.583, 0)], 4), lambda t: 0.0058 - 0.0028 * t, 8, Z["metal"])
+    car.tube("pitot", line([(2.02, 0.485, 0), (2.024, 0.535, 0), (2.030, 0.572, 0), (2.055, 0.582, 0), (2.085, 0.583, 0), (2.135, 0.583, 0)], 4), lambda t: 0.0058 - 0.0028 * t, 8, Z["metal"], half=True)
     for x, y, h in ((1.19, 0.615, 0.075), (1.09, 0.625, 0.055)):
-        car.tube("aerial", [(x, y, 0), (x - 0.006, y + h * 0.5, 0), (x - 0.014, y + h, 0)], lambda t: 0.0052 - 0.0032 * t, 6, Z["satin"])
+        car.tube("aerial", [(x, y, 0), (x - 0.006, y + h * 0.5, 0), (x - 0.014, y + h, 0)], lambda t: 0.0052 - 0.0032 * t, 6, Z["satin"], half=True)
 
 
 def at(P, f, x):

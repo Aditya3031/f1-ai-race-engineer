@@ -94,22 +94,62 @@ def floor(car):
         car.tube("stay", [a, b], 0.0042, 8, Z["metal"], caps=(False, False))
 
 
+# rain light: where its face stands, half its height and half its width; carlook.ts draws the lamps to these
+LAMP = (-2.414, 0.334, 0.0460, 0.0365)
+
+
 def tail(car):
     # gearbox and crash structure
     box = lambda x, y0, y1, w, r=0.3: [(x, y0, 0), (x, y0, w * (1 - r)), (x, y0 + (y1 - y0) * r * 0.5, w), (x, mix(y0, y1, 0.5), w * 1.03), (x, y1 - (y1 - y0) * r * 0.5, w), (x, y1, w * (1 - r)), (x, y1, 0)]
-    rows = [box(-1.55, 0.13, 0.40, 0.11), box(-1.75, 0.16, 0.41, 0.095), box(-1.92, 0.21, 0.41, 0.080), box(-2.05, 0.255, 0.405, 0.068), box(-2.20, 0.280, 0.392, 0.056), box(-2.36, 0.292, 0.380, 0.048), box(-2.412, 0.294, 0.377, 0.046), box(-2.418, 0.298, 0.373, 0.042), box(-2.420, 0.335, 0.336, 0.002)]
+    rows = [box(-1.55, 0.13, 0.40, 0.11), box(-1.75, 0.16, 0.40, 0.095), box(-1.92, 0.205, 0.398, 0.082), box(-2.05, 0.245, 0.394, 0.072), box(-2.20, 0.268, 0.390, 0.061), box(-2.33, 0.278, 0.388, 0.053), box(-2.372, 0.280, 0.387, 0.051), box(-2.378, 0.283, 0.384, 0.047), box(-2.380, 0.333, 0.335, 0.002)]
     car.grid("crash", surf(rows, car.pick((3, 3), (1, 1), (0.6, 0.6)), v="first"), Z["carbon"], flip=True)
-    # rain light: a dark frame around a red lens
-    car.loft("lens", [[(x, 0.335 - a, 0), (x, 0.335 - a, b * 0.8), (x, 0.335 - a * 0.8, b), (x, 0.335 + a * 0.8, b), (x, 0.335 + a, b * 0.8), (x, 0.335 + a, 0)] for x, a, b in ((-2.40, 0.037, 0.033), (-2.434, 0.037, 0.033), (-2.440, 0.034, 0.030))], Z["light"], angle=30)
+    # rain light: a deep black frame, rounded at the corners, with the lamps' glass set back in it. The lamps are drawn in carlook.ts
+    m, X, Y = car.pick(9, 4, 2), LAMP[0], LAMP[1]
+    half = lambda x, a, b, r: [(X + x, Y - a, 0.0)] + [(X + x, Y - a + r - r * math.cos(g), b - r + r * math.sin(g)) for g in even(m, 0, PI / 2)] + [(X + x, Y + a - r + r * math.sin(g), b - r + r * math.cos(g)) for g in even(m, 0, PI / 2)] + [(X + x, Y + a, 0.0)]
+    a, b = LAMP[2] + 0.0085, LAMP[3] + 0.0085
     if car.L < 2:
-        n = car.pick(28, 12)
-        ring = lambda x, y, r, z=0.0: [(x, y + math.sin(g) * r, z + math.cos(g) * r) for g in np.arange(n) / n * 2 * PI]
-        pipe = [ring(-1.93, 0.428, 0.054), ring(-2.06, 0.440, 0.056), ring(-2.17, 0.457, 0.0575), ring(-2.235, 0.470, 0.0590), ring(-2.238, 0.4706, 0.0575), ring(-2.235, 0.470, 0.0555), ring(-2.12, 0.449, 0.054), ring(-1.98, 0.432, 0.053)]
-        p = car.loft("exhaust", pipe, Z["metal"], caps=(False, True))
-        p.mask = np.array([1.0 if i >= 5 * n else 0.0 for i in range(len(p.v))])
+        car.grid("lampbox", np.array([half(0.050, a - 0.004, b - 0.004, 0.012), half(0.044, a, b, 0.014), half(0.004, a, b, 0.014), half(0.0008, a - 0.0010, b - 0.0010, 0.0135), half(0.0, a - 0.0032, b - 0.0032, 0.012), half(0.0008, LAMP[2] + 0.001, LAMP[3] + 0.001, 0.0095), half(0.007, LAMP[2], LAMP[3], 0.009)]), Z["satin"], angle=50)
+    car.loft("lens", [half(x, LAMP[2] * k, LAMP[3] * k, 0.009 * k) for x, k in (((0.03, 1.0), (0.0062, 1.0), (0.0044, 0.96), (0.0032, 0.80), (0.0024, 0.45)) if car.L < 2 else ((0.03, 1.12), (0.0, 1.12)))], Z["light"], angle=60)
+    if car.L < 2:
+        # exhaust: a thin pipe that leaves the car above the beam wing, with a collar where it comes out of the bodywork and a pipe of the turbo's on each side
+        n = car.pick(40, 14)
+
+        def pipe(name, path, r, z, collars=(), deep=0.12, wall=0.0016):
+            # path: (x, y); each ring stands square to it
+            P, rows, dark = line([(x, y, z) for x, y in path], car.pick(8, 2)), [], []
+            round_ = np.arange(n) / n * 2 * PI if z else even(n // 2, -PI / 2, PI / 2)  # one in the middle of the car is drawn by halves
+            D = np.gradient(P, axis=0)
+            D /= np.linalg.norm(D, axis=1, keepdims=True)
+            far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+
+            def ring(s, q, m):
+                c, d = A(*[np.interp(s, far, P[:, k]) for k in range(3)]), A(*[np.interp(s, far, D[:, k]) for k in range(3)])
+                up = np.cross(A(0, 0, 1), d)
+                rows.append([c + up * math.sin(g) * q + A(0, 0, 1) * math.cos(g) * q for g in round_])
+                dark.append(m)
+
+            size = lambda s: float(np.interp(s / far[-1], [0, 1], r))
+            marks = sorted({*[round(s, 5) for s in far[:-1]], *[round(far[-1] - k + e, 5) for k in collars for e in (-0.0075, -0.0060, 0.0060, 0.0075)]}) if car.L == 0 else far[:-1]
+            for s in marks:
+                ring(s, size(s) + (0.0022 if any(abs(s - far[-1] + k) < 0.0065 for k in collars) else 0.0), 0.0)
+            e = far[-1]
+            ring(e - 0.0016, size(e) + 0.0006, 0.0)
+            ring(e, size(e) - 0.0002, 0.0)
+            ring(e - 0.0002, size(e) - wall, 0.0)
+            ring(e - 0.004, size(e) - wall - 0.0004, 0.25)
+            for k in (0.030, 0.055, 0.085, 0.120, 0.160, 0.200):  # the inside keeps to the bend of the pipe
+                if k <= deep:
+                    ring(e - k, size(e - k) - wall - 0.0008, min(1.0, 0.62 + 0.38 * k / deep))
+            if z:
+                car.loft(name, rows, Z["metal"], caps=(False, True)).mask = np.repeat(dark, n)
+            else:
+                rows.append([np.mean([rows[-1][0], rows[-1][-1]], 0)] * len(round_))
+                G = np.array(rows)
+                G[:, [0, -1], 2] = 0
+                car.grid(name, G, Z["metal"], mask=np.repeat([*dark, 1.0], len(round_)).reshape(len(rows), -1))
+
+        pipe("exhaust", [(-1.90, 0.432), (-2.02, 0.444), (-2.14, 0.468), (-2.235, 0.495), (-2.292, 0.512)], (0.0530, 0.0605), 0.0, (0.052, 0.150), 0.20, 0.0019)
         if car.L == 0:
-            for s in (1,):
-                p = car.loft("wastegate", [ring(x, y, r, 0.072) for x, y, r in ((-1.95, 0.466, 0.0145), (-2.10, 0.486, 0.0145), (-2.19, 0.501, 0.0145), (-2.191, 0.501, 0.0125), (-2.10, 0.486, 0.0120))], Z["metal"], caps=(False, True))
-                p.mask = np.array([1.0 if i >= 4 * n else 0.0 for i in range(len(p.v))])
+            pipe("wastegate", [(-1.90, 0.478), (-2.02, 0.500), (-2.13, 0.528), (-2.215, 0.552)], (0.0150, 0.0158), 0.0775, (0.030,), 0.10, 0.0012)
             # tow eye and jack hook
-            car.tube("jack", line([(-2.40, 0.292, 0.0), (-2.43, 0.275, 0), (-2.46, 0.268, 0), (-2.47, 0.285, 0)], 4), 0.006, 8, Z["metal"])
+            car.tube("jack", line([(-2.34, 0.284, 0.0), (-2.37, 0.262, 0), (-2.40, 0.254, 0), (-2.418, 0.266, 0)], 4), 0.006, 8, Z["metal"], half=True)

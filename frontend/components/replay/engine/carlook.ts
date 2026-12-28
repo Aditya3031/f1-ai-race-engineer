@@ -117,8 +117,8 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
         // bare carbon under lacquer, with the weave fading out before it can shimmer
         float weave = 1.0;
         #ifndef LITE
-          { vec3 a = abs(vNo); vec2 g = (a.y > max(a.x, a.z) ? vP.xz : a.z > a.x ? vP.xy : vP.zy) / 0.0032; float fade = 1.0 - smoothstep(0.2, 0.6, px / 0.0032);
-            if (fade > 0.0) { vec2 k = floor(g), h = fract(g) - 0.5; float tw = step(1.5, mod(k.x + k.y, 4.0)); weave = mix(1.0, (tw > 0.5 ? 1.7 : 0.5) * (1.0 - 1.4 * (tw > 0.5 ? h.x * h.x : h.y * h.y)), fade); } }
+          { vec3 a = abs(vNo); vec2 g = (a.y > max(a.x, a.z) ? vP.xz : a.z > a.x ? vP.xy : vP.zy) / 0.0032; float fade = 1.0 - smoothstep(0.12, 0.38, px / 0.0032);
+            if (fade > 0.0) { vec2 k = floor(g), h = fract(g) - 0.5; float tw = step(1.5, mod(k.x + k.y, 4.0)); weave = mix(1.0, (tw > 0.5 ? 1.5 : 0.62) * (1.0 - 1.2 * (tw > 0.5 ? h.x * h.x : h.y * h.y)), fade); } }
         #endif
         vec3 carbon = vec3(0.0185, 0.019, 0.0205) * weave;
         pc = carbon; rgh = 0.5; cc = 0.16; ccr = 0.24; sheen = 0.5;
@@ -138,7 +138,7 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
             pc = mix(pc, vec3(0.006), in0); rgh = mix(rgh, 0.85, in0); cc *= 1.0 - in0; mtl *= 1.0 - in0;
           }
           // lettering
-          vec2 t = vec2(-1.0), cell = vec2(0.0), size = vec2(${f(WW)}, ${f(WH)}); vec3 ink = vB.rgb;
+          float tight = 1050.0; vec2 t = vec2(-1.0), cell = vec2(0.0), size = vec2(${f(WW)}, ${f(WH)}); vec3 ink = vB.rgb;
           vec2 word = vec2(mod(vA.x, 2.0) * ${f(WW)}, ${f(wordTop)} + floor(vA.x * 0.5) * ${f(WH)}), num = vec2(mod(vH.w, 8.0) * ${f(NW)}, floor(vH.w / 8.0) * ${f(NH)});
           if (zone < 0.5) {
             if (az > 0.42 && abs(vNo.z) > 0.2 && vP.x < 0.45) { t = vec2(side * (vP.x + 0.13) / 0.80 + 0.5, 0.5 - (vP.y - 0.468 - 0.165 * (vP.x + 0.13)) / 0.135); cell = word; }
@@ -152,9 +152,17 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
           } else if (zone < 9.5) {
             if (vP.x < -2.23) { if (vNo.x < 0.0) { t = vec2(0.5 + vP.z / 0.84, 0.5 + (vP.x + 2.326) / 0.118); cell = word; } }
             else if (vNo.y > 0.3) { t = vec2(0.5 - vP.z / 0.84, 0.5 + (vP.x + 2.09) / 0.125); cell = word; }
+          } else if (zone < 10.5) {
+            // rear end plate: bare carbon round the lamp along its edge, the team's name and the number on both faces
+            float aft = vP.x + 2.483 - 0.72 * pow(max(0.0, 0.82 - vP.y), 1.75), k = edge(0.020 - aft); pc = mix(pc, carbon, k); mtl *= 1.0 - k; rgh = mix(rgh, 0.5, k); cc = mix(cc, 0.16, k);
+            float f = vNo.z < 0.0 ? -1.0 : 1.0;
+            if (abs(vNo.z) > 0.5) {
+              if (vP.y > 0.76) { t = vec2(f * (vP.x + 2.205) / 0.41 + 0.5, 0.5 - (vP.y - 0.815) / 0.066); cell = word; tight = 2500.0; }
+              else { t = vec2(f * (vP.x + 2.215) / 0.176 + 0.5, 0.5 - (vP.y - 0.675) / 0.11); cell = num; size = vec2(${f(NW)}, ${f(NH)}); ink = vC.rgb; tight = 1450.0; }
+            }
           }
           if (t.x > 0.004 && t.x < 0.996 && t.y > 0.01 && t.y < 0.99) {
-            vec2 k = textureLod(uText, (cell + t * size) / ATLAS, log2(px * 1050.0)).rg;
+            vec2 k = textureLod(uText, (cell + t * size) / ATLAS, log2(px * tight)).rg;
             // lettering turns dark or light where its own colour would vanish into the paint
             float lum = dot(ink, vec3(0.3, 0.6, 0.1)), under = dot(pc, vec3(0.3, 0.6, 0.1));
             ink = mix(ink, under > 0.25 ? vec3(0.012) : vec3(0.8), smoothstep(0.3, 0.2, abs(under - lum))); lum = dot(ink, vec3(0.3, 0.6, 0.1));
@@ -180,7 +188,18 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
         }
         else if (zone < 1.5) { if (vD.y > 0.5) { pc = vec3(0.006); cc = 0.0; rgh = 0.9; } }
         else if (zone < 2.5) { pc = vec3(0.013); rgh = 0.62; cc = 0.0; }
-        else if (zone < 3.5) { pc = vD.y > 0.5 ? vec3(0.01) : mix(vec3(0.46, 0.43, 0.4), vec3(0.30, 0.24, 0.22), smoothstep(-2.1, -2.2, vP.x)); mtl = vD.y > 0.5 ? 0.0 : 1.0; rgh = 0.34; cc = 0.0; }
+        else if (zone < 3.5) {
+          pc = vec3(0.46, 0.43, 0.4); mtl = 1.0; rgh = 0.34; cc = 0.0; sheen = 1.0;
+          if (vP.x < -1.88 && vP.y > 0.40 && vP.y < 0.62 && az < 0.11) {
+            // exhaust: heat has coloured the metal, straw and bronze to violet and blue towards the open end; soot inside
+            float n = texture2D(uNoise, vP.xz * vec2(1.3, 2.1) + vP.y * 1.7).g, s = clamp((-2.06 - vP.x) / 0.235 + (n - 0.5) * 0.5, 0.0, 1.0);
+            pc = mix(vec3(0.36, 0.33, 0.29), vec3(0.42, 0.31, 0.17), smoothstep(0.0, 0.35, s)); pc = mix(pc, vec3(0.31, 0.20, 0.16), smoothstep(0.3, 0.55, s)); pc = mix(pc, vec3(0.21, 0.165, 0.23), smoothstep(0.5, 0.75, s)); pc = mix(pc, vec3(0.17, 0.22, 0.33), smoothstep(0.7, 1.0, s));
+            rgh = 0.27 + 0.16 * n;
+            float soot = smoothstep(0.02, 0.45, vD.y); pc = mix(pc, vec3(0.013, 0.012, 0.011), soot); mtl = 1.0 - soot; rgh = mix(rgh, 0.8, soot); sheen = 1.0 - 0.6 * soot;
+            glow = vec3(0.9, 0.12, 0.012) * smoothstep(0.62, 1.0, vD.y) * vZ.y * vZ.y * vZ.y;
+          }
+          else if (vD.y > 0.5) { pc = vec3(0.01); mtl = 0.0; }
+        }
         else if (zone < 4.5) {
           vec3 h = vec3(vP.x, vP.y - 0.735, az) / 1.05; float eye = h.y - 0.009 - (h.x - 0.1) * 0.12;
           float glass = edge(0.0395 - abs(eye)) * edge(h.x + 0.004), strip = edge(eye - 0.022) * glass;
@@ -193,7 +212,15 @@ export function bodyMaterial(W: WorldUniforms, P: CarPaint, breaks = "") {
           pc = mix(pc, vec3(0.01), edge(0.0022 - abs(abs(eye) - 0.0405)) * edge(h.x + 0.006));
           mtl = 0.85 * glass * (1.0 - strip); rgh = mix(0.34, 0.09, glass); cc = 1.0; ccr = 0.03;
         }
-        else if (zone < 5.5) { pc = vec3(0.10, 0.004, 0.003); glow = vec3(8.0, 0.10, 0.04) * vB.w; cc = 1.0; }
+        else if (zone < 5.5) {
+          pc = vec3(0.10, 0.004, 0.003); glow = vec3(8.0, 0.10, 0.04) * vB.w; cc = 1.0; sheen = 1.0; rgh = 0.35;
+          if (vP.x < -2.37 && az < 0.045 && vP.y < 0.40) {
+            // rain light: rows of lamps behind one glass, see LAMP in scripts/car/blender/floor.py
+            float r = length(fract(vec2(vP.z / 0.01825, (vP.y - 0.334) / 0.0184 + 0.5)) - 0.5), fine = 1.0 - smoothstep(0.22, 0.6, px / 0.018), lamp = smoothstep(0.42, 0.33, r), core = smoothstep(0.30, 0.05, r);
+            pc = mix(vec3(0.06, 0.003, 0.003), mix(vec3(0.014, 0.002, 0.002), vec3(0.17, 0.012, 0.010) * (0.6 + 0.9 * core), lamp), fine); rgh = 0.25;
+            glow = vB.w * mix(vec3(6.2, 0.10, 0.04), mix(vec3(0.9, 0.006, 0.003), vec3(6.5, 0.10, 0.04) + vec3(5.0, 1.1, 0.6) * core, lamp), fine);
+          }
+        }
         else if (zone < 6.5) { pc = mix(vec3(0.012), vec3(0.72, 0.68, 0.02), mod(vA.w, 2.0)); rgh = 0.4; }
         else if (zone < 7.5) { pc = vec3(0.008); rgh = 0.2; cc = 0.35; ccr = 0.08; glow = screen(onWheel(), vA.w, vZ.y, floor(vC.w * 0.5)); }
         else if (zone < 11.5) { pc = vec3(0.75, 0.78, 0.8); mtl = 1.0; rgh = 0.05; cc = 0.0; }

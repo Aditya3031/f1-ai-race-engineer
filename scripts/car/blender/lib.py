@@ -212,8 +212,11 @@ class Car:
             f = [q[::-1] for q in f]
         return self.add(name, v, f, zone, weight=w, **k)
 
-    def tube(self, name, path, r, sides, zone, flat=None, **k):
-        """Round (or, with flat=(a, b), oval) bar along a path. r may depend on 0..1 along it."""
+    def tube(self, name, path, r, sides, zone, flat=None, half=False, **k):
+        """
+        Round (or, with flat=(a, b), oval) bar along a path. r may depend on 0..1 along it.
+        half: the path lies in the car's middle plane, so only the right side of the bar is drawn; the mirror adds the other.
+        """
         P = np.asarray(path, float)
         rows, ref = [], None
         for i, p in enumerate(P):
@@ -226,8 +229,15 @@ class Car:
             ref = np.cross(s, t)
             q = r(i / (len(P) - 1)) if callable(r) else r
             a, b = (q, q) if flat is None else (q * flat[0], q * flat[1])
+            if half:
+                g = np.linspace(-PI / 2, PI / 2, max(3, sides // 2 + 1))
+                rows.append(p + np.outer(np.cos(g) * a, s * (1 if s[2] > 0 else -1)) + np.outer(np.sin(g) * b, ref))
+                continue
             g = np.arange(sides) / sides * 2 * PI
             rows.append(p + np.outer(np.cos(g) * a, s) + np.outer(np.sin(g) * b, ref))
+        if half:  # closed at both ends by the middle of the first and last ring
+            rows = [np.repeat(P[:1], len(rows[0]), 0), *rows, np.repeat(P[-1:], len(rows[0]), 0)]
+            return self.grid(name, np.array(rows), zone, **k)
         return self.loft(name, rows, zone, **k)
 
     def wing(self, name, le, te, zone, camber=0.05, thick=0.1, n=None, tail=0.0012, flip=False, **k):
@@ -290,6 +300,13 @@ class Car:
             g = np.arange(sides) / sides * 2 * PI
             rows.append(np.stack([np.cos(g) * r, np.sin(g) * r, np.full(sides, z)], 1) + A(*centre))
         return self.loft(name, rows, zone, caps=k.pop("caps", (False, False)), angle=smooth, **k)
+
+
+def right_half(p):
+    """Leaves only the right side of a part that stands in the car's middle plane: the mirror adds the other."""
+    p.f = [q for q in p.f if p.v[q, 2].mean() > 1e-6]
+    p.v[:, 2] = np.maximum(0, p.v[:, 2])
+    return p
 
 
 def even(n, a=0.0, b=1.0):

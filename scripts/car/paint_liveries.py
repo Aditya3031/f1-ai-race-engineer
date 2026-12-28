@@ -287,7 +287,7 @@ def alfa(s):
 
 def small(name, base, tail, x, y, z, edge):
     """Wings and endplates: one colour with a contrasting trailing strip."""
-    s = Sheet(x, y, z, 0.0016)
+    s = Sheet(x, y, z, 0.0036)
     carbon = "#17181b"
     s.fill(base, 1.0, 0.0 if base == carbon else 1.0)
     s.fill(tail, s.on(edge), 0.0 if tail == carbon else 1.0)

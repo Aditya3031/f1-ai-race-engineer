@@ -28,18 +28,24 @@ def front_wing(car):
             te.append((x1, y1 + (0.004 if k else 0.0), t * FW))
         car.wing(f"fw{k}", le, te, Z["wingF"], camber=0.052 if k else 0.045, thick=0.062 if k else 0.078, n=car.pick(14, 7, 3))
     # endplate: leans out at the foot, turns the air outwards at its trailing edge
-    H = [(0.036, 2.812, 2.262, 0.990), (0.075, 2.822, 2.258, 0.972), (0.130, 2.800, 2.252, 0.957), (0.195, 2.735, 2.250, 0.951), (0.255, 2.640, 2.255, 0.954), (0.305, 2.540, 2.270, 0.964), (0.338, 2.440, 2.292, 0.976)]
-    net = [[(mix(a, b, u), y + 0.010 * u, z + 0.030 * max(0, u - 0.45) ** 1.6 * 2.2 - 0.010 * (1 - u) ** 3) for u in (0, 0.08, 0.25, 0.45, 0.65, 0.82, 0.95, 1.0)] for y, a, b, z in H]
+    H = [(0.052, 2.800, 2.262, 0.962), (0.085, 2.812, 2.250, 0.960), (0.130, 2.796, 2.240, 0.958), (0.185, 2.742, 2.244, 0.957), (0.235, 2.668, 2.268, 0.959), (0.280, 2.580, 2.306, 0.963), (0.312, 2.500, 2.338, 0.968), (0.328, 2.440, 2.356, 0.972)]
+    net = [[(mix(a, b, u), y + 0.010 * u, z + 0.024 * max(0, u - 0.45) ** 1.6 * 2.4 - 0.006 * (1 - u) ** 3) for u in (0, 0.08, 0.25, 0.45, 0.65, 0.82, 0.95, 1.0)] for y, a, b, z in H]
     car.plate("fwend", surf(net, car.pick((4, 4), (2, 1.5), (0.8, 0.6))), 0.010, Z["plateF"])
     if car.L == 2:
         return
     # foot: a strip that rolls the lower edge outwards
-    foot = [[(x, 0.040 + 0.020 * math.sin(PI * u) ** 1.5 * (1 - v) + 0.004 * v, mix(0.940, 1.0 - 0.012 * u, v) + 0.0 * u) for v in (0, 0.15, 0.4, 0.7, 0.9, 1.0)] for u, x in zip(even(7), even(7, 2.795, 2.262))]
-    car.plate("fwfoot", surf(foot, car.pick((3, 3), (1, 1))), 0.007, Z["carbon"])
+    foot = []
+    for u in even(9):
+        # an arch from the foot of the plate over to a skid on the outside, opening towards the back
+        x, arch, wide = mix(2.822, 2.232, u), 0.016 + 0.052 * float(step(0.0, 0.85, u)), mix(0.030, 0.042, float(step(0, 0.6, u)))
+        root = 0.958 + 0.024 * max(0, u - 0.45) ** 1.6 * 2.4 - 0.006 * (1 - u) ** 3
+        foot.append([(x - 0.010 * v, 0.036 + arch * s, min(0.998, root + wide * w)) for v, s, w in ((0, 0.95, 0.0), (0.2, 1.02, 0.18), (0.4, 0.98, 0.42), (0.6, 0.78, 0.72), (0.8, 0.42, 0.93), (0.92, 0.12, 1.0), (1.0, 0.0, 1.0))])
+    car.plate("fwfoot", surf(foot, car.pick((3, 4), (1, 1))), 0.0065, Z["carbon"])
     if car.L:
         return
     # small wing on the outside of the endplate
-    car.wing("dive", [(2.62 - 0.05 * v, 0.158 + 0.02 * v, 0.955 + 0.046 * v) for v in even(3)], [(2.36 - 0.02 * v, 0.222 + 0.018 * v, 0.962 + 0.040 * v) for v in even(3)], Z["carbon"], camber=0.08, thick=0.05)
+    car.wing("dive", [(2.66 - 0.06 * v * v, 0.140 + 0.014 * v, 0.944 + 0.054 * v) for v in even(4)], [(2.345 - 0.012 * v, 0.226 + 0.016 * v, 0.950 + 0.048 * v) for v in even(4)], Z["carbon"], camber=0.10, thick=0.042)
+    car.wing("dive2", [(2.52 - 0.05 * v * v, 0.232 + 0.010 * v, 0.950 + 0.040 * v) for v in even(3)], [(2.352 - 0.010 * v, 0.284 + 0.012 * v, 0.957 + 0.034 * v) for v in even(3)], Z["carbon"], camber=0.09, thick=0.045)
     # strakes under the wing, brackets in the slots, adjusters
     for i, z in enumerate((0.30, 0.47, 0.64, 0.80)):
         P = []
@@ -93,7 +99,7 @@ def rear_wing(car):
         # beam wing, two elements
         for k in (0, 1):
             vs = even(car.pick(10, 5))
-            car.wing(f"beam{k}", [(-2.015 - 0.128 * k - 0.02 * v * v, 0.352 + 0.052 * k + 0.082 * v**1.6, mix(0.0, 0.452, v)) for v in vs], [(-2.165 - 0.122 * k - 0.01 * v * v, 0.392 + 0.074 * k + 0.082 * v**1.6, mix(0.0, 0.452, v)) for v in vs], Z["carbon"], camber=0.075, thick=0.075)
+            car.wing(f"beam{k}", [(-2.015 - 0.128 * k - 0.02 * v * v, 0.348 + 0.046 * k + (0.082 + 0.012 * k) * v**1.6, mix(0.0, 0.452, v)) for v in vs], [(-2.165 - 0.122 * k - 0.01 * v * v, 0.384 + 0.052 * k + (0.090 + 0.022 * k) * v**1.6, mix(0.0, 0.452, v)) for v in vs], Z["carbon"], camber=0.075, thick=0.075)
         car.tube("rwlight", [(mixrow(y)[1] - 0.004, y, mixrow(y)[2]) for y in even(car.pick(12, 5), 0.47, 0.80)], 0.0056, 8, Z["light"], flat=(0.6, 1.0))
         # louvres low in the endplate
     # swan neck
@@ -115,7 +121,7 @@ def rear_wing(car):
         for x, a, b in ((-2.085, 0.002, 0.002), (-2.095, 0.012, 0.012), (-2.13, 0.018, 0.017), (-2.19, 0.020, 0.018), (-2.24, 0.016, 0.014), (-2.285, 0.009, 0.008), (-2.295, 0.002, 0.002)):
             rows.append([(x, 0.903 + 0.02 * (-2.13 - x) + a * math.cos(g), b * math.sin(g)) for g in even(8, 0, PI)])
         car.grid("motor", surf(rows, (3, 2)), Z["carbon"], flip=True)
-        car.tube("rod", [(-2.28, 0.910, 0.0), (-2.345, 0.921, 0.0)], 0.0045, 8, Z["metal"])
+        car.tube("rod", [(-2.28, 0.910, 0.0), (-2.345, 0.921, 0.0)], 0.0045, 8, Z["metal"], half=True)
 
 
 def mixrow(y):

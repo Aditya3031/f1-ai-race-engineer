@@ -45,6 +45,8 @@ export class Rig {
   private b = new Pose();
   readonly state: CarState;
   private struck = 0;
+  /** what is left of a correction from the server: the car glides to its new place instead of jumping */
+  private ox = 0; private oy = 0; private oa = 0;
 
   constructor(state: CarState) {
     this.state = state;
@@ -60,11 +62,18 @@ export class Rig {
     this.a = this.b;
     this.b = t;
     t.take(c, this.a);
+    if (this.ox || this.oy || this.oa) {
+      this.ox *= 0.88; this.oy *= 0.88; this.oa *= 0.88;
+      if (Math.abs(this.ox) + Math.abs(this.oy) + Math.abs(this.oa) < 1e-4) this.ox = this.oy = this.oa = 0;
+      t.x += this.ox; t.y += this.oy; t.yaw += this.oa;
+    }
     if (c.hit > this.struck) { o.knock = c.hit; o.knockX = c.hitX; o.knockY = c.hitY; }
     this.struck = c.hit;
   }
   /** after being put somewhere else, so it does not fly there */
-  jump(c: Car) { this.b.take(c, this.b); this.a.take(c, this.b); }
+  jump(c: Car) { this.ox = this.oy = this.oa = 0; this.b.take(c, this.b); this.a.take(c, this.b); }
+  /** The car has been moved by so much the other way; more than a few metres are shown as what they are. */
+  shift(x: number, y: number, yaw: number) { if (Math.hypot(x, y) > 6) { this.ox = this.oy = this.oa = 0; return; } this.ox += x; this.oy += y; this.oa += yaw; }
 
   /** f: 0 the tick before last .. 1 the last one */
   draw(c: Car, f: number) {

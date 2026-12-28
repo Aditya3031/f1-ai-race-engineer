@@ -13,6 +13,7 @@ import { breathe, buildWorld, openRenderer, type World } from "@/components/repl
 import { castOf } from "@/lib/game/cast";
 import { Ticker } from "@/lib/game/loop";
 import { blank, Rig } from "@/lib/game/pose";
+import { Tape } from "@/lib/game/tape";
 import type { Note, Session } from "@/lib/game/session";
 import { DETAIL, type Track } from "@/lib/game/track";
 import { CircuitModel, smoothLoop, smoothstep } from "@/lib/replay/circuit";
@@ -31,6 +32,10 @@ export interface Play {
   read(dt: number): void;
   /** one sixtieth of a second */
   step(): void;
+  /** after the steps of a picture */
+  sent?(): void;
+  /** how fast this player's clock runs: online it keeps in step with the server's */
+  readonly rate?: number;
   /** told about everything that happens: laps, contact, lights */
   readonly ears: Set<(n: Note) => void>;
 }
@@ -88,6 +93,8 @@ export class GameStage extends BaseStage {
   }
 
   readonly effects: Effects;
+  /** every car's laps, for comparing them afterwards */
+  readonly tape: Tape;
   private constructor(world: World, readonly track: Track, readonly play: Play, readonly field: Field, cars: CarState[], rigs: Rig[], epoch: number) {
     super(world, epoch);
     this.circuit = world.circuit;
@@ -95,6 +102,7 @@ export class GameStage extends BaseStage {
     this.rigs = rigs;
     this.effects = new Effects(world.q, world.W, world.model[2], world.lamps, world.circuit, { air: () => this.air, length: 1e9 });
     this.guide = new Guide(track, world.circuit);
+    this.tape = new Tape(play.session);
     this.scene.add(field.group, this.effects.group, this.guide.mesh);
     this.sky.wind.set(6, -3);
     this.eye = new Eye(world.circuit, placeTowers(world.circuit, world.scenery.blockers, world.scenery.trees.canopy));
@@ -110,6 +118,7 @@ export class GameStage extends BaseStage {
     this.ticker = new Ticker(() => {
       play.step();
       play.session.entries.forEach((e, i) => { if (!e.out) this.rigs[i].take(e.car); });
+      this.tape.take();
     });
   }
 
@@ -124,7 +133,7 @@ export class GameStage extends BaseStage {
   protected frame(dt: number) {
     const run = !this.paused;
     if (run && dt > 0.25) { const t = performance.now(); this.stalls = [...this.stalls.filter((s) => t - s < 15e3), t]; }
-    if (run) { this.play.read(dt); this.f = this.ticker.run(dt); }
+    if (run) { this.play.read(dt); this.f = this.ticker.run(dt * (this.play.rate ?? 1)); this.play.sent?.(); }
     const moved = run ? Math.min(dt, this.ticker.most) : 0;
     this.step(dt, moved);
     this.shine?.update(this.field.watched >= 0 ? this.field.poses[this.field.watched] : null, this.eye.cut || this.field.changed);

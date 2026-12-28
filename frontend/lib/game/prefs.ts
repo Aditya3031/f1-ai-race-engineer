@@ -1,9 +1,11 @@
 /** What a player set up last time, kept in this browser. */
 import { CIRCUITS } from "./circuits";
 import { START, type Options } from "./options";
+import { sound, type Season } from "./season";
+import type { Signed } from "./talk";
 import { RACERS } from "./teams";
 
-const KEY = "race.options", SOUND = "race.sound";
+const KEY = "race.options", SOUND = "race.sound", PLAYER = "race.player", SEASONS = "race.seasons";
 const read = <T,>(key: string): T | null => { try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; } };
 const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private window */ } };
 
@@ -31,3 +33,23 @@ export interface Sound { all: number; engine: number; world: number; radio: bool
 export const SOUND_START: Sound = { all: 0.8, engine: 1, world: 1, radio: true };
 export const loadSound = (): Sound => ({ ...SOUND_START, ...read<Partial<Sound>>(SOUND) });
 export const saveSound = (s: Sound) => write(SOUND, s);
+
+/** Who this browser is online: a secret nobody else sees, and the name the others do see. */
+export interface Player { secret: string; name: string }
+export function loadPlayer(): Player {
+  const p = read<Player>(PLAYER);
+  if (p && typeof p.secret === "string" && p.secret.length >= 20) return { secret: p.secret, name: typeof p.name === "string" ? p.name : "" };
+  const n = { secret: [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join(""), name: "" };
+  write(PLAYER, n);
+  return n;
+}
+export const savePlayer = (p: Player) => write(PLAYER, p);
+
+/** Championships for two, as the server sealed them; the newest first. */
+export const loadSeasons = (): Signed[] => (read<Signed[]>(SEASONS) ?? []).filter((s) => s && typeof s.seal === "string" && sound(s.season));
+export function saveSeason(s: Signed) {
+  const rest = loadSeasons().filter((o) => o.season.id !== s.season.id || o.season.rev > s.season.rev);
+  if (!rest.some((o) => o.season.id === s.season.id)) write(SEASONS, [s, ...rest].slice(0, 12));
+}
+export const dropSeason = (id: string) => write(SEASONS, loadSeasons().filter((s) => s.season.id !== id));
+export type { Season };

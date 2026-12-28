@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { QualityName } from "@/components/replay/engine/quality";
 import type { Options } from "@/lib/game/options";
-import { loadOptions, saveOptions } from "@/lib/game/prefs";
+import { loadOptions, loadPlayer, saveOptions } from "@/lib/game/prefs";
 import { racer, teamOf } from "@/lib/game/teams";
+import type { Online } from "@/lib/game/online";
 import { chosenQuality, keepQuality } from "../Game";
 import { Big, Choice } from "../ui";
 import { Event, Photo, photoOf } from "./Event";
@@ -13,11 +14,15 @@ import { Garage } from "./Garage";
 import { useNav } from "./nav";
 import { ControlsPanel, GraphicsPanel, SoundPanel } from "./Settings";
 import { Showroom, type SpotName } from "./showroom";
+import { Entrance } from "../online/Entrance";
+import { Lobby } from "../online/Lobby";
+import { useLine } from "../online/line";
 
-export type Page = "home" | "event" | "garage" | "settings";
+export type Page = "home" | "event" | "garage" | "settings" | "online";
 type Tab = "controls" | "graphics" | "sound";
 
-export default function Menu({ page: from = "home", onStart }: { page?: Page; onStart: (o: Options, from: Page) => void }) {
+interface Props { page?: Page; online: Online | null; join: string | null; line: Options["line"]; onLine: (l: Options["line"]) => void; onPage: (p: Page) => void; onStart: (o: Options, from: Page) => void }
+export default function Menu({ page: from = "home", online, join, line, onLine, onPage, onStart }: Props) {
   const [page, setPage] = useState<Page>(from), [o, setO] = useState<Options>(loadOptions), [tab, setTab] = useState<Tab>("controls");
   const [quality, setQuality] = useState<QualityName>("medium"), [spot, setSpot] = useState<SpotName>("team"), [flap, setFlap] = useState(false), [trouble, setTrouble] = useState<string | null>(null);
   const slot = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null), room = useRef<Showroom | null>(null), grip = useRef<{ x: number; y: number } | null>(null);
@@ -25,7 +30,15 @@ export default function Menu({ page: from = "home", onStart }: { page?: Page; on
 
   const change = useCallback((n: Partial<Options>) => setO((v) => { const w = { ...v, ...n }; saveOptions(w); return w; }), []);
   const back = useCallback(() => setPage("home"), []);
-  useNav(root, page === "home" ? null : back);
+  useLine(online);
+  const lobby = page === "online" ? online?.room ?? null : null;
+  useEffect(() => { onPage(page); }, [page, onPage]);
+  // a link with a code in it: into that lobby as soon as the line is open, once
+  const invited = useRef(join);
+  useEffect(() => { if (online && online.line === "on" && invited.current && !online.room) { const code = invited.current; invited.current = null; if (loadPlayer().name) online.ask({ k: "join", code }); else setCode(code); } });
+  const [code, setCode] = useState<string | null>(null);
+  // out of a lobby only with the button there, not by a stray press
+  useNav(root, page === "home" || lobby ? null : back);
 
   useEffect(() => {
     let s: Showroom | null = null;
@@ -51,7 +64,7 @@ export default function Menu({ page: from = "home", onStart }: { page?: Page; on
     const s = room.current;
     if (!s) return;
     const tall = innerWidth < innerHeight || innerWidth < 1024;
-    s.go(page === "garage" ? spot : "home", tall ? 0 : page === "garage" ? 0.19 : 0.17, tall ? 0.2 : -0.02);
+    s.go(page === "garage" ? spot : "home", tall ? 0 : page === "garage" || page === "online" ? 0.19 : 0.17, tall ? 0.2 : -0.02);
   }, [page, spot]);
   useEffect(() => { if (room.current) room.current.flap = flap; }, [flap]);
   const first = useRef(true);
@@ -69,6 +82,7 @@ export default function Menu({ page: from = "home", onStart }: { page?: Page; on
   const items = useMemo<{ id: string; name: string; line: string; go?: () => void; href?: string }[]>(() => [
     { id: "race", name: "Grand Prix", line: "Race the field, from three laps to the full distance.", go: open("race", "race") },
     { id: "trial", name: "Practice", line: "Time trial, free practice and qualifying.", go: open(o.mode === "race" ? "trial" : o.mode, "trial") },
+    { id: "online", name: "Online", line: "Share a team with a friend, or race other people.", go: () => { last.current = "online"; setPage("online"); } },
     { id: "garage", name: "Garage", line: "Choose the team and the driver, and look at the car.", go: () => { last.current = "garage"; setPage("garage"); } },
     { id: "replay", name: "Race replays", line: "Real Grands Prix, rebuilt in 3D from the cars' recorded positions.", href: "/replay" },
     { id: "settings", name: "Settings", line: "Controls, graphics and sound.", go: () => { last.current = "settings"; setPage("settings"); } },
@@ -78,11 +92,12 @@ export default function Menu({ page: from = "home", onStart }: { page?: Page; on
   return (
     <main className="fixed inset-0 select-none overflow-hidden bg-[#070809] text-neutral-100" style={{ "--team": team.color } as React.CSSProperties}>
       <div ref={slot} aria-hidden {...(page === "garage" || page === "home" ? drag : {})} className={`absolute inset-0 h-full w-full touch-none ${page === "garage" ? "cursor-grab active:cursor-grabbing" : ""}`} />
-      {page === "event" && <Photo src={photoOf(o)} />}
-      <div className={`pointer-events-none absolute inset-0 ${page === "event" ? "bg-[linear-gradient(90deg,rgba(7,8,9,.94)_0%,rgba(7,8,9,.86)_30%,rgba(7,8,9,.28)_62%,rgba(7,8,9,.35)_100%),linear-gradient(0deg,rgba(7,8,9,.75)_0%,transparent_26%)]" : page === "settings" ? "bg-[#070809]/85" : "bg-gradient-to-t from-[#070809] via-[#070809]/40 to-transparent lg:bg-[linear-gradient(90deg,rgba(7,8,9,.92)_0%,rgba(7,8,9,.62)_34%,transparent_62%)]"}`} />
-      <div ref={root} className={`pointer-events-none relative h-full [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_input]:pointer-events-auto ${page === "event" || page === "settings" ? "!pointer-events-auto" : ""}`}>
+      {(page === "event" || lobby) && <Photo src={photoOf(lobby?.options ?? o)} />}
+      <div className={`pointer-events-none absolute inset-0 ${lobby?.season ? "bg-[linear-gradient(90deg,rgba(7,8,9,.94)_0%,rgba(7,8,9,.86)_34%,rgba(7,8,9,.74)_100%)]" : page === "event" || lobby ? "bg-[linear-gradient(90deg,rgba(7,8,9,.94)_0%,rgba(7,8,9,.86)_30%,rgba(7,8,9,.28)_62%,rgba(7,8,9,.35)_100%),linear-gradient(0deg,rgba(7,8,9,.75)_0%,transparent_26%)]" : page === "settings" ? "bg-[#070809]/85" : "bg-gradient-to-t from-[#070809] via-[#070809]/40 to-transparent lg:bg-[linear-gradient(90deg,rgba(7,8,9,.92)_0%,rgba(7,8,9,.62)_34%,transparent_62%)]"}`} />
+      <div ref={root} className={`pointer-events-none relative h-full [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_input]:pointer-events-auto ${page === "event" || page === "settings" || page === "online" ? "!pointer-events-auto" : ""}`}>
         {page === "home" && <Home items={items} last={last.current} me={me} team={team.name} onSeat={() => { last.current = "garage"; setPage("garage"); }} />}
         {page === "event" && <Event value={o} onChange={change} onStart={() => onStart(o, "event")} onBack={back} />}
+        {page === "online" && (lobby && online ? <Lobby online={online} room={lobby} line={line} onLine={onLine} onLeave={() => online.ask({ k: "leave" })} /> : <Entrance online={online} options={o} code={code ?? ""} onBack={back} />)}
         {page === "garage" && <Garage driver={o.driver} spot={spot} flap={flap} onDriver={(driver) => change({ driver })} onSpot={setSpot} onFlap={setFlap} onBack={back} />}
         {page === "settings" && (
           <div className="flex h-full flex-col">
@@ -96,6 +111,7 @@ export default function Menu({ page: from = "home", onStart }: { page?: Page; on
         )}
       </div>
       {trouble && <p role="alert" className="absolute bottom-4 right-4 max-w-sm bg-signal px-4 py-3 text-[15px]">{trouble}</p>}
+      {page === "online" && online?.trouble && <button type="button" role="alert" onClick={() => online.forget()} className="absolute bottom-6 right-6 max-w-sm bg-signal px-4 py-3 text-left text-[16px]">{online.trouble}<span className="ml-3 underline underline-offset-4">Close</span></button>}
     </main>
   );
 }

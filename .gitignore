@@ -40,3 +40,6 @@ backend/bundled/
 
 # Game server build
 server/dist/
+
+# What a running game server keeps: its secret key and the championships
+server/data/

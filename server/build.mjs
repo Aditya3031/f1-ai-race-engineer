@@ -7,7 +7,7 @@
  */
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -29,4 +29,5 @@ if (mode === "test") {
   try { await import(pathToFileURL(to).href); } finally { rmSync(to, { force: true }); }
 } else {
   await build({ ...common, format: "cjs", entryPoints: [path.join(here, "src/server.ts")], outfile: path.join(out, "server.cjs"), minifySyntax: true });
+  for (const f of readdirSync(path.join(front, "public/replay/circuits"))) if (f.endsWith(".json.gz")) cpSync(path.join(front, "public/replay/circuits", f), path.join(out, "circuits", f));
 }

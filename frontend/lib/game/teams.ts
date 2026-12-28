@@ -50,4 +50,6 @@ export const RACERS: Racer[] = [
 export const teamOf = (name: string) => TEAMS.find((t) => t.name === name) ?? TEAMS[0];
 export const racer = (number: number) => RACERS.find((r) => r.number === number);
 export const mateOf = (r: Racer) => RACERS.find((o) => o.team === r.team && o !== r);
+/** Three letters for the timing sheet. */
+export const codeOf = (name: string, or: string) => { const c = name.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").toUpperCase(); return c.length < 2 ? or : c.slice(0, 3); };
 export const SEASON = 2025;

@@ -14,11 +14,11 @@ import { Big, Choice, Slide } from "../ui";
 import { Outline } from "./Outline";
 
 export const MODE: Record<Mode, string> = { race: "Grand Prix", trial: "Time trial", practice: "Free practice", qualifying: "Qualifying" };
-const LAPS: Record<number, number[]> = { 63: [3, 5, 14, 29, 57], 7: [3, 5, 11, 22, 44], 14: [3, 5, 18, 36, 71] };
+export const LAPS: Record<number, number[]> = { 63: [3, 5, 14, 29, 57], 7: [3, 5, 11, 22, 44], 14: [3, 5, 18, 36, 71] };
 export const WEATHERS = [["dry", "Clear"], ["cloudy", "Cloudy"], ["light", "Light rain"], ["heavy", "Heavy rain"], ["changing", "Shower later"], ["drying", "Drying road"]] as const;
 export const HOURS = [["morning", "Morning"], ["afternoon", "Afternoon"], ["sunset", "Sunset"], ["night", "Night"]] as const;
 const TYRES = [["", "Best for the road"], ["SOFT", "Soft"], ["MEDIUM", "Medium"], ["HARD", "Hard"], ["INTERMEDIATE", "Intermediate"], ["WET", "Wet"]] as const;
-const strength = (v: number) => (v < 20 ? "Gentle" : v < 45 ? "Amateur" : v < 70 ? "Professional" : v < 90 ? "Expert" : "Merciless");
+export const strength = (v: number) => (v < 20 ? "Gentle" : v < 45 ? "Amateur" : v < 70 ? "Professional" : v < 90 ? "Expert" : "Merciless");
 
 /** Pictures of this game, taken at each circuit in each light. */
 export const photoOf = (o: Pick<Options, "circuit" | "weather" | "hour">) => `/game/${o.circuit}-${o.weather === "light" || o.weather === "heavy" ? "rain" : o.hour === "night" ? "night" : o.hour === "sunset" ? "sunset" : "day"}.webp`;

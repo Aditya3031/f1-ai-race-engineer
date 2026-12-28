@@ -203,6 +203,26 @@ export class Car {
     this.hit = 0;
   }
 
+  /** How it sits on its springs against the ground under its wheels: height, nose up, left side up. */
+  sits(): [number, number, number] {
+    const g = this.zg, p = (g[0] + g[1] - g[2] - g[3]) / 2 / BASE, r = (g[0] + g[2] - g[1] - g[3]) / 2 / 1.62;
+    return [this.z - (g[0] + g[1] + g[2] + g[3]) / 4 + (p * (AF - AR)) / 2, this.pitch - p, this.roll - r];
+  }
+  /** For a car whose place comes from elsewhere: puts its wheels on the ground there. */
+  settle(track: Track, heave: number, pitch: number, roll: number) {
+    const c = Math.cos(this.yaw), n = Math.sin(this.yaw), g = this.zg, w = this.u / R;
+    for (let i = 0; i < 4; i++) {
+      track.probe(this.x + AX[i] * c - TY[i] * n, this.y + AX[i] * n + TY[i] * c, this.on[i]);
+      g[i] = this.on[i].z;
+      this.w[i] = w;
+    }
+    track.probe(this.px, this.py, this.mid);
+    const p = (g[0] + g[1] - g[2] - g[3]) / 2 / BASE;
+    this.pitch = p + pitch;
+    this.roll = (g[0] + g[2] - g[1] - g[3]) / 2 / 1.62 + roll;
+    this.z = (g[0] + g[1] + g[2] + g[3]) / 4 - (p * (AF - AR)) / 2 + heave;
+  }
+
   fit(tyre: Compound, warm = 0) {
     const r = RUBBER[tyre], t = warm || (r.lo > 70 ? 74 : 58);
     this.tyre = tyre;

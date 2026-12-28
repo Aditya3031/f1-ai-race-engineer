@@ -7,7 +7,7 @@ import { ASSISTS, Car, idle, TICK, type Assists, type Controls } from "./car";
 import { pair, walls } from "./collide";
 import { Driver, HELP, profile } from "./driver";
 import { LONG, Scene } from "./racecraft";
-import { racer, teamOf, TEAMS, type Racer } from "./teams";
+import { codeOf, racer, teamOf, TEAMS, type Racer } from "./teams";
 import type { Track } from "./track";
 import { cost, lasts, LIMIT, Pilot, PitLane, plans, queue, suits, type Conditions, type Stint } from "./pits";
 import { COMPOUNDS, isWet, type Compound } from "./tyres";
@@ -17,7 +17,7 @@ export type Mode = "trial" | "practice" | "qualifying" | "race";
 /** grid: standing still, lights: the five lights, run: green, flag: the winner is home, done: everybody is */
 export type Phase = "grid" | "lights" | "run" | "flag" | "done";
 
-export interface Seat { racer: number; human: boolean; assists?: Assists; tyre?: Compound }
+export interface Seat { racer: number; human: boolean; assists?: Assists; tyre?: Compound; /** of the person in it, online */ name?: string }
 export interface Setup {
   circuit: number;
   mode: Mode;
@@ -45,7 +45,7 @@ export interface Lap { n: number; time: number; sectors: number[]; valid: boolea
 export type PitState = "called" | "advice" | "cancelled" | "auto" | "box" | "served" | "out" | "tyre" | "missed";
 export type Why = "plan" | "worn" | "damage" | "weather" | "rule";
 export type Note =
-  | { t: number; kind: "lap"; car: number; lap: Lap; best: boolean; overall: boolean }
+  | { t: number; kind: "lap"; car: number; lap: Lap; best: boolean; overall: boolean; /** when the next one began */ at: number }
   | { t: number; kind: "invalid" | "limits" | "contact" | "reset" | "out" | "drs" | "finish"; car: number; v?: number; other?: number }
   | { t: number; kind: "pit"; car: number; state: PitState; tyre: Compound; why?: Why; v?: number }
   | { t: number; kind: "penalty"; car: number; seconds: number; reason: string }
@@ -104,6 +104,8 @@ export class Entry {
   auto = false;
   /** this person wants to steer into the lane alone */
   manual = false;
+  /** online: this person is not there at the moment, the computer drives for them */
+  away = false;
   /** seconds added at the finish; the part a stop cannot settle; and what was waited out in the box */
   penalty = 0;
   fixed = 0;
@@ -120,6 +122,8 @@ export class Entry {
   readonly passed: Float64Array;
   readonly trace: Float32Array;
   bestTrace: Float32Array | null = null;
+  /** the lap before this one, for whoever learns later that it was the best */
+  done: Float32Array | null = null;
   piece = 0;
 
   constructor(readonly id: number, readonly racer: Racer, readonly human: boolean, public assists: Assists, track: Track, seed: number, level: number) {
@@ -131,7 +135,9 @@ export class Entry {
   }
   get number() { return this.racer.number; }
   /** the controls that move the car at the moment, whoever has the wheel */
-  get hands(): Controls { return this.pilot ? this.pilot.out : this.human && !this.finished && !this.auto ? this.ctl : this.ai.out; }
+  get hands(): Controls { return this.pilot ? this.pilot.out : this.steered ? this.ctl : this.ai.out; }
+  /** a person has the wheel now */
+  get steered() { return this.human && !this.away && !this.finished && !this.auto && !this.pilot; }
 }
 
 export class Session {
@@ -166,7 +172,7 @@ export class Session {
     this.weather = new Weather(setup.weather, track.facts, track.line.lat);
     const f = track.facts, race = setup.mode === "race";
     this.entries = setup.seats.map((s, i) => {
-      const r = racer(s.racer) ?? racer(1)!, e = new Entry(i, r, s.human, s.human ? (s.assists ?? ASSISTS.easy) : HELP, track, this.seed, setup.level), c = e.car;
+      const seat = racer(s.racer) ?? racer(1)!, r = s.name ? { ...seat, name: s.name, code: codeOf(s.name, seat.code) } : seat, e = new Entry(i, r, s.human, s.human ? (s.assists ?? ASSISTS.easy) : HELP, track, this.seed, setup.level), c = e.car;
       c.wingLevel = f.wing;
       c.fit(s.tyre ?? (this.weather.wet > 0.5 ? "WET" : this.weather.wet > 0.08 ? "INTERMEDIATE" : race ? "MEDIUM" : "SOFT"), race ? 0 : 88);
       e.nextTyre = c.tyre;
@@ -260,8 +266,7 @@ export class Session {
   /** One sixtieth of a second. */
   step() {
     const { entries, track, weather } = this, race = this.setup.mode === "race";
-    this.n++;
-    this.t += TICK;
+    this.t = ++this.n * TICK;
     if (this.n % 60 === 0) weather.step(1, entries.length * 0.7);
     this.start();
     const held = this.phase === "grid" || this.phase === "lights";
@@ -271,15 +276,7 @@ export class Session {
     for (const e of entries) {
       if (e.out) continue;
       if (!held) this.pits(e);
-      const c = e.car, mine = e.human && !e.finished && !e.auto, k = e.pilot ? e.pilot.drive(c, this.behindInLane(e, e.pilot)) : mine ? this.helped(e) : e.ai.drive(c);
-      if (e.pilot) k.drs = false;
-      else if (!mine) { k.drs = e.drsOk && k.throttle > 0.3; if (e.finished) e.ai.cap = Math.min(e.ai.cap, 45); }
-      if (held) { HELD.up = k.up; HELD.down = k.down; HELD.steer = k.steer; HELD.throttle = 0; c.tick(HELD, e.assists, track, weather); c.vx = c.vy = c.yr = 0; continue; }
-      const drs = k.drs;
-      k.drs = drs && e.drsOk;
-      c.tick(k, e.assists, track, weather);
-      k.drs = drs;
-      if (!e.pilot) walls(c, track);
+      this.move(e, held);
     }
     if (!held) for (let i = 0; i < entries.length; i++) for (let j = i + 1; j < entries.length; j++) {
       const a = entries[i], b = entries[j];
@@ -295,12 +292,27 @@ export class Session {
     if (this.notes.length > 400) this.notes.splice(0, 200);
   }
 
+  /** One car, one tick. A player's own browser does this for their car alone, ahead of the server. */
+  move(e: Entry, held: boolean) {
+    const { track, weather } = this, c = e.car, mine = e.steered, k = e.pilot ? e.pilot.drive(c, this.behindInLane(e, e.pilot)) : mine ? this.helped(e) : e.ai.drive(c), help = mine ? e.assists : HELP;
+    // presses while the computer has the wheel must not count later
+    if (!mine && e.human) { k.up = e.ctl.up & 255; k.down = e.ctl.down & 255; }
+    if (e.pilot) k.drs = false;
+    else if (!mine) { k.drs = e.drsOk && k.throttle > 0.3; if (e.finished) e.ai.cap = Math.min(e.ai.cap, 45); }
+    if (held) { HELD.up = k.up; HELD.down = k.down; HELD.steer = k.steer; HELD.throttle = 0; c.tick(HELD, help, track, weather); c.vx = c.vy = c.yr = 0; return; }
+    const drs = k.drs;
+    k.drs = drs && e.drsOk;
+    c.tick(k, help, track, weather);
+    k.drs = drs;
+    if (!e.pilot) walls(c, track);
+  }
+
   /** Computer drivers look round: at whoever is close with every tick, for a better piece of road eight times a second. */
   private racecraft() {
     const { entries, scene } = this;
-    entries.forEach((e, k) => scene.put(k, e.car, e.ai, e.prog, !e.out && e.ghost <= 0, e.human && !e.finished, !!e.pilot && e.pilot.m > this.lane!.end - 90));
+    entries.forEach((e, k) => scene.put(k, e.car, e.ai, e.prog, !e.out && e.ghost <= 0, e.steered, !!e.pilot && e.pilot.m > this.lane!.end - 90));
     entries.forEach((e, k) => {
-      if (e.out || e.pilot || (e.human && !e.finished && !e.auto)) return;
+      if (e.out || e.pilot || e.steered) return;
       e.ai.craft.room(k, scene, TICK);
       if ((this.n + k) % 8 === 0) e.ai.craft.choose(k, scene);
     });
@@ -320,7 +332,7 @@ export class Session {
   }
 
   /** Five red lights a second apart, a pause nobody can predict, and out. */
-  private start() {
+  start() {
     if (this.phase === "grid" && this.t >= this.lightAt) { this.phase = "lights"; this.lightAt = this.t; this.hold = 0.6 + this.rand() * 2.2; }
     if (this.phase !== "lights") return;
     const n = Math.min(5, 1 + Math.floor(this.t - this.lightAt));
@@ -362,20 +374,7 @@ export class Session {
       if (e.ghost <= 0) e.ghost = this.entries.some((o) => o !== e && !o.out && Math.abs(o.car.px - c.px) < 7 && Math.abs(o.car.py - c.py) < 7) ? 0.3 : 0;
     }
     if (held) return;
-    e.prog += ds;
-    const p = Math.floor(e.prog / PIECE);
-    if (p > e.piece) {
-      e.piece = p;
-      const k = ((p % e.passed.length) + e.passed.length) % e.passed.length;
-      e.passed[k] = t;
-    }
-    const f = track.facts, into = e.prog - (e.mark - 1) * L;
-    if (e.timing) {
-      const k = Math.max(0, Math.min(e.trace.length - 1, Math.floor(into / PIECE)));
-      if (into > 0) for (let q = k; q >= 0 && !(e.trace[q] > 0); q--) e.trace[q] = t - e.lapT;
-      const q = e.sectors.length;
-      if (q < 2 && into >= f.sectors[q]) this.sector(e, q, t - e.lapT - e.sectors.reduce((a, b) => a + b, 0));
-    }
+    this.watch(e, ds);
     if (e.prog >= e.mark * L && ds > 0) this.line(e, t - Math.min(TICK, (e.prog - e.mark * L) / Math.max(1, ds / TICK)));
 
     // all four wheels over the white line: that lap does not count
@@ -385,8 +384,41 @@ export class Session {
     this.drs(e, s);
     // cars that cannot help themselves
     if (Math.abs(c.mid.beyond) > 90 && c.mid.p < 0 && c.mid.beyond > 0) this.rescue(e);
-    e.stuck = c.speed < 1.2 && !e.human && !e.pilot ? e.stuck + TICK : 0;
-    if (e.stuck > 6 || (!e.human && Math.abs(Math.cos(c.yaw) * track.c.centre.tx[c.mid.i] + Math.sin(c.yaw) * track.c.centre.ty[c.mid.i]) < 0.1 && c.speed < 3 && e.stuck > 2)) this.rescue(e);
+    e.stuck = c.speed < 1.2 && !e.steered && !e.pilot ? e.stuck + TICK : 0;
+    if (e.stuck > 6 || (!e.steered && Math.abs(Math.cos(c.yaw) * track.c.centre.tx[c.mid.i] + Math.sin(c.yaw) * track.c.centre.ty[c.mid.i]) < 0.1 && c.speed < 3 && e.stuck > 2)) this.rescue(e);
+  }
+
+  /** Metres done, the time at every piece of the lap, and the first two sectors. */
+  private watch(e: Entry, ds: number) {
+    const { track, t } = this, f = track.facts;
+    e.prog += ds;
+    const p = Math.floor(e.prog / PIECE);
+    if (p > e.piece) {
+      e.piece = p;
+      const k = ((p % e.passed.length) + e.passed.length) % e.passed.length;
+      e.passed[k] = t;
+    }
+    const into = e.prog - (e.mark - 1) * track.length;
+    if (e.timing) {
+      const k = Math.max(0, Math.min(e.trace.length - 1, Math.floor(into / PIECE)));
+      if (into > 0) for (let q = k; q >= 0 && !(e.trace[q] > 0); q--) e.trace[q] = t - e.lapT;
+      const q = e.sectors.length;
+      if (q < 2 && into >= f.sectors[q]) this.sector(e, q, t - e.lapT - e.sectors.reduce((a, b) => a + b, 0));
+    }
+  }
+
+  /** In a player's own browser: the running clock of their car. Whether a lap counts, and everything else, is up to the server. */
+  clock(e: Entry) {
+    const { track, t } = this, ds = track.gap(track.wrap(e.prog), e.car.mid.s);
+    this.watch(e, ds);
+    if (e.prog < e.mark * track.length || ds <= 0) return;
+    e.done = e.trace.slice();
+    e.trace.fill(0);
+    e.sectors = [];
+    e.timing = true;
+    e.valid = true;
+    e.lapT = t;
+    e.mark++;
   }
 
   private limits(e: Entry) {
@@ -409,7 +441,7 @@ export class Session {
 
   /** Calls, the way in, the stop and the way out. Every tick, before anybody drives. */
   private pits(e: Entry) {
-    const { lane, track } = this, c = e.car;
+    const { lane, track } = this, c = e.car, there = e.human && !e.away;
     if (!lane || e.out) return;
     const p = e.pilot;
     if (p) {
@@ -445,22 +477,22 @@ export class Session {
       if (far > 0 && far < lane.approach) {
         const v0 = lane.speeds(c.gripNow())[0];
         // from here the computer has the wheel, unless the driver wants to do it alone or is too fast to make it
-        if (e.human && !e.auto && !e.manual && c.speed ** 2 - v0 * v0 < 60 * (far + 20)) { e.auto = true; e.ai.sit(c); this.say(e, "auto"); }
-        if (!e.human || e.auto) { e.ai.bound = lane.door; e.ai.ceiling = Math.sqrt(v0 * v0 + 40 * far); }
+        if (there && !e.auto && !e.manual && c.speed ** 2 - v0 * v0 < 60 * (far + 20)) { e.auto = true; e.ai.sit(c); this.say(e, "auto"); }
+        if (!there || e.auto) { e.ai.bound = lane.door; e.ai.ceiling = Math.sqrt(v0 * v0 + 40 * far); }
       }
-      if (inside || ((!e.human || e.auto) && far <= 0 && far > -lane.before - 30)) {
+      if (inside || ((!there || e.auto) && far <= 0 && far > -lane.before - 30)) {
         const q = new Pilot(lane, this.garage(e), c);
-        if (q.find(c) && q.m < q.box - 14 && (inside || Math.abs(q.lat) < 3)) { e.pilot = q; e.auto = e.human; }
+        if (q.find(c) && q.m < q.box - 14 && (inside || Math.abs(q.lat) < 3)) { e.pilot = q; e.auto = there; }
       }
       if (e.auto && !e.pilot && far < -lane.before - 40 && far > -500) { e.auto = false; this.say(e, "missed"); }
-    } else if (inside && e.human) {
+    } else if (inside && there) {
       // through the lane without a stop: only the limit counts
       const m = c.mid.p * track.c.pit!.step, [a, b] = track.facts.pitLimit;
       if (m > a && m < b && c.speed > LIMIT + 0.4 && !e.pitSpeeding) { e.pitSpeeding = true; this.penalize(e, 5, "Pit lane speeding"); }
     } else e.pitSpeeding = false;
   }
 
-  private garage(e: Entry) { return Math.max(0, TEAMS.findIndex((t) => t.name === e.racer.team)); }
+  garage(e: Entry) { return Math.max(0, TEAMS.findIndex((t) => t.name === e.racer.team)); }
   private say(e: Entry, state: PitState, why?: Why, v?: number) { this.notes.push({ t: this.t, kind: "pit", car: e.id, state, tyre: e.nextTyre, why, v }); }
 
   /** How long the crew will need, s: a good stop takes two seconds, some go wrong; penalties are waited out first. */
@@ -550,7 +582,7 @@ export class Session {
     const s = this.stop(e);
     if (!s) return;
     // a person decides alone, unless they want all the help there is
-    if (e.human && e.assists.slow < 0.5) { this.notes.push({ t: this.t, kind: "pit", car: e.id, state: "advice", tyre: s.tyre, why: s.why }); return; }
+    if (e.human && !e.away && e.assists.slow < 0.5) { this.notes.push({ t: this.t, kind: "pit", car: e.id, state: "advice", tyre: s.tyre, why: s.why }); return; }
     // not both cars of a team at once unless it cannot wait
     if (s.why === "plan" && this.setup.laps - e.laps > 3 && this.entries.some((o) => o !== e && o.racer.team === e.racer.team && (o.pitRequested || o.pilot) && Math.abs(o.prog - e.prog) < 500)) return;
     e.nextTyre = s.tyre;
@@ -558,7 +590,7 @@ export class Session {
     this.say(e, "called", s.why);
   }
 
-  private sector(e: Entry, k: number, time: number) {
+  sector(e: Entry, k: number, time: number) {
     e.sectors.push(time);
     if (e.valid) { e.bestSector[k] = Math.min(e.bestSector[k], time); this.bestSector[k] = Math.min(this.bestSector[k], time); }
   }
@@ -576,7 +608,7 @@ export class Session {
       e.car.age++;
       if (best) { e.best = lap; e.bestTrace = e.trace.slice(); }
       if (overall) this.bestLap = { car: e.id, time };
-      this.notes.push({ t: this.t, kind: "lap", car: e.id, lap, best, overall });
+      this.notes.push({ t: this.t, kind: "lap", car: e.id, lap, best, overall, at });
     }
     e.timing = true;
     e.lapT = at;
@@ -610,7 +642,7 @@ export class Session {
     const ok = inside >= 0 && this.weather.wet < 0.12 && !e.out && (!race || e.drsNext);
     if (ok && !e.drsOk) this.notes.push({ t: this.t, kind: "drs", car: e.id });
     if (!ok && e.drsOk && inside < 0) e.drsNext = false;
-    e.drsOk = ok && (e.human ? e.fed.brake : e.ai.out.brake) < 0.1;
+    e.drsOk = ok && (e.steered ? e.fed.brake : e.ai.out.brake) < 0.1;
   }
 
   /** Seconds left in practice or qualifying, or null when nobody counts them. */

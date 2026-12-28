@@ -1,6 +1,6 @@
 "use client";
 /** Everything a driver reads at a glance. Numbers that change every picture are written straight to the page. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { COMPOUND } from "@/lib/replay/livery";
 import { Engineer, type Say } from "@/lib/game/engineer";
 import { STORE } from "@/lib/game/car";
@@ -8,7 +8,11 @@ import type { Entry, Session } from "@/lib/game/session";
 import { teamOf } from "@/lib/game/teams";
 import { RUBBER } from "@/lib/game/tyres";
 import { TrackMap } from "@/components/replay/hud/TrackMap";
+import type { Online } from "@/lib/game/online";
+import { PHRASES } from "@/lib/game/talk";
 import type { GameStage } from "../engine/stage";
+import { keyName } from "../Ready";
+import { loadMapping } from "../input";
 
 export const lapText = (t: number | null | undefined, digits = 3) => (t == null || !Number.isFinite(t) ? "–:––.–––" : `${Math.floor(t / 60)}:${(t % 60).toFixed(digits).padStart(digits + 3, "0")}`);
 const gapText = (g: number) => (!Number.isFinite(g) || g <= 0 ? "" : g > 200 ? "lapped" : `+${g.toFixed(g < 10 ? 3 : 1)}`);
@@ -17,7 +21,8 @@ const gapText = (g: number) => (!Number.isFinite(g) || g <= 0 ? "" : g > 200 ? "
 function usePaint(stage: GameStage, paint: () => void) {
   const f = useRef(paint);
   f.current = paint;
-  useEffect(() => {
+  // taken off in the same moment as the page elements it writes to
+  useLayoutEffect(() => {
     const p = () => f.current();
     stage.painters.add(p);
     return () => void stage.painters.delete(p);
@@ -240,15 +245,57 @@ function Air({ stage }: { stage: GameStage }) {
   return <div className="bg-black/65 px-2.5 py-0.5 text-[13px] text-neutral-200">{now}, air {Math.round(w.air)}°, track {Math.round(w.track)}°</div>;
 }
 
-export function Hud({ stage, size }: { stage: GameStage; size: { w: number; h: number } }) {
+/** Online: how the partner in the other car is doing. */
+function Mate({ stage, mate }: { stage: GameStage; mate: Entry }) {
+  useBeat(stage, 3);
+  const me = stage.me, race = stage.play.session.setup.mode === "race", c = mate.car, gap = mate.pos < me.pos ? me.gap - mate.gap : mate.gap - me.gap, both = me.last && mate.last, diff = both ? me.last!.time - mate.last!.time : 0, stop = mate.stint + 1 < mate.plan.length && !mate.finished ? mate.laps - c.age + mate.plan[mate.stint].laps : 0;
+  const line = mate.away ? "The computer drives" : mate.pilot ? "In the pits" : mate.finished ? "Finished" : race && Number.isFinite(gap) && gap > 0 ? `${gap.toFixed(1)} s ${mate.pos < me.pos ? "ahead of" : "behind"} you` : "";
+  return (
+    <section aria-label={`Team-mate ${mate.racer.name}`} className="w-[230px] bg-black/70 px-3 py-2 text-white">
+      <div className="flex items-baseline gap-2"><span className="font-display text-[26px] font-black leading-none">P{mate.pos}</span><span className="flex-1 truncate font-display text-[20px] font-bold leading-none">{mate.racer.name}</span><span className="h-3 w-3 self-center rounded-full border-[3px]" style={{ borderColor: COMPOUND[c.tyre] }} /></div>
+      <p className="mt-1 text-[13px] text-neutral-300">{line || "On track"}</p>
+      <div className="mt-1.5 grid grid-cols-3 gap-x-3 text-[12px] text-neutral-300"><span>Tyres<b className="block font-display text-[18px] font-bold leading-tight text-white tabular-nums">{Math.round((1 - Math.min(1, Math.max(...c.wear))) * 100)}%</b></span><span>Battery<b className="block font-display text-[18px] font-bold leading-tight text-white tabular-nums">{Math.round((c.ers / STORE) * 100)}%</b></span><span>{stop ? "Stop" : "Last lap"}<b className="block font-display text-[18px] font-bold leading-tight text-white tabular-nums">{stop ? `Lap ${stop}` : mate.last ? lapText(mate.last.time, 1) : "–"}</b></span></div>
+      {both && <p className="mt-1 text-[13px] text-neutral-300">Last lap: you <b className="font-semibold tabular-nums" style={{ color: diff <= 0 ? "#25e06a" : "#ff7a5c" }}>{diff <= 0 ? "−" : "+"}{Math.abs(diff).toFixed(3)}</b></p>}
+    </section>
+  );
+}
+
+/** Online: short words to the others, by number, and what they say; and anything wrong with the line. */
+function Talk({ stage, online, menu }: { stage: GameStage; online: Online; menu?: boolean }) {
+  const [open, setOpen] = useState(false), keys = useRef(loadMapping().keys);
+  useBeat(stage, 4);
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (keys.current.radio.includes(e.code) && !e.repeat) { setOpen((v) => !v); return; }
+      const n = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+      if (!open || !n) return;
+      online.ask({ k: "say", n: (Number(n[1]) + 9) % 10 });
+      setOpen(false);
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, [open, online]);
+  const said = online.said && performance.now() - online.said.at < 6500 ? online.said : null, e = stage.me, off = online.line !== "on";
+  return (
+    <>
+      {off ? <p role="alert" className="bg-[#ffd23f] px-4 py-2 text-[16px] font-semibold text-black">Connection lost. The computer drives your car until you are back.</p>
+        : e.away && !e.finished && !menu ? <p role="status" className="bg-[#ffd23f] px-4 py-2 text-[16px] font-semibold text-black">The computer is driving. Touch the throttle to take over.</p>
+        : online.ping > 260 ? <p role="status" className="bg-black/80 px-4 py-1.5 text-[14px] text-[#ffd84a]">Slow connection, {Math.round(online.ping)} ms. Other cars may jump.</p> : null}
+      {said && <div role="status" className="max-w-[460px] bg-white px-4 py-2 text-black"><span className="text-[12px] text-neutral-600">{said.name} on the radio</span><p className="text-[18px] font-semibold leading-snug">{PHRASES[said.n]}</p></div>}
+      {open && <ol className="grid grid-cols-2 gap-x-6 gap-y-1 bg-black/85 px-4 py-3 text-[15px] text-white">{PHRASES.map((p, i) => <li key={p} className="flex items-center gap-2"><kbd className="min-w-[22px] bg-white px-1 text-center font-sans text-[13px] font-semibold text-black">{(i + 1) % 10}</kbd>{p}</li>)}</ol>}
+    </>
+  );
+}
+
+export function Hud({ stage, size, online, menu }: { stage: GameStage; size: { w: number; h: number }; online?: Online; menu?: boolean }) {
   const small = size.w < 900 || size.h < 560, solo = stage.play.session.entries.length === 1, k = Math.max(0.62, Math.min(1.25, size.h / 940));
-  const at = (origin: string) => ({ transform: `scale(${k})`, transformOrigin: origin });
+  const at = (origin: string) => ({ transform: `scale(${k})`, transformOrigin: origin }), mate = online && stage.play.session.entries.find((e) => e.human && e !== stage.me && e.racer.team === stage.me.racer.team);
   return (
     <div className="pointer-events-none absolute inset-0 select-none">
       {!solo && <div className="absolute left-4 top-4" style={at("top left")}><Order stage={stage} tall={!small} /></div>}
       <div className={`absolute top-4 ${solo ? "left-4" : "left-1/2"}`} style={{ transform: `${solo ? "" : "translateX(-50%) "}scale(${k})`, transformOrigin: solo ? "top left" : "top center" }}><Clock stage={stage} /></div>
-      <div className="absolute left-1/2 top-[19%] flex flex-col items-center gap-3" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "top center" }}><Choked stage={stage} /><Lights stage={stage} /><PitStatus stage={stage} /><Radio stage={stage} name={stage.me.racer.name} /></div>
-      {!small && <div className="absolute right-4 top-4 flex flex-col items-end gap-1.5" style={at("top right")}><TrackMap stage={stage} car={stage.me.number} /><Air stage={stage} /></div>}
+      <div className="absolute left-1/2 top-[19%] flex flex-col items-center gap-3" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "top center" }}><Choked stage={stage} />{online && <Talk stage={stage} online={online} menu={menu} />}<Lights stage={stage} /><PitStatus stage={stage} /><Radio stage={stage} name={stage.me.racer.name} /></div>
+      {!small && <div className="absolute right-4 top-4 flex flex-col items-end gap-1.5" style={at("top right")}><TrackMap stage={stage} car={stage.me.number} /><Air stage={stage} />{mate && <Mate stage={stage} mate={mate} />}{online && <span className="text-[12px] text-neutral-300">{keyName(loadMapping().keys.radio[0])} for the radio</span>}</div>}
       {!small && <div className="absolute bottom-4 left-4" style={at("bottom left")}><Tyres stage={stage} /></div>}
       <div className="absolute bottom-4 right-4" style={at("bottom right")}><Dash stage={stage} /></div>
     </div>

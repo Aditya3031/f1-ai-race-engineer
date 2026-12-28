@@ -67,20 +67,30 @@ export function epochOf(f: CircuitFacts, hour: Hour, lat: number, lon: number) {
 
 export function assists(help: Help): Assists { return { ...ASSISTS[help] }; }
 
-/** One player's session. `seed` makes it repeatable; a weekend says which part of it this is and, after qualifying, who starts where. */
+/** Somebody who drives: whose seat they take, and how much the car helps them. */
+export interface Person { driver: number; help: Help; tyre?: Compound | null; name?: string }
+
+/** One player's session. */
 export function setupOf(o: Options, seed: number, leg: Leg | null = null, order: number[] | null = null): { setup: Setup; me: number } {
-  const f = circuitFacts(o.circuit), mode: Mode = leg ? (leg === "qualifying" ? "qualifying" : "race") : o.mode, race = mode === "race", me = racer(o.driver) ?? RACERS[0];
+  const setup = sessionFor(o, [o], seed, leg, order);
+  return { setup, me: setup.seats.findIndex((s) => s.human) };
+}
+
+/** A session for any number of people, the rest of the grid filled by the computer. `seed` makes it repeatable; a weekend says which part of it this is and, after qualifying, who starts where. */
+export function sessionFor(o: Options, people: Person[], seed: number, leg: Leg | null = null, order: number[] | null = null): Setup {
+  const f = circuitFacts(o.circuit), mode: Mode = leg ? (leg === "qualifying" ? "qualifying" : "race") : o.mode, race = mode === "race";
   const laps = leg === "qualifying" ? SHOTS : leg === "sprint" ? sprintLaps(o.laps) : mode === "qualifying" ? 0 : o.laps;
   let x = (seed % 2147483646) + 1;
   const rand = () => (x = (x * 48271) % 2147483647) / 2147483647;
   for (let i = 0; i < 5; i++) rand();
   // the grid: by team and driver with a little luck, as qualifying usually turns out
   const worth = (r: (typeof RACERS)[number]) => (TEAMS.find((t) => t.name === r.team)?.pace ?? 1) * r.skill.pace + (rand() - 0.5) * 0.008;
-  const count = mode === "trial" ? 0 : o.rivals, others = RACERS.filter((r) => r !== me).map((r) => ({ r, w: worth(r) })).sort((a, b) => b.w - a.w).slice(0, count).map((v) => v.r);
+  const taken = new Set(people.map((p) => p.driver)), count = mode === "trial" ? 0 : Math.min(o.rivals, RACERS.length - people.length), others = RACERS.filter((r) => !taken.has(r.number)).map((r) => ({ r, w: worth(r) })).sort((a, b) => b.w - a.w).slice(0, count).map((v) => v.r);
+  const mine: Seat[] = people.map((p) => ({ racer: (racer(p.driver) ?? RACERS[0]).number, human: true, assists: assists(p.help), tyre: p.tyre ?? undefined, name: p.name }));
   let seats: Seat[] = others.map((r) => ({ racer: r.number, human: false }));
-  const mine: Seat = { racer: me.number, human: true, assists: assists(o.help), tyre: o.tyre ?? undefined }, at = race ? Math.max(0, Math.min(seats.length, o.grid - 1)) : 0;
-  seats.splice(at, 0, mine);
-  if (order) seats = order.map((n) => (n === me.number ? mine : { racer: n, human: false }));
+  seats.splice(race ? Math.max(0, Math.min(seats.length, o.grid - 1)) : 0, 0, ...mine);
+  // after qualifying everybody starts where they finished it; whoever came later starts at the back
+  if (order) seats = [...order.flatMap((n) => seats.filter((s) => s.racer === n)), ...seats.filter((s) => !order.includes(s.racer))];
   const lap = f.key === 7 ? 108 : f.key === 14 ? 74 : 95, seconds = race ? laps * lap : leg ? 4 * lap : o.minutes * 60, share = race && o.scaled ? Math.min(6, Math.max(1, f.laps / o.laps)) : 1;
-  return { me: seats.indexOf(mine), setup: { circuit: f.key, mode, laps, minutes: leg ? 0 : o.minutes, rule: leg === "sprint" ? false : undefined, seats, weather: planWeather(o.weather, seconds, rand), level: level(o.strength), damage: o.damage ? 1 : 0, wear: share, burn: share, seed } };
+  return { circuit: f.key, mode, laps, minutes: leg ? 0 : o.minutes, rule: leg === "sprint" ? false : undefined, seats, weather: planWeather(o.weather, seconds, rand), level: level(o.strength), damage: o.damage ? 1 : 0, wear: share, burn: share, seed };
 }

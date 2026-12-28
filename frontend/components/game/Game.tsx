@@ -129,7 +129,7 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
     setOpt(n);
     if (run) { run.stage.guide.mode = n.line; run.stage.me.assists = assists(n.help); }
   };
-  const f = circuitFacts(opt.circuit), following = legs?.[part + 1];
+  const following = legs?.[part + 1];
   /** The last cars come home, the result goes into the books, and the next part of the weekend is built. */
   const settle = async () => {
     const { session } = run!.solo;
@@ -144,19 +144,8 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
     <div ref={host} className="fixed inset-0 select-none overflow-hidden bg-black text-neutral-100">
       <div ref={slot} className="absolute inset-0" />
       {error ? (
-        <div className="absolute inset-0 z-40 grid place-items-center bg-[#0b0c0f] p-6">
-          <div className="max-w-md"><h1 className="font-display text-3xl font-bold">The session could not start</h1><p className="mt-2 text-neutral-300">{error}</p><button onClick={onExit} className="mt-5 bg-white px-4 py-2 font-semibold text-black">Back to the menu</button></div>
-        </div>
-      ) : load ? (
-        <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#0b0c0f] p-8 sm:p-14 [&>*]:relative">
-          <div className="!absolute inset-0 opacity-60"><Photo src={photoOf(opt)} /></div>
-          <div className="!absolute inset-0 bg-gradient-to-t from-[#070809] via-[#070809]/40 to-transparent" />
-          <p className="font-display text-5xl font-black sm:text-7xl">{f.name}</p>
-          <p className="mt-1 text-lg text-neutral-300">{f.place}, {f.country}{legs && legs.length > 1 ? `. ${LEG_NAME[legs[part]]}` : ""}</p>
-          <p className="mt-6 text-neutral-400" role="status">{load.text}</p>
-          <div className="mt-3 h-1 w-full max-w-md bg-white/15"><div className="h-full origin-left bg-signal transition-transform duration-300" style={{ transform: `scaleX(${load.f})` }} /></div>
-        </div>
-      ) : null}
+        <Failed text={error} onExit={onExit} />
+      ) : load ? <Loading options={opt} leg={legs && legs.length > 1 ? legs[part] : null} {...load} /> : null}
       {run && !load && (screen === "drive" || screen === "pause") && <Hud stage={run.stage} size={size} />}
       {run && !load && screen === "ready" && <Ready options={opt} mode={run.solo.session.setup.mode} laps={run.solo.session.setup.laps} input={run.input} onGo={() => go("drive")} />}
       {run && screen === "pause" && (
@@ -165,7 +154,7 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
           onResume={() => go("drive")} onRestart={() => { setLoad({ text: "Back to the start", f: 0.1 }); setAgain(again + 1); }} onExit={onExit} />
       )}
       {run && screen === "over" && (
-        <Results session={run.solo.session} me={run.solo.me} leg={leg} next={following ? `On to the ${LEG_NAME[following].toLowerCase()}` : undefined} exit={exit}
+        <Results session={run.solo.session} me={run.solo.me} leg={leg} tape={run.stage.tape} next={following ? `On to the ${LEG_NAME[following].toLowerCase()}` : undefined} exit={exit}
           onNext={async () => { await settle(); setLoad({ text: "To the grid", f: 0.1 }); setPart(part + 1); setAgain(again + 1); }}
           again={legs && legs.length > 1 ? "Again" : "Race again"} onAgain={onLeg ? undefined : () => { setLoad({ text: "Back to the start", f: 0.1 }); setAgain(again + 1); }}
           onExit={async () => { if (onLeg && leg && !following) await settle(); onExit(); }} />
@@ -174,8 +163,28 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
   );
 }
 
+/** The picture of the place while everything is being built. */
+export function Loading({ options: o, leg, text, f }: { options: Options; leg: Leg | null; text: string; f: number }) {
+  const c = circuitFacts(o.circuit);
+  return (
+    <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#0b0c0f] p-8 sm:p-14 [&>*]:relative">
+      <div className="!absolute inset-0 opacity-60"><Photo src={photoOf(o)} /></div>
+      <div className="!absolute inset-0 bg-gradient-to-t from-[#070809] via-[#070809]/40 to-transparent" />
+      <p className="font-display text-5xl font-black sm:text-7xl">{c.name}</p>
+      <p className="mt-1 text-lg text-neutral-300">{c.place}, {c.country}{leg ? `. ${LEG_NAME[leg]}` : ""}</p>
+      <p className="mt-6 text-neutral-400" role="status">{text}</p>
+      <div className="mt-3 h-1 w-full max-w-md bg-white/15"><div className="h-full origin-left bg-signal transition-transform duration-300" style={{ transform: `scaleX(${f})` }} /></div>
+    </div>
+  );
+}
+export const Failed = ({ text, onExit }: { text: string; onExit: () => void }) => (
+  <div className="absolute inset-0 z-40 grid place-items-center bg-[#0b0c0f] p-6">
+    <div className="max-w-md"><h1 className="font-display text-3xl font-bold">The session could not start</h1><p className="mt-2 text-neutral-300">{text}</p><button onClick={onExit} className="mt-5 bg-white px-4 py-2 font-semibold text-black">Back to the menu</button></div>
+  </div>
+);
+
 /** Made outside the component, so a finished session is not kept in memory. */
-function listen(s: GameStage, audio: { current: Audio | null }, now: { current: Screen }) {
+export function listen(s: GameStage, audio: { current: Audio | null }, now: { current: string }) {
   return (dt: number, moved: boolean) => {
     const w = s.play.session.weather;
     audio.current?.update(Math.min(dt, 0.1), s, s.field, s.camera, s.eye.onboard >= 0 ? s.eye.onboard : -1, { on: moved && now.current !== "pause", rate: 1, rain: w.rain, stands: s.nearStands() });

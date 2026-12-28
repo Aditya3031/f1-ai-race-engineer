@@ -3,11 +3,12 @@ import { useEffect, useRef } from "react";
 import type { CircuitModel } from "@/lib/replay/circuit";
 import type { CarState } from "@/lib/replay/motion";
 
-/** Small circuit map with every car's position. */
-export function TrackMap({ stage, car }: { stage: { circuit: CircuitModel; cars: CarState[]; painters: Set<() => void> }; car: number | null }) {
+/** Small circuit map with every car's position; `flags` (the game's race control): is the whole lap under yellow, or from which stations on (m)? */
+export function TrackMap({ stage, car, flags }: { stage: { circuit: CircuitModel; cars: CarState[]; painters: Set<() => void> }; car: number | null; flags?: () => { all: boolean; at: readonly { s: number }[] } }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const pick = useRef(car);
+  const pick = useRef(car), flag = useRef(flags);
   pick.current = car;
+  flag.current = flags;
   useEffect(() => {
     const el = ref.current!, g = el.getContext("2d")!, c = stage.circuit.centre;
     const W = 190, H = 130, k = Math.min(2, window.devicePixelRatio || 1);
@@ -33,6 +34,17 @@ export function TrackMap({ stage, car }: { stage: { circuit: CircuitModel; cars:
       g.strokeStyle = "rgba(255,255,255,.85)";
       g.lineWidth = 2;
       g.stroke(path);
+      const f = flag.current?.();
+      if (f && (f.all || f.at.length)) {
+        g.strokeStyle = "#ffd21f";
+        g.lineWidth = f.all ? 2.5 : 5;
+        if (f.all) g.stroke(path);
+        else for (const y of f.at) {
+          g.beginPath();
+          for (let m = y.s - 260; m <= y.s + 60; m += 12) { const i = ((Math.round(m / c.step) % c.n) + c.n) % c.n; g.lineTo(X(c.x[i]), Y(c.y[i])); }
+          g.stroke();
+        }
+      }
       const dot = (n: number, r: number) => {
         const m = stage.cars.find((c) => c.number === n);
         if (!m?.shown) return;

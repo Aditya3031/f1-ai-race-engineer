@@ -7,7 +7,7 @@ import { idle, STATE, type Car, type Controls } from "./car";
 import type { Entry, Session } from "./session";
 
 /** raised whenever old and new no longer understand each other */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 /** ticks between two snapshots */
 export const EVERY = 2;
 
@@ -81,6 +81,7 @@ export interface Snap {
   margin: number;
   /** this player has the wheel; may open the flap; cannot be touched */
   steered: boolean; drsOk: boolean; ghost: boolean;
+  /** in the order of the session's entries; one more is the safety car */
   cars: Word[];
   /** everything about this player's own car, to foresee it from */
   own: Float32Array | null;
@@ -111,15 +112,15 @@ const ONES = [1, 1, 1, 1, 1, 1, 1];
 const more = new Uint8Array(HARM + FLY + KNOCK), dm = new DataView(more.buffer);
 /** The part of a snapshot that is the same for everybody. */
 export function writeCars(s: Session): Uint8Array {
-  const b = new Uint8Array(HEAD + s.entries.length * (CAR + HARM + FLY + KNOCK)), d = new DataView(b.buffer);
+  const b = new Uint8Array(HEAD + (s.entries.length + 1) * (CAR + HARM + FLY + KNOCK)), d = new DataView(b.buffer), sc = s.control.safety;
   let o = HEAD;
   b[0] = SNAP;
   d.setUint32(3, s.n);
   b[7] = PHASES.indexOf(s.phase);
-  b[8] = s.entries.length;
-  s.entries.forEach((e) => {
-    const c = e.car, [h, p, r] = c.sits(), harm = wounds(c), t = c.thrown;
-    b[o] = (e.out ? 1 : 0) | (e.ghost > 0 ? 2 : 0) | (c.flap > 0.5 ? 4 : 0) | (e.pilot ? 8 : 0) | (e.human && !e.steered ? 16 : 0);
+  b[8] = s.entries.length + (sc?.shown ? 1 : 0);
+  const put = (c: Car, what: number, dead: boolean) => {
+    const [h, p, r] = c.sits(), harm = wounds(c), t = c.thrown;
+    b[o] = what | (c.flap > 0.5 ? 4 : 0);
     d.setFloat32(o + 1, c.x); d.setFloat32(o + 5, c.y);
     d.setInt16(o + 9, i16((Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw)) / Math.PI) * 32767));
     d.setInt16(o + 11, i16(c.vx * 300)); d.setInt16(o + 13, i16(c.vy * 300)); d.setInt16(o + 15, i16(c.yr * 8000));
@@ -137,10 +138,13 @@ export function writeCars(s: Session): Uint8Array {
       n += FLY;
     }
     if (c.hit > 1.5) { more[n] = u8(c.hit * 4); dm.setInt8(n + 1, i8(c.hitX * 40)); dm.setInt8(n + 2, i8(c.hitY * 40)); n += KNOCK; }
-    b[o + 29] = (harm ? 1 : 0) | (t ? 2 : 0) | (c.hit > 1.5 ? 4 : 0) | (e.dead ? 8 : 0);
+    b[o + 29] = (harm ? 1 : 0) | (t ? 2 : 0) | (c.hit > 1.5 ? 4 : 0) | (dead ? 8 : 0);
     b.set(more.subarray(0, n), o + CAR);
     o += CAR + n;
-  });
+  };
+  for (const e of s.entries) put(e.car, (e.out ? 1 : 0) | (e.ghost > 0 ? 2 : 0) | (e.pilot ? 8 : 0) | (e.human && !e.steered ? 16 : 0), e.dead > 0);
+  // the safety car comes last, when it is out; "robot" says that its lamps are on
+  if (sc?.shown) put(sc.car, (sc.onRoad ? 0 : 8) | (sc.lamps ? 16 : 0), false);
   return b.slice(0, o);
 }
 const own64 = new Float64Array(STATE);

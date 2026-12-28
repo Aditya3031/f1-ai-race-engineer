@@ -5,6 +5,7 @@ import { COMPOUND } from "@/lib/replay/livery";
 import { Engineer, type Say } from "@/lib/game/engineer";
 import { NOSE, REAR, WHEEL } from "@/lib/game/damage";
 import { STORE } from "@/lib/game/car";
+import { BACK } from "@/lib/game/control";
 import type { Entry, Session } from "@/lib/game/session";
 import { teamOf } from "@/lib/game/teams";
 import { RUBBER } from "@/lib/game/tyres";
@@ -15,7 +16,7 @@ import type { GameStage } from "../engine/stage";
 import { keyName } from "../Ready";
 import { loadMapping } from "../input";
 
-export const lapText = (t: number | null | undefined, digits = 3) => (t == null || !Number.isFinite(t) ? "–:––.–––" : `${Math.floor(t / 60)}:${(t % 60).toFixed(digits).padStart(digits + 3, "0")}`);
+export const lapText = (time: number | null | undefined, digits = 3) => { if (time == null || !Number.isFinite(time)) return "–:––.–––"; const t = Math.round(time * 10 ** digits) / 10 ** digits; return `${Math.floor(t / 60)}:${(t % 60).toFixed(digits).padStart(digits + 3, "0")}`; };
 const gapText = (g: number) => (!Number.isFinite(g) || g <= 0 ? "" : g > 200 ? "lapped" : `+${g.toFixed(g < 10 ? 3 : 1)}`);
 
 /** Runs `paint` with every picture while mounted. */
@@ -180,13 +181,14 @@ function Board({ session, me, rows }: { session: Session; me: Entry; rows: numbe
 
 function Order({ stage, tall }: { stage: GameStage; tall: boolean }) {
   useBeat(stage, 4);
-  const { session } = stage.play, e = stage.me;
+  const { session } = stage.play, e = stage.me, { flag } = session.control;
   return (
     <section aria-label="Order" className="w-[214px]">
       <div className="flex items-end justify-between bg-black/75 px-3 pb-1.5 pt-1 text-white">
         <span className="font-display text-[40px] font-black leading-[0.95]">P{e.pos}<span className="text-[20px] text-neutral-400"> / {session.entries.length}</span></span>
         <span className="pb-0.5 text-right font-display text-[21px] font-bold leading-none tabular-nums">{session.left !== null ? <Left s={session.left} /> : <>Lap {Math.min(session.setup.laps, e.laps + 1)}<span className="text-neutral-400"> / {session.setup.laps}</span></>}</span>
       </div>
+      {flag !== "green" && <p className="bg-[#ffd21f] px-3 font-display text-[18px] font-bold leading-[1.35] text-black">{flag === "vsc" ? "Virtual safety car" : "Safety car"}</p>}
       <Board session={session} me={e} rows={tall ? 20 : 9} />
     </section>
   );
@@ -226,6 +228,30 @@ function Wrecked({ stage }: { stage: GameStage }) {
     <div role="status" className="bg-black/85 px-6 py-3 text-center text-white">
       <p className="font-display text-[40px] font-black leading-none">{s.counts ? "Out of the race" : "Crashed"}</p>
       <p className="mt-1 text-[16px] text-neutral-200">{why}.{s.counts ? "" : <> Press <kbd className="mx-0.5 bg-white px-1.5 font-sans text-[14px] font-semibold text-black">{keyName(loadMapping().keys.rescue[0])}</kbd> to go on with a new car.</>}</p>
+    </div>
+  );
+}
+
+/** Race control: the flag that is out, how the driver does against the speed everybody has to keep to, and places to be given back. */
+function Flags({ stage }: { stage: GameStage }) {
+  useBeat(stage, 10);
+  const { session: s } = stage.play, { control: c } = s, e = stage.me, race = s.phase === "run", drives = !e.retired && !e.finished && stage.watching < 0;
+  const owed = drives ? [...e.owes][0] : undefined, slow = c.flag === "vsc" || c.flag === "sc", first = c.flag === "restart" && c.first === e;
+  const front = c.first === e ? (c.safety?.onRoad ? c.safety.car : null) : s.order.slice(0, e.pos - 1).reverse().find((o) => !o.retired && !o.pilot)?.car, back = front ? s.track.gap(e.car.mid.s, front.mid.s) : 1e3, queued = c.flag === "sc" && back > 0 && back < 75;
+  const again = race && c.flag === "green" && c.calls > 0 && s.t - c.since < 5, here = race && drives && !e.pilot && c.flag === "green" && c.yellow(e.car.mid.s) && s.t > s.green + 12;
+  if (!slow && c.flag === "green" && !again && !here && !owed) return null;
+  const fast = slow && drives && !e.pilot && e.slack < -0.15, title = again ? "Green flag" : here ? "Yellow flag" : c.flag === "vsc" ? "Virtual safety car" : c.flag === "restart" ? "Safety car is in" : c.flag === "green" ? "" : "Safety car";
+  const line = fast ? "Too fast, slow down" : again ? "Racing again" : here ? "Slow down, no overtaking" : c.flag === "vsc" ? (c.ends ? "It ends in a moment, be ready" : "No overtaking, keep the number green") : c.flag === "sc" ? (queued ? "Stay in the queue" : "No overtaking, catch up with the queue") : c.flag === "in" ? "It comes in at the end of this lap" : first ? "You set the pace now. Go when you like" : "No overtaking before the finish line";
+  return (
+    <div className="flex flex-col items-center gap-2" role="status">
+      {title && <div className="min-w-[330px]">
+        <div className="flex items-stretch">
+          <span className={`flex-1 px-4 py-1 font-display text-[34px] font-black leading-[1.05] ${again ? "bg-[#1fd65f] text-black" : "bg-[#ffd21f] text-black"}`}>{title}</span>
+          {slow && drives && !e.pilot && !queued && <span className="min-w-[96px] bg-black px-3 py-1 text-right font-display text-[34px] font-bold leading-[1.05] tabular-nums" style={{ color: e.slack < -0.02 ? "#ff5a3c" : "#25e06a" }}>{e.slack < 0 ? "−" : "+"}{Math.abs(e.slack).toFixed(2)}</span>}
+        </div>
+        <p className={`px-4 py-0.5 text-[16px] text-white ${fast ? "bg-[#c81400] font-semibold" : "bg-black/80"}`}>{line}</p>
+      </div>}
+      {owed && <p className="bg-[#c81400] px-4 py-1 text-[18px] font-semibold text-white">Let {s.entries[owed[0]].racer.name} by again: {Math.max(0, Math.ceil(BACK - (s.t - owed[1])))} s, or 5 seconds are added</p>}
     </div>
   );
 }
@@ -323,8 +349,8 @@ export function Hud({ stage, size, online, menu }: { stage: GameStage; size: { w
     <div className="pointer-events-none absolute inset-0 select-none">
       {!solo && <div className="absolute left-4 top-4" style={at("top left")}><Order stage={stage} tall={!small} /></div>}
       <div className={`absolute top-4 ${solo ? "left-4" : "left-1/2"}`} style={{ transform: `${solo ? "" : "translateX(-50%) "}scale(${k})`, transformOrigin: solo ? "top left" : "top center" }}><Clock stage={stage} /></div>
-      <div className="absolute left-1/2 top-[19%] flex flex-col items-center gap-3" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "top center" }}><Choked stage={stage} />{online && <Talk stage={stage} online={online} menu={menu} />}<Lights stage={stage} /><PitStatus stage={stage} /><Radio stage={stage} name={stage.me.racer.name} /></div>
-      {!small && <div className="absolute right-4 top-4 flex flex-col items-end gap-1.5" style={at("top right")}><TrackMap stage={stage} car={stage.me.number} /><Air stage={stage} />{mate && <Mate stage={stage} mate={mate} />}{online && <span className="text-[12px] text-neutral-300">{keyName(loadMapping().keys.radio[0])} for the radio</span>}</div>}
+      <div className="absolute left-1/2 top-[19%] flex flex-col items-center gap-3" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "top center" }}><Choked stage={stage} />{online && <Talk stage={stage} online={online} menu={menu} />}<Lights stage={stage} /><Flags stage={stage} /><PitStatus stage={stage} /><Radio stage={stage} name={stage.me.racer.name} /></div>
+      {!small && <div className="absolute right-4 top-4 flex flex-col items-end gap-1.5" style={at("top right")}><TrackMap stage={stage} car={stage.me.number} flags={() => ({ all: stage.play.session.control.flag !== "green", at: stage.play.session.control.yellows })} /><Air stage={stage} />{mate && <Mate stage={stage} mate={mate} />}{online && <span className="text-[12px] text-neutral-300">{keyName(loadMapping().keys.radio[0])} for the radio</span>}</div>}
       {!small && <div className="absolute bottom-4 left-4" style={at("bottom left")}><Tyres stage={stage} /></div>}
       <div className="absolute bottom-[13%] left-1/2" style={{ transform: `translateX(-50%) scale(${k})`, transformOrigin: "bottom center" }}><Wrecked stage={stage} /></div>
       <div className="absolute bottom-4 right-4" style={at("bottom right")}><Dash stage={stage} /></div>

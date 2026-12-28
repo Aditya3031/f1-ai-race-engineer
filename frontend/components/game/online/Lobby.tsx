@@ -10,7 +10,7 @@ import { mateOf, racer, RACERS, TEAMS, teamOf } from "@/lib/game/teams";
 import { LEG_NAME, LEGS, sprintLaps } from "@/lib/game/weekend";
 import { HOURS, LAPS, strength, WEATHERS } from "../menu/Event";
 import { Outline } from "../menu/Outline";
-import { DAMAGES, HELPS, LINES } from "../Pause";
+import { DAMAGES, HELPS, LINES, TROUBLES } from "../Pause";
 import { Big, Choice, Slide } from "../ui";
 import { Calendar, Goals, Tables } from "./SeasonView";
 
@@ -63,6 +63,8 @@ export function Lobby({ online: o, room: r, line, onLine, onLeave }: { online: O
             <Choice label="Weather" value={op.weather} options={WEATHERS} onChange={(weather) => set({ weather })} />
             <Choice label="Time of day" value={op.hour} options={HOURS} onChange={(hour) => set({ hour })} />
             <Choice label="Damage" value={op.damage} options={DAMAGES} onChange={(damage) => set({ damage })} />
+            {op.mode === "race" && <Choice label="Computer drivers break down or make mistakes" value={op.trouble} options={TROUBLES} onChange={(trouble) => set({ trouble })} />}
+            {op.mode === "race" && <Choice label="Safety car" value={op.safety ? "y" : "n"} options={[["y", "When the road is blocked"], ["n", "Never"]]} onChange={(v) => set({ safety: v === "y" })} />}
           </div>}
         </div>
 

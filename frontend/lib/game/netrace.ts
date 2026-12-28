@@ -54,7 +54,7 @@ class Puppet {
   readonly way = new Way();
   /** what is left of the last jump */
   ex = 0; ey = 0; ea = 0;
-  constructor(readonly e: Entry) {}
+  constructor(readonly e: Pick<Entry, "car" | "dead" | "why" | "out" | "ghost" | "pilot">) {}
   /** Off its wheels: the same laws as on the server carry it on from there. */
   private flies(s: Session) {
     const { way } = this, c = this.e.car;
@@ -123,6 +123,8 @@ export class NetRace {
   /** told by how much the player's car has just been moved, so the picture can glide there: metres, metres, radians */
   onShift: ((x: number, y: number, yaw: number) => void) | null = null;
   readonly puppets: Puppet[];
+  /** the safety car, driven by the server like all the others */
+  private readonly leader: Puppet | null;
   private readonly ring = Array.from({ length: KEEP }, () => ({ n: -1, ctl: idle(), x: 0, y: 0 }));
   private outbox: Controls[] = [];
   private first = 0;
@@ -133,6 +135,8 @@ export class NetRace {
 
   constructor(readonly session: Session, readonly me: number, private readonly send: (b: Uint8Array) => void, public ping = 60) {
     this.puppets = session.entries.map((e) => new Puppet(e));
+    const sc = session.control.safety;
+    this.leader = sc && new Puppet({ car: sc.car, dead: 0, why: null, out: false, ghost: 0, pilot: null });
   }
   get mine() { return this.session.entries[this.me]; }
 
@@ -150,7 +154,8 @@ export class NetRace {
     if (!this.outbox.length) this.first = s.n;
     this.outbox.push({ ...q.ctl });
     for (const p of this.puppets) if (p.e !== mine || !this.driving) p.step(s);
-    if (this.driving) this.drive(q.ctl, s.n);
+    this.leader?.step(s);
+    if (this.driving) { s.control.order(mine, s.t); this.drive(q.ctl, s.n); }
     s.drift(false);
     q.x = mine.car.x; q.y = mine.car.y;
     if (mine.ghost > 0 && this.driving) mine.ghost = Math.max(0, mine.ghost - TICK);
@@ -171,7 +176,7 @@ export class NetRace {
     // what breaks is foreseen; what lies on the road is the server's to say
     mine.car.shed.length = 0;
     if (held || mine.ghost > 0) return;
-    for (const p of this.puppets) {
+    for (const p of this.leader ? [...this.puppets, this.leader] : this.puppets) {
       if (p.e === mine || !p.word || p.word.out || p.word.ghost || p.word.fly || Math.abs(p.way.x - mine.car.x) + Math.abs(p.way.y - mine.car.y) > 60) continue;
       const w = n === s.n ? p.way : this.way.from(p.word).carry(Math.max(0, Math.min(60, n - p.tick))), o = this.other;
       if (Math.hypot(w.x - mine.car.x, w.y - mine.car.y) > 6.4) continue;
@@ -186,8 +191,8 @@ export class NetRace {
 
   /** A snapshot has arrived. */
   hear(b: Uint8Array) {
-    const m = readSnap(b), { session: s, mine } = this;
-    if (!m || m.cars.length !== s.entries.length) return;
+    const m = readSnap(b), { session: s, mine } = this, count = s.entries.length;
+    if (!m || m.cars.length < count || m.cars.length > count + 1) return;
     this.heard++;
     const jump = (n: number) => { s.n = n; s.t = n * TICK; this.margins = []; this.outbox = []; };
     if (!this.ready) { this.ready = true; jump(m.tick + Math.ceil(this.ping / 2000 / TICK) + HAND + EVERY); this.sky(); if (s.phase === "grid" && m.phase !== "grid") while (s.phase === "grid") { s.t = Math.max(s.t, 3.5); s.start(); s.t = s.n * TICK; } }
@@ -204,6 +209,11 @@ export class NetRace {
     const c = mine.car, was = this.driving, x = c.x, y = c.y, a = c.yaw;
     this.driving = m.steered;
     this.puppets.forEach((p, i) => p.hear(m.cars[i], m.tick, s.n, s, i === this.me && m.steered));
+    const sc = s.control.safety, lead = m.cars[count] as Word | undefined;
+    if (sc && this.leader) {
+      sc.shown = !!lead; sc.lamps = !!lead?.robot; sc.gone = !!lead && !lead.pit;
+      if (lead) this.leader.hear(lead, m.tick, s.n, s, false); else this.leader.word = null;
+    }
     mine.drsOk = m.drsOk;
     if (!m.own) return;
     if (m.ghost && mine.ghost <= 0) mine.ghost = 1; else if (!m.ghost) mine.ghost = 0;
@@ -216,6 +226,7 @@ export class NetRace {
     s.track.probe(c.px, c.py, c.mid);
     for (let k = m.tick + 1; k <= s.n; k++) {
       const q = this.ring[k % KEEP];
+      s.control.order(mine, k * TICK, null, false);
       if (q.n === k) this.drive(q.ctl, k); else this.drive(this.ring[(k - 1 + KEEP) % KEEP].ctl, k);
       q.x = c.x; q.y = c.y;
     }
@@ -228,6 +239,8 @@ export class NetRace {
   /** What happened, as the server saw it. The player's own car gets its lap times from here. */
   note(n: Note) {
     if (n.kind === "part") { this.session.lay(n, Math.max(0, this.session.n - Math.round(n.t / TICK))); return; }
+    if (n.kind === "gone") { const { loose } = this.session, k = loose.findIndex((l) => l.id === n.id); if (k >= 0) loose.splice(k, 1); return; }
+    if (n.kind === "control") { this.session.control.hear(n.flag, n.t, !!n.ending); return; }
     if (!("car" in n)) { if (n.kind === "flag" && this.session.phase === "run") this.session.phase = "flag"; return; }
     const e = this.session.entries[n.car];
     if (!e) return;
@@ -243,5 +256,6 @@ export class NetRace {
       else if (n.state === "auto") e.auto = true;
     } else if (n.kind === "dead") e.why = n.why;
     else if (n.kind === "invalid") e.valid = false;
+    else if (n.kind === "swap") e.owes.set(n.other, n.t);
   }
 }

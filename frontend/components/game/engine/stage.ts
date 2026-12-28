@@ -100,6 +100,9 @@ export class GameStage extends BaseStage {
     return stage;
   }
 
+  /** the safety car is drawn like the others, between two ticks */
+  private readonly lead: Rig;
+  private leading = false;
   private dressed: OwnCar | null = null;
   /** the player's own car file, if one is driven */
   own: OwnCar | null = null;
@@ -113,6 +116,7 @@ export class GameStage extends BaseStage {
     this.circuit = world.circuit;
     this.cars = cars;
     this.rigs = rigs;
+    this.lead = new Rig(cars[cars.length - 1]);
     this.effects = new Effects(world.q, world.W, world.model[2], world.lamps, world.circuit, { air: () => this.air, length: 1e9 });
     this.guide = new Guide(track, world.circuit);
     this.tape = new Tape(play.session);
@@ -133,6 +137,9 @@ export class GameStage extends BaseStage {
     this.ticker = new Ticker(() => {
       play.step();
       play.session.entries.forEach((e, i) => { if (!e.out) this.rigs[i].take(e.car); });
+      const sc = play.session.control.safety;
+      if (sc?.shown) { if (!this.leading) this.lead.jump(sc.car); this.lead.take(sc.car); }
+      this.leading = !!sc?.shown;
       this.tape.take();
       this.wreck.take(play.session);
     });
@@ -180,9 +187,12 @@ export class GameStage extends BaseStage {
     W.uTime.value = t;
     this.sky.weather(w.wet, w.rain);
     this.sky.drift(t, dt, !moved);
-    const flag: TrackStatus = session.phase === "flag" || session.phase === "done" ? "FINISHED" : "GREEN";
+    const { control } = session, sc = control.safety;
+    if (sc && this.leading) this.lead.draw(sc.car, this.f); else cars[cars.length - 1].shown = false;
+    field.flashing = !!sc?.lamps;
+    const flag: TrackStatus = session.phase === "flag" || session.phase === "done" ? "FINISHED" : control.flag === "vsc" ? "VSC" : control.flag !== "green" ? "SC" : "GREEN";
     // the lamps over the line follow the start procedure, counted the way the scenery expects it
-    scenery.update(session.lights ? session.lights - 5.7 : 31 + t, flag, flag === "GREEN" ? 1e3 : 0, eye.camera.position);
+    scenery.update(session.lights ? session.lights - 5.7 : 31 + t, flag, flag !== "GREEN" ? 0 : control.calls ? t - control.since : 1e3, eye.camera.position, (s) => control.yellow(s));
     field.place();
     const i = this.watching >= 0 ? this.watching : play.me, car = cars[i];
     eye.fit = i === play.me ? this.dressed : null;

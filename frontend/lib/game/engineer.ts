@@ -7,7 +7,7 @@ export interface Say { text: string; /** 4 whatever else is being said, 3 now, 2
 const s1 = (t: number) => Math.abs(t).toFixed(1), s3 = (t: number) => Math.abs(t).toFixed(3);
 export const clockText = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, "0")}`;
 
-const REASON: Record<Why, string> = { plan: "", worn: "Those tyres won't last another lap. ", damage: "We need to change that front wing. ", flat: "You have a puncture. ", weather: "These are the wrong tyres for this road. ", rule: "You still have to use a second kind of tyre. " };
+const REASON: Record<Why, string> = { plan: "", worn: "Those tyres won't last another lap. ", damage: "We need to change that front wing. ", flat: "You have a puncture. ", weather: "These are the wrong tyres for this road. ", rule: "You still have to use a second kind of tyre. ", cheap: "A stop costs less while everybody is slow. " };
 const low = (t: string) => t.toLowerCase();
 export const CORNER = ["front left", "front right", "rear left", "rear right"];
 const GONE: Record<Fault, string> = { wheel: "A wheel is gone.", wing: "The rear wing is gone.", engine: "The engine has gone.", over: "The car can't go on.", fuel: "We're out of fuel.", bent: "The suspension is broken." };
@@ -33,6 +33,19 @@ export class Engineer {
     const { me, session: s } = this, race = s.setup.mode === "race";
     if (n.kind === "go") { this.say("go", "Lights out. Watch the cars around you into turn one.", 3); return; }
     if (n.kind === "flag") { this.say("flag", race ? "Chequered flag is out." : "Time is up. The lap you are on still counts.", race ? 1 : 3); return; }
+    if (n.kind === "control") {
+      if (me.finished || me.retired) return;
+      const lead = s.control.first === me;
+      if (n.ending) this.say("control", "The virtual safety car is about to end. Be ready to go.", 3, 1);
+      else if (n.flag === "vsc") this.say("control", "Virtual safety car. Slow down and keep the number green. Nobody may pass.", 4, 1);
+      else if (n.flag === "sc") this.say("control", lead ? "Safety car. Slow down, it will come out in front of you. Stay behind it." : "Safety car. Slow down, nobody may pass. Then close up to the car ahead.", 4, 1);
+      else if (n.flag === "in") this.say("control", lead ? "The safety car comes in at the end of this lap. Then you set the pace." : "The safety car comes in at the end of this lap. Stay close to the car ahead.", 3, 1);
+      else if (n.flag === "restart") this.say("control", lead ? "It's gone. You lead them to the line, go when you like." : "The safety car is in. No passing before the finish line.", 4, 1);
+      else this.say("control", "Green flag, go go go. DRS works again in a lap.", 4, 1, true);
+      return;
+    }
+    if (n.kind === "swap" && n.car === me.id) { this.say("swap", `You passed ${s.entries[n.other].racer.name} under yellow. Give the place back.`, 4, 3); return; }
+    if (n.kind === "dead" && n.car !== me.id && race) { this.say("others", `${s.entries[n.car].racer.name} is out of the race.`, 1, 5); return; }
     if (!("car" in n) || n.car !== me.id) return;
     if (n.kind === "lap") {
       const l = n.lap, was = this.wasBest;
@@ -85,6 +98,7 @@ export class Engineer {
       if (q) { this.now = q; q.until = t + 2.6 + q.text.length * 0.055; }
     }
     if (s.phase !== "run" || me.finished || me.retired) return;
+    if (s.control.flag === "green" && race && !me.pilot && t > s.green + 12 && s.control.yellow(c.mid.s)) this.say("yellow", "Yellow flag. Something is in the way here. Slow down and don't pass anybody.", 3, 40);
     if (c.power < 0.75) this.say("power", "We're losing power. The engine is damaged.", 2, 90);
     const wear = Math.max(...c.wear), hot = Math.max(...c.core), w = s.weather;
     if (wear > 0.72) this.say("worn", `Tyres are nearly gone, ${Math.round(wear * 100)} percent worn.`, 2, 90);

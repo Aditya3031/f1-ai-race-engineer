@@ -72,9 +72,17 @@ export class Driver {
   /** the way to the pit lane: metres beside the line to keep to, and the speed allowed */
   bound: number | null = null;
   ceiling = Infinity;
+  /** yellow flags and safety cars: keep to this share of these speeds, m/s at every station, and stay in line behind the car ahead */
+  quiet: Float32Array | null = null;
+  hush = 1;
+  file = false;
   /** how hard the car ahead makes it brake, m/s2 */
   capDec = 0;
   private mood = 0;
+  /** mistakes: 0 none, 1 as many as good drivers make; and the one under way: seconds left, and how much faster than possible it wants to be */
+  slips = 0;
+  slip = 0;
+  private rash = 0;
   readonly can = new Limits();
 
   constructor(readonly track: Track, public skill: Skill, private seed: number) { this.stride = track.step * SKIP; }
@@ -118,7 +126,7 @@ export class Driver {
       const top = can.hold(v2, dip), use = Math.min(1, (v2 * k) / top), long = trail(top, use);
       const brake = Math.min(long * 0.94, 58) + can.cd * v2 + G * line.grade[i];
       v2 = Math.min(v2 + 2 * Math.max(2, brake) * gaps[j] * bend, can.corner(k, dip));
-      plan[j] = Math.sqrt(v2);
+      plan[j] = this.quiet ? Math.min(Math.sqrt(v2), this.quiet[i] * this.hush) : Math.sqrt(v2);
     }
     return plan;
   }
@@ -190,9 +198,11 @@ export class Driver {
     const { out, track } = this, { line, n } = track, v = car.speed, on = this.where(car);
     if (Math.abs((this.mood += (this.rand() - 0.5) * 0.02)) > 1) this.mood = Math.sign(this.mood);
     this.here = this.drift = 0;
+    if (this.slip > 0) this.slip -= TICK;
+    else if (this.slips && !this.quiet && v > 30 && this.rand() < this.slips * TICK * (0.0004 + 0.0022 * this.skill.error) * (this.pressed ? 0.4 : 1) * (car.gripNow() < 0.8 ? 2 : 1)) { this.slip = 1.4 + 1.8 * this.rand(); this.rash = 0.07 + 0.13 * this.rand() ** 2; }
     // a bent suspension pulls the car off its line: slower
     const bent = Math.max(Math.abs(car.bend[0]), Math.abs(car.bend[1]), Math.abs(car.bend[2]), Math.abs(car.bend[3]));
-    this.look(car, (1 - 0.32 * Math.max(0, bent - 0.08)) * this.skill.pace * (1 - 0.02 * this.skill.error * (1 + this.mood)) * (1 + 0.014 * this.bold));
+    this.look(car, (1 - 0.32 * Math.max(0, bent - 0.08)) * this.skill.pace * (1 - 0.02 * this.skill.error * (1 + this.mood)) * (1 + 0.014 * this.bold + (this.slip > 0 ? this.rash : 0)));
     // glide to the wanted offset without jerks: gently back to the line, quickly to pass or to make room
     const quick = this.pressed || this.hurry, slew = Math.min(v * 0.12, Math.max(quick ? 5.2 : 2.6, Math.abs(this.drift) + 1.5)), hard = (this.pressed ? 15 : quick ? 10 : 6) * TICK, turn = this.back(hard / TICK * 0.85, v), want = turn ? turn * Math.max(5.2, slew) : Math.max(-slew, Math.min(slew, this.drift + (this.here - this.off) * (this.pressed ? 2.6 : 1.7))), step = Math.max(-hard, Math.min(hard, want - this.rate));
     this.rate += step;

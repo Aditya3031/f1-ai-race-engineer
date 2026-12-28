@@ -142,17 +142,20 @@ function buildRails(runs: Spot[][], W: WorldUniforms) {
   return out;
 }
 
-/** Marshals' light panels: every one shows the same recorded track-wide state. */
+/** pictures a panel can show: nothing, green, SC, VSC, red, the chequered flag, yellow */
+const CELLS = 7;
+/** Marshals' light panels. Every one shows the same track-wide state, recorded or from the game's race control; only in the game some of them can show yellow on their own. */
 class Panels {
   readonly mesh: THREE.InstancedMesh;
-  private u = { uCell: { value: 0 }, uBlink: { value: 0 }, uMap: { value: null as THREE.Texture | null } };
-  constructor(at: { p: THREE.Vector3; dir: THREE.Vector3 }[]) {
+  private u = { uCell: { value: 0 }, uBlink: { value: 0 }, uFlash: { value: 0 }, uMap: { value: null as THREE.Texture | null } };
+  private own: THREE.InstancedBufferAttribute;
+  constructor(private at: { p: THREE.Vector3; dir: THREE.Vector3; s: number }[]) {
     const S = 128, el = document.createElement("canvas");
-    el.width = S * 6;
+    el.width = S * CELLS;
     el.height = S;
     const g = el.getContext("2d")!;
     g.fillStyle = "#000";
-    g.fillRect(0, 0, S * 6, S);
+    g.fillRect(0, 0, S * CELLS, S);
     const cell = (i: number, f: () => void) => { g.save(); g.translate(i * S, 0); f(); g.restore(); };
     const text = (s: string, px: number) => { g.font = `900 ${px}px Arial, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(s, S / 2, S / 2 + 4, S - 26); };
     cell(1, () => { g.fillStyle = "#0fdc4a"; g.fillRect(8, 8, S - 16, S - 16); });
@@ -160,25 +163,36 @@ class Panels {
     cell(3, () => { g.strokeStyle = "#ffc400"; g.lineWidth = 12; g.strokeRect(12, 12, S - 24, S - 24); g.fillStyle = "#fff"; text("VSC", 58); });
     cell(4, () => { g.fillStyle = "#ff1414"; g.fillRect(8, 8, S - 16, S - 16); });
     cell(5, () => { g.fillStyle = "#f4f4f4"; for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) if ((x + y) % 2 === 0) g.fillRect(8 + x * 22.4, 8 + y * 22.4, 22.4, 22.4); });
+    cell(6, () => { g.fillStyle = "#ffc400"; g.fillRect(8, 8, S - 16, S - 16); });
     const t = new THREE.CanvasTexture(el);
     t.colorSpace = THREE.SRGBColorSpace;
     this.u.uMap.value = t;
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u, toneMapped: false,
-      vertexShader: `varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform sampler2D uMap; uniform float uCell, uBlink; varying vec2 vU;
-        void main(){ vec3 c = texture2D(uMap, vec2((vU.x + uCell) / 6.0, vU.y)).rgb; vec2 q = fract(vU * 24.0) - 0.5; float lod = clamp(fwidth(vU.x) * 40.0, 0.0, 1.0);
-          float dot_ = mix(smoothstep(0.42, 0.28, length(q)) * 1.9, 1.0, lod); gl_FragColor = vec4(vec3(0.006) + c * dot_ * 4.2 * uBlink, 1.0); }`,
+      vertexShader: `attribute float aCell; varying float vCell; varying vec2 vU; void main(){ vU = uv; vCell = aCell; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform sampler2D uMap; uniform float uCell, uBlink, uFlash; varying vec2 vU; varying float vCell;
+        void main(){ float own = step(-0.5, vCell), cell = mix(uCell, vCell, own), lit = mix(uBlink, uFlash, own); vec3 c = texture2D(uMap, vec2((vU.x + cell) / ${CELLS}.0, vU.y)).rgb; vec2 q = fract(vU * 24.0) - 0.5; float lod = clamp(fwidth(vU.x) * 40.0, 0.0, 1.0);
+          float dot_ = mix(smoothstep(0.42, 0.28, length(q)) * 1.9, 1.0, lod); gl_FragColor = vec4(vec3(0.006) + c * dot_ * 4.2 * lit, 1.0); }`,
     });
-    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.15, 1.15), mat, at.length);
+    const face = new THREE.PlaneGeometry(1.15, 1.15);
+    this.own = new THREE.InstancedBufferAttribute(new Float32Array(at.length).fill(-1), 1);
+    face.setAttribute("aCell", this.own);
+    this.mesh = new THREE.InstancedMesh(face, mat, at.length);
     const m = new THREE.Matrix4();
     at.forEach(({ p, dir }, i) => this.mesh.setMatrixAt(i, m.lookAt(dir, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).setPosition(p)));
     this.mesh.computeBoundingSphere();
     this.mesh.name = "panels";
     this.mesh.userData.noShadow = true;
   }
-  /** `since` = seconds the state has held. A local yellow is not shown: the feed's sector numbers have no map. */
-  set(status: TrackStatus, since: number, t: number) {
+  /** `since` = seconds the state has held. A recorded local yellow is not shown: the feed's sector numbers have no map. `yellow` is the game's: is there one at this place? */
+  set(status: TrackStatus, since: number, t: number, yellow?: (s: number) => boolean) {
+    if (yellow) {
+      const a = this.own.array as Float32Array;
+      let new_ = false;
+      this.at.forEach(({ s }, i) => { const v = yellow(s) ? 6 : -1; if (a[i] !== v) { a[i] = v; new_ = true; } });
+      if (new_) this.own.needsUpdate = true;
+      this.u.uFlash.value = Math.sin(t * 11) > -0.1 ? 1 : 0.08;
+    }
     const cell = status === "SC" ? 2 : status === "VSC" ? 3 : status === "RED" ? 4 : status === "FINISHED" ? 5 : status === "GREEN" && since < 20 && t > 30 ? 1 : 0;
     this.u.uCell.value = cell;
     this.u.uBlink.value = cell === 1 || cell === 5 ? 1 : Math.sin(t * 9) > -0.2 ? 1 : 0.12;
@@ -261,7 +275,7 @@ export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniform
   }
 
   // --- marshal posts about every 260 m, just behind the barrier
-  const spots: { p: THREE.Vector3; dir: THREE.Vector3 }[] = [];
+  const spots: { p: THREE.Vector3; dir: THREE.Vector3; s: number }[] = [];
   const orange = new THREE.Color("#ef5a12");
   for (let s = 120, side = 1; s < p.length; s += 260, side = -side) {
     const near = posts.filter((k) => Math.abs(k.at - s) < 45).sort((a, b) => Number(Math.sign(b.s.lat) === side) - Number(Math.sign(a.s.lat) === side) || Math.abs(a.at - s) - Math.abs(b.at - s))[0]?.s;
@@ -279,7 +293,7 @@ export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniform
     const side3 = new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(0.66);
     w.slab(at.toArray(), side3.toArray(), [0, 0.66, 0], [dir.x * 0.06, 0, dir.z * 0.06]);
     w.bar([x, z - 2.6, y], [x, z - 0.6, y], 0.1);
-    spots.push({ p: at.addScaledVector(dir, 0.075), dir });
+    spots.push({ p: at.addScaledVector(dir, 0.075), dir, s: near.near * p.step });
     blockers.push({ x: near.x - near.nx * 1.2, y: near.y - near.ny * 1.2, r: 2.6, top: near.z + 3 });
   }
   const panels = new Panels(spots);

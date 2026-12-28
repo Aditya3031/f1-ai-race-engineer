@@ -30,8 +30,9 @@ export class Scene {
   readonly prog: Float64Array;
   /** road they leave free at the left and right edge */
   readonly leaveL: Float64Array; readonly leaveR: Float64Array;
-  /** cars that can be touched */
+  /** cars that can be touched; and those so slow that they may be passed even under yellow flags */
   readonly solid: Uint8Array;
+  readonly lame: Uint8Array;
   readonly cars: Car[] = [];
   /** what lies on the road, or still rolls over it: station, metres along the line and beside it, speed along and across it, half its width */
   readonly litter: { i: number; s: number; d: number; v: number; w: number; r: number }[] = [];
@@ -45,6 +46,7 @@ export class Scene {
     this.pace.fill(0.97);
     this.i = new Int32Array(n);
     this.solid = new Uint8Array(n);
+    this.lame = new Uint8Array(n);
     const { line } = track, N = track.n;
     this.bend = new Float32Array(N).fill(1e9);
     this.inside = new Int8Array(N);
@@ -107,6 +109,8 @@ export class Craft {
     // cars that crawl may squeeze past each other
     const keep = KEEP + tight - 0.25 * clamp((8 - v) / 6, 0, 1);
     let left = 0, right = 0, lo = -Infinity, hi = Infinity, cap = Infinity, dec = 0, first = false;
+    // slowed down by a flag: in single file, with room to spare; just before racing again as close as it goes
+    const file = d.file, easy = d.quiet !== null && d.hush < 0.9;
     const grip = d.can.hold(v * v, 0), use = Math.min(1, (v * v * Math.abs(on.k)) / grip), crowd = clamp((1100 - f.prog[me]) / 200, 0, 1), b = Math.max(4, (BRAVE - 0.24 * crowd) * trail(grip, use)) + d.can.cd * v * v, g0 = 1 + 0.02 * v * (1.4 - 0.8 * skill.attack) + crowd;
     for (let o = 0; o < f.n; o++) {
       if (o === me || !f.solid[o]) continue;
@@ -118,12 +122,14 @@ export class Craft {
         if (along > 0.3 || (along > -0.3 && o < me)) first = true;
         // it needs road, and so does whoever is beyond it
         if (side > 0) { hi = Math.min(hi, my + free); left = Math.max(left, keep + f.leaveL[o]); } else { lo = Math.max(lo, my - free); right = Math.max(right, keep + f.leaveR[o]); }
+        // side by side when the flags came out: whoever is behind lets the other go first
+        if (file && !f.lame[o] && along > 0.2) cap = Math.min(cap, Math.max(3, f.v[o] - 2.5));
         if (near < 0) continue;
       }
       if (along <= 0) continue;
       // will we want the same piece of road when I get there?
       const vo = Math.max(0, f.v[o]), raw = along - LONG, gap = raw - g0, when = clamp(raw / Math.max(1, gain), 0, 1.3);
-      const meet = overlap(d.beside(when * v) - f.d[o] - f.w[o] * Math.min(when, 0.35)), now = overlap(across);
+      const now = overlap(across), meet = file && !f.lame[o] && Math.abs(across) < 6 ? 1 : overlap(d.beside(when * v) - f.d[o] - f.w[o] * Math.min(when, 0.35));
       let c = Infinity;
       if (meet > 0) {
         c = gap > 0 ? Math.sqrt(vo * vo + 2 * b * gap) : Math.max(0, vo + gap * 1.3);
@@ -131,6 +137,7 @@ export class Craft {
         const calm = clamp((f.free[o] - 0.35) / 0.8, 0, 1), close = raw - 1.3;
         if (calm > 0) c += calm * Math.max(0, (close > 0 ? vo + Math.sqrt(18 * close) : vo + close * 1.3) - c);
         c += (1 - meet) * 22;
+        if (easy && !f.lame[o]) c = Math.min(c, Math.max(0, vo + (raw - 4 - 0.13 * v) * 0.45));
       }
       // on the way past: no closer than the move across the road allows
       if (now > 0) c = Math.min(c, vo + dodge(raw, Math.abs(across)) + (1 - now) * 22);
@@ -204,13 +211,15 @@ export class Craft {
     const bend = f.bend[on.i], inside = f.inside[on.i], corner = bend < 12, dear = corner ? 0.5 : bend < 40 + v * 0.8 ? 0.25 : 0.05;
 
     // somebody quicker right behind on the way to a corner: shut the inside, once
-    let threat = 0, lapped = false, chase = false, fight = false;
+    let threat = 0, lapped = false, chase = false, fight = false, slow = 0;
     this.known = 0;
     for (let o = 0; o < f.n; o++) {
       if (o === me || !f.solid[o]) continue;
       const along = f.ahead(me, o);
       if (along > 20 + v * 1.7 || along < -8 - Math.max(18, v * 0.35)) continue;
+      if (d.file) { if (f.lame[o] && along > 0) slow++; else if (Math.abs(along) > LONG + 1) continue; }
       if (this.known < MOST) this.expect(f, o, along);
+      if (d.file) continue;
       if (along > 0 && along < v * 1.1) chase = true;
       if (along < 0 && along > -v * 0.7) fight = true;
       if (along < -LONG && along > -8 - v * 0.35) {
@@ -233,7 +242,8 @@ export class Craft {
     // the battery is filled until it is good for an attack or a defence, then spent on the straights
     const store = f.cars[me].ers, open = f.free[me] > 0.9;
     if (store < 4e5) this.burn = false; else if ((chase && store > 2.1e6) || (fight && store > 1.8e6)) this.burn = true;
-    d.out.ers = this.burn && (chase || fight) && open ? 2 : store < 2.3e6 && v > 58 ? 0 : 1;
+    if (d.file) this.burn = false;
+    d.out.ers = d.quiet ? 0 : this.burn && (chase || fight) && open ? 2 : store < 2.3e6 && v > 58 ? 0 : 1;
 
     const cost = (off: number) => {
       let sum = Math.abs(off) * dear + Math.abs(off - d.goal) * 0.2;
@@ -253,7 +263,7 @@ export class Craft {
       }
       return this.marked ? sum + 14 * this.hits(off, soon) : sum;
     };
-    const plain = !this.known, keepTo = clamp(d.goal, Math.min(R, 0), Math.max(L, 0));
+    const plain = !this.known || (d.file && !slow), keepTo = clamp(d.goal, Math.min(R, 0), Math.max(L, 0));
     let best = keepTo, least = Infinity, later = Infinity;
     const lanes = Math.max(2, Math.ceil((L - R) / 0.85));
     const lane = (off: number) => {

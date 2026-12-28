@@ -1,7 +1,7 @@
 /**
  * Runs a whole session without a picture and prints what happened.
  *   node server/build.mjs run scripts/game/race.ts <circuit> <laps> [cars] [level] [seed] [rain]
- * LITTER=t:metres:beside:part lays a broken part next to the racing line. STOP=t:car stops an engine. BEND=t:car:wheel:how much bends a suspension (1 breaks it off). WRECK=t:car,t:car breaks a wheel off a car at that time. SHORT=1: tyres and fuel go as in a race of full length. RAIN=t:strength,t:strength plans showers. PITS=1 prints every stop.
+ * LITTER=t:metres:beside:part lays a broken part next to the racing line. STOP=t:car stops an engine. DROP=t:car:metres:beside leaves a car standing there without a wheel. BEND=t:car:wheel:how much bends a suspension (1 breaks it off). WRECK=t:car,t:car breaks a wheel off a car at that time. SHORT=1: tyres and fuel go as in a race of full length. RAIN=t:strength,t:strength plans showers. PITS=1 prints every stop. TROUBLE=1 gives the drivers the breakdowns and mistakes of a real race, 3.5 many more.
  */
 import "./node_fetch";
 import { gunzip } from "@/lib/replay/codec";
@@ -18,7 +18,7 @@ const [key = 63, laps = 2, cars = 20, level = 1, seed = 3, rain = 0] = process.a
 const file = JSON.parse(new TextDecoder().decode(await gunzip(await (await fetch(`/replay/circuits/${key}.json.gz`)).arrayBuffer()))) as CircuitFile;
 const t0 = performance.now(), track = new Track(file), t1 = performance.now();
 const share = process.env.SHORT ? Math.min(6, Math.max(1, track.facts.laps / laps)) : 1;
-const setup: Setup = { circuit: key, mode: "race", laps, minutes: 0, seats: (process.env.GRID === "reverse" ? RACERS.slice(0, cars).reverse() : RACERS.slice(0, cars)).map((r) => ({ racer: r.number, human: false })), weather: rain ? { sky: "overcast", showers: [{ t: 0, rain }], wet: rain * 0.6 } : DRY, level, damage: 1, wear: share, burn: share, seed };
+const setup: Setup = { circuit: key, mode: "race", laps, minutes: 0, seats: (process.env.GRID === "reverse" ? RACERS.slice(0, cars).reverse() : RACERS.slice(0, cars)).map((r) => ({ racer: r.number, human: false })), weather: rain ? { sky: "overcast", showers: [{ t: 0, rain }], wet: rain * 0.6 } : DRY, level, damage: 1, wear: share, burn: share, seed, trouble: Number(process.env.TROUBLE ?? 0) };
 if (process.env.RAIN) setup.weather = { sky: "overcast", wet: 0, showers: process.env.RAIN.split(",").map((q) => { const [t, r] = q.split(":").map(Number); return { t, rain: r }; }) };
 const s = new Session(track, setup), t2 = performance.now();
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, "0")}`, code = (i: number) => s.entries[i].racer.code;
@@ -44,6 +44,7 @@ const orderNow = () => s.order.map((e) => e.racer.code).join(" ");
 const litter = (process.env.LITTER ?? "").split(",").filter(Boolean).map((q) => q.split(":").map(Number));
 const stops = (process.env.STOP ?? "").split(",").filter(Boolean).map((q) => q.split(":").map(Number));
 const wrecks = (process.env.WRECK ?? "").split(",").filter(Boolean).map((q) => q.split(":").map(Number));
+const drops = (process.env.DROP ?? "").split(",").filter(Boolean).map((q) => q.split(":").map(Number));
 const bends = (process.env.BEND ?? "").split(",").filter(Boolean).map((q) => q.split(":").map(Number));
 while (s.phase !== "done" && s.t < laps * 130 + 140) {
   for (const l of litter) if (l[0] > 0 && s.t > l[0]) {
@@ -53,6 +54,7 @@ while (s.phase !== "done" && s.t < laps * 130 + 140) {
     s.loose.push({ id: 900 + s.loose.length, part: l[3], car: 0, body: b, on: { ...spot(), i }, t: s.t });
   }
   for (const w of stops) if (w[0] > 0 && s.t > w[0]) { w[0] = 0; s.entries[w[1]].car.power = 0; }
+  for (const w of drops) if (w[0] > 0 && s.t > w[0]) { w[0] = 0; const c = s.entries[w[1]].car, p = track.place(w[2], w[3]); c.put(track, p.x, p.y, p.yaw + 0.9, 0); c.bend[0] = 1; lose(c, WHEEL); }
   for (const w of bends) if (w[0] > 0 && s.t > w[0]) { w[0] = 0; s.entries[w[1]].car.bend[w[2]] = w[3]; }
   for (const w of wrecks) if (w[0] > 0 && s.t > w[0]) { w[0] = 0; lose(s.entries[w[1]].car, WHEEL << (w[2] ?? 0)); }
   const a = performance.now();
@@ -67,6 +69,8 @@ while (s.phase !== "done" && s.t < laps * 130 + 140) {
     if (n.kind === "contact") { contacts++; if (contacts < 25) console.log(`  ${s.t.toFixed(1)} contact ${code(n.car)} ${code(n.other!)} ${n.v!.toFixed(1)} m/s at ${s.entries[n.car].car.mid.s.toFixed(0)} m`); }
     else if (n.kind === "reset" && debug && told.size < 99) { told.add(-n.car - 1); const i = n.car, near = s.entries.map((e, k) => ({ k, d: Math.hypot(e.car.x - tape[0].x[i], e.car.y - tape[0].y[i]) })).filter((q) => q.k !== i).sort((a, b) => a.d - b.d)[0]; tell(i, near.k); resets++; console.log(`  ${s.t.toFixed(1)} back on track: ${code(n.car)}`); }
     else if (n.kind === "reset") { resets++; console.log(`  ${s.t.toFixed(1)} back on track: ${code(n.car)} at ${s.entries[n.car].car.mid.s.toFixed(0)} m`); }
+    else if (n.kind === "control") { const c = s.control, sc = c.safety; console.log(`  ${s.t.toFixed(1)} ${n.ending ? "virtual safety car is ending" : `flag ${n.flag}`}; first ${c.first?.racer.code} lap ${(c.first?.laps ?? 0) + 1} at ${c.first?.car.mid.s.toFixed(0)} m${sc?.shown ? `, safety car at ${sc.car.mid.s.toFixed(0)} m, ${(sc.car.speed * 3.6).toFixed(0)} km/h` : ""}`); }
+    else if (n.kind === "swap") console.log(`  ${s.t.toFixed(1)} ${code(n.car)} has to let ${code(n.other)} by`);
     else if (n.kind === "penalty") console.log(`  ${s.t.toFixed(1)} penalty ${code(n.car)} ${n.seconds} s, ${n.reason}`);
     else if (n.kind === "pit") {
       const e = s.entries[n.car], p = e.pilot;
@@ -80,6 +84,10 @@ while (s.phase !== "done" && s.t < laps * 130 + 140) {
     else if (n.kind === "go" || n.kind === "flag" || n.kind === "end") console.log(`  ${s.t.toFixed(1)} ${n.kind}`);
   }
   for (const e of s.entries) { if (e.pilot && !inLane.has(e.id)) inLane.set(e.id, s.t); else if (!e.pilot && inLane.has(e.id)) { lanes.push(s.t - inLane.get(e.id)!); inLane.delete(e.id); } }
+  if (process.env.QUEUE && s.n % (60 * Number(process.env.QUEUE)) === 0 && s.control.flag !== "green") {
+    const c = s.control, sc = c.safety, from = sc?.onRoad ? sc.car.mid.s : c.first?.car.mid.s ?? 0, run = s.entries.filter((e) => !e.retired && !e.pilot).map((e) => ({ e, back: -track.gap(from, e.car.mid.s) })).sort((a, b) => a.back - b.back);
+    console.log(`    ${s.t.toFixed(0)} ${c.flag}${sc?.shown ? ` safety car ${sc.car.mid.s.toFixed(0)} m ${(sc.car.speed * 3.6).toFixed(0)} km/h, led ${sc.led.toFixed(0)}${sc.gone ? "" : ", waiting"}` : ""} | ${run.map(({ e, back }) => `${e.racer.code} ${back.toFixed(0)}/${(e.car.speed * 3.6).toFixed(0)}`).join(" ")}`);
+  }
   if (s.n % 60 === 0) { const o = orderNow(); if (last && o !== last) swaps++; last = o; }
 }
 const t3 = performance.now();

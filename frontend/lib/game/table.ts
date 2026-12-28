@@ -14,6 +14,8 @@ export interface Crew {
   plan: Stint[]; stint: number;
   sectors: number[];
   strikes: number;
+  /** cars to be let by again, and since when */
+  owes: number[];
 }
 export interface Table {
   k: "table";
@@ -26,6 +28,8 @@ export interface Table {
   pits: [number, number, number, number][];
   best: { car: number; time: number } | null;
   sectors: number[];
+  /** race control: flags and where they are shown */
+  control: number[];
 }
 const P = ["in", "box", "out"] as const, WHY: Fault[] = ["wheel", "wing", "engine", "over", "fuel", "bent"];
 const num = (v: number, d = 3) => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : -1);
@@ -40,10 +44,10 @@ export function tableOf(s: Session): Table {
     ]),
     crews: s.entries.filter((e) => e.human).map((e) => ({
       id: e.id, wear: [...e.car.wear].map((v) => num(v, 2)), core: [...e.car.core].map((v) => Math.round(v)), fuel: num(e.car.fuel, 1), ers: Math.round(e.car.ers / 1e4),
-      plan: e.plan, stint: e.stint, sectors: e.bestSector.map((v) => num(v)), strikes: e.strikes,
+      plan: e.plan, stint: e.stint, sectors: e.bestSector.map((v) => num(v)), strikes: e.strikes, owes: [...e.owes].flatMap(([id, t]) => [id, num(t, 2)]),
     })),
     pits: s.entries.filter((e) => e.pilot).map((e) => [e.id, P.indexOf(e.pilot!.phase), num(e.pilot!.work, 2), num(e.pilot!.left, 2)]),
-    best: s.bestLap, sectors: s.bestSector.map((v) => num(v)),
+    best: s.bestLap, sectors: s.bestSector.map((v) => num(v)), control: s.control.state,
   };
 }
 
@@ -77,6 +81,8 @@ export function take(s: Session, t: Table, me: number) {
     const e = s.entries[c.id];
     if (!e) continue;
     e.plan = c.plan; e.stint = c.stint; e.bestSector = c.sectors.map(far); e.strikes = c.strikes;
+    e.owes.clear();
+    for (let k = 0; k + 1 < c.owes.length; k += 2) if (s.entries[c.owes[k]]) e.owes.set(c.owes[k], c.owes[k + 1]);
     if (e.id === me && e.steered) continue; // foreseen, not told
     for (let i = 0; i < 4; i++) { e.car.wear[i] = c.wear[i]; e.car.core[i] = e.car.surf[i] = c.core[i]; }
     e.car.fuel = c.fuel; e.car.ers = c.ers * 1e4;
@@ -87,6 +93,7 @@ export function take(s: Session, t: Table, me: number) {
     e.pilot ??= new Pilot(s.lane, s.garage(e), e.car);
     e.pilot.phase = P[p[1]] ?? "in"; e.pilot.work = p[2]; e.pilot.left = p[3];
   }
+  s.control.state = t.control;
   s.bestLap = t.best;
   s.bestSector = t.sectors.map(far);
 }

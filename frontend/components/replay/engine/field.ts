@@ -62,6 +62,8 @@ export class Field {
   private looks: Look[];
   private safety: THREE.Object3D;
   private safetyLights: THREE.MeshBasicMaterial;
+  /** the lamps on the safety car's roof: off before it comes in */
+  flashing = true;
   private frustum = new THREE.Frustum();
   private ball = new THREE.Sphere(new THREE.Vector3(), 5);
 
@@ -172,8 +174,8 @@ export class Field {
     if (sc.shown) {
       this.safety.position.copy(this.poses[si].pos);
       this.safety.quaternion.copy(this.poses[si].q);
-      const on = Math.sin(t * 14) > 0;
-      this.safetyLights.color.setRGB(on ? 7 : 1.2, on ? 3 : 0.5, 0.05);
+      const on = this.flashing && Math.sin(t * 14) > 0, low = this.flashing ? 1.2 : 0.12;
+      this.safetyLights.color.setRGB(on ? 7 : low, on ? 3 : low * 0.42, on ? 0.05 : low * 0.04);
     }
   }
 

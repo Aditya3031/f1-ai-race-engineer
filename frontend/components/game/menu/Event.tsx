@@ -9,7 +9,7 @@ import type { Mode } from "@/lib/game/session";
 import { racer } from "@/lib/game/teams";
 import { sprintLaps } from "@/lib/game/weekend";
 import { lapText } from "../hud/Hud";
-import { DAMAGES, HELPS, LINES } from "../Pause";
+import { DAMAGES, HELPS, LINES, TROUBLES } from "../Pause";
 import { Big, Choice, Slide } from "../ui";
 import { Outline } from "./Outline";
 
@@ -70,6 +70,8 @@ export function Event({ value: o, onChange, onStart, onBack }: { value: Options;
           <Choice label="Racing line on the road" value={o.line} options={LINES} onChange={(line) => onChange({ line })} />
           {race && <Choice label="Tyres and fuel" value={o.scaled ? "s" : "r"} options={[["s", "Wear as if over the full distance"], ["r", "Wear as in reality"]]} onChange={(v) => onChange({ scaled: v === "s" })} />}
           <Choice label="Damage" value={o.damage} options={DAMAGES} onChange={(damage) => onChange({ damage })} />
+          {race && <Choice label="Opponents break down or make mistakes" value={o.trouble} options={TROUBLES} onChange={(trouble) => onChange({ trouble })} />}
+          {race && <Choice label="Safety car" value={o.safety ? "y" : "n"} options={[["y", "When the road is blocked"], ["n", "Never"]]} onChange={(v) => onChange({ safety: v === "y" })} />}
         </div>
         <div className="order-first flex flex-col justify-between gap-4 px-6 pt-6 sm:px-12 lg:order-none lg:pb-4 lg:pt-9">
           <div key={o.circuit} className="page-in">

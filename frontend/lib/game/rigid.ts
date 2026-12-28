@@ -123,6 +123,7 @@ export class Rigid {
     // --- what touches the ground or a wall?
     list.length = 0;
     this.hit = 0;
+    let sink = 0;
     const walls = track.wallsNear(this.x, this.y), W = track.walls, np = s.points.length / 3;
     unspun(q, 0, 0, -1, D);
     for (let i = 0; i < np + s.discs.length; i++) {
@@ -133,6 +134,7 @@ export class Rigid {
       const deep = t.z - pz;
       if (deep > -0.004) {
         const n = 1 / Math.hypot(t.gx, t.gy, 1), soft = t.kind === GRAVEL ? 1.7 : t.kind === GRASS ? 1.15 : 1;
+        sink = Math.max(sink, t.kind === GRAVEL ? 0.4 : t.kind === GRASS ? 0.14 : 0.05);
         list.push({ rx: C[0], ry: C[1], rz: C[2], nx: -t.gx * n, ny: -t.gy * n, nz: n, deep, mu: d?.free ? 1.05 : s.rub * soft, bounce: s.bounce / soft, j: 0, axle: d?.free ? 1 : 0 });
       }
       if (!walls || pz - t.z > 3.6) continue;
@@ -185,6 +187,11 @@ export class Rigid {
       const keep = 1 - s.crumple * Math.min(1, (this.hit - 1.5) / 5);
       for (let i = 0; i < 3; i++) o[i] *= keep;
       this.vz = Math.min(this.vz, Math.max(down, 1.1 + 0.55 * Math.max(0, -down)));
+    }
+    // a loose wheel is slowed by the ground it rolls on
+    if (sink && !s.crumple && s.discs.length) {
+      const keep = Math.max(0, 1 - (sink * G * s.m * s.discs[0].r * h) / (s.I[1] * (1e-3 + Math.hypot(o[0], o[1], o[2]))));
+      for (let i = 0; i < 3; i++) o[i] *= keep;
     }
     // it settles
     const slow = this.touching && this.speed < 0.35 && Math.hypot(o[0], o[1], o[2]) < 0.5;

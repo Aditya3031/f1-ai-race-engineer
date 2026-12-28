@@ -30,7 +30,7 @@ export interface Scenery {
   trees: Trees;
   lamps: Lamp[];
   /** start lights and marshals' panels follow race time */
-  update: (t: number, status: TrackStatus, since: number, cam: THREE.Vector3) => void;
+  update: (t: number, status: TrackStatus, since: number, cam: THREE.Vector3, yellow?: (s: number) => boolean) => void;
   dispose: () => void;
 }
 
@@ -244,7 +244,7 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   if (night) group.add(buildLamps(c, W, lamps));
   return {
     group, blockers, stands, casters: [buildings, works, side.group, trees.group], trees, lamps,
-    update: (t, status, since, cam) => { setStartLights(lights, t); side.panels.set(status, since, t); side.tufts.update(cam); },
+    update: (t, status, since, cam, yellow) => { setStartLights(lights, t); side.panels.set(status, since, t, yellow); side.tufts.update(cam); },
     dispose: dropPeople,
   };
 }

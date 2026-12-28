@@ -172,6 +172,12 @@ export class Car {
   /** share of downforce on the front axle */
   get balance() { return 0.428 * (0.45 + 0.55 * this.wing) + (this.flap > 0.5 ? 0.02 : 0); }
 
+  /** Forward pull at full throttle at a speed, m/s2, if the tyres can take it. */
+  pull(u: number, ers = this.mode, drag = this.drag) {
+    const el = this.ers < 5e4 || !ers ? 0 : ers === 2 ? MGU : MGU * Math.min(1, this.ers / 1.2e6) * Math.max(0, Math.min(1, (84 - u) / 14)) * 0.92;
+    return Math.min(9 + 0.0022 * u * u, (0.93 * ICE + 0.955 * el) / Math.max(12, u) / this.mass) - (0.5 * RHO * drag * u * u) / this.mass - 0.15 - 4.5e-5 * u * u;
+  }
+
   /** Put the car down at rest (or rolling at `v`). */
   put(track: Track, x: number, y: number, yaw: number, v = 0) {
     this.x = x - Math.cos(yaw) * ORIGIN;

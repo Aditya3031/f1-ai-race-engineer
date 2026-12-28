@@ -17,6 +17,10 @@ export interface Line {
   grade: Float32Array;
   /** metres driven along the line per station */
   ds: Float32Array;
+  /** the line itself: places, direction, and metres along it (one entry more than stations: the last is its length) */
+  x: Float64Array; y: Float64Array; tx: Float64Array; ty: Float64Array; far: Float64Array;
+  /** road between the line and the white lines to its left and right, square to the line, m */
+  left: Float32Array; right: Float32Array;
 }
 
 /** Half a car, plus the hand's breadth a good driver leaves. */
@@ -35,15 +39,34 @@ export function racingLine(c: CircuitModel): { line: Line; kerbL: Float32Array; 
     return smoothLoop(wide, 3);
   };
   const kerbL = kerb(1), kerbR = kerb(-1);
-  ({ lat, k: bend } = even(c, solve(c, (i) => c.left[i] - HALF + 0.6 * Math.max(0, kerbL[i] * 2 - 1), (i) => c.right[i] - HALF + 0.6 * Math.max(0, kerbR[i] * 2 - 1), lat)));
-  const ds = Float32Array.from(lat, (v, i) => p.step * Math.max(0.25, 1 - v * p.k[i]));
+  const path = even(c, solve(c, (i) => c.left[i] - HALF + 0.6 * Math.max(0, kerbL[i] * 2 - 1), (i) => c.right[i] - HALF + 0.6 * Math.max(0, kerbR[i] * 2 - 1), lat));
+  ({ lat, k: bend } = path);
   const dip = new Float32Array(n), grade = new Float32Array(n), R = 6;
   for (let i = 0; i < n; i++) {
     const a = p.z[(i - R + n) % n], b = p.z[(i + R) % n], h = R * p.step;
     dip[i] = (a - 2 * p.z[i] + b) / (h * h);
     grade[i] = (b - a) / (2 * h);
   }
-  return { line: { lat, k: bend, dip: smoothLoop(dip, 3), grade, ds }, kerbL, kerbR };
+  return { line: { lat, k: bend, dip: smoothLoop(dip, 3), grade, ...frame(c, path) }, kerbL, kerbR };
+}
+
+/** The line as a curve of its own, and how much road there is on both sides of it. */
+function frame(c: CircuitModel, { lat, x, y, tx, ty, s, long }: ReturnType<typeof even>) {
+  const p = c.centre, n = p.n, far = new Float64Array(n + 1), ds = new Float32Array(n), left = new Float32Array(n), right = new Float32Array(n);
+  // stations nearly fall together on the inside of a hairpin, but never quite
+  for (let i = 0; i < n; i++) { ds[i] = Math.max(0.02, i + 1 < n ? s[i + 1] - s[i] : s[0] + long - s[i]); far[i + 1] = far[i] + ds[i]; }
+  const room = (i: number, side: 1 | -1) => {
+    const W = side > 0 ? c.left : c.right, at = (m: number) => { const q = (m + n) % n, w = W[q] * side, ex = p.x[q] - p.ty[q] * w - x[i], ey = p.y[q] + p.tx[q] * w - y[i]; return [ex * tx[i] + ey * ty[i], (-ex * ty[i] + ey * tx[i]) * side]; };
+    let best = W[i] - side * lat[i], near = Infinity, a = at(i - 25);
+    for (let m = i - 24; m <= i + 25; m++) {
+      const b = at(m);
+      if (a[0] <= 0 && b[0] > 0) { const w = a[1] + ((b[1] - a[1]) * -a[0]) / (b[0] - a[0]), g = Math.abs(m - i); if (g < near) { near = g; best = w; } }
+      a = b;
+    }
+    return best;
+  };
+  for (let i = 0; i < n; i++) { left[i] = room(i, 1); right[i] = room(i, -1); }
+  return { x, y, tx, ty, far, ds, left, right };
 }
 
 /**
@@ -70,18 +93,30 @@ function even(c: CircuitModel, lat: Float32Array) {
     const a = (j - 2 + m) % m, b = (j + 2) % m, ux = x[j] - x[a], uy = y[j] - y[a], vx = x[b] - x[j], vy = y[b] - y[j];
     bend[j] = (2 * (ux * vy - uy * vx)) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) * Math.hypot(ux + vx, uy + vy) || 1);
   }
-  const out = new Float32Array(n), k = new Float32Array(n);
+  const out = new Float32Array(n), k = new Float32Array(n), s = new Float64Array(n), ox = new Float64Array(n), oy = new Float64Array(n), tx = new Float64Array(n), ty = new Float64Array(n);
+  // a smooth curve through the points, so that nothing about it depends on where they happen to lie
+  const at = (v: Float64Array, j: number, f: number) => { const a = v[(j - 1 + m) % m], b = v[j % m], e = v[(j + 1) % m], g = v[(j + 2) % m]; return b + 0.5 * f * (e - a + f * (2 * a - 5 * b + 4 * e - g + f * (3 * (b - e) + g - a))); };
+  const going = (v: Float64Array, j: number, f: number) => { const a = v[(j - 1 + m) % m], b = v[j % m], e = v[(j + 1) % m], g = v[(j + 2) % m]; return 0.5 * (e - a + f * (2 * (2 * a - 5 * b + 4 * e - g) + 3 * f * (3 * (b - e) + g - a))); };
   let j = 0;
   for (let i = 0; i < n; i++) {
     // where the path crosses this station's cross-section
     const side = (q: number) => (x[q % m] - p.x[i]) * p.tx[i] + (y[q % m] - p.y[i]) * p.ty[i];
     if (!i) { let bd = Infinity; for (let q = 0; q < m; q++) { const e = Math.hypot(x[q] - px[0], y[q] - py[0]); if (e < bd) { bd = e; j = q; } } j = (j - 3 + m) % m; }
     for (let g = 0; g < 12 && side(j + 1) <= 0; g++) j++;
-    const s0 = side(j), s1 = side(j + 1), f = Math.max(0, Math.min(1, s0 / (s0 - s1 || 1))), a = j % m, b = (j + 1) % m;
-    out[i] = -(x[a] + (x[b] - x[a]) * f - p.x[i]) * p.ty[i] + (y[a] + (y[b] - y[a]) * f - p.y[i]) * p.tx[i];
+    const s0 = side(j), s1 = side(j + 1), a = j % m, b = (j + 1) % m;
+    let f = Math.max(0, Math.min(1, s0 / (s0 - s1 || 1)));
+    for (let r = 0; r < 3; r++) {
+      const off = (at(x, a, f) - p.x[i]) * p.tx[i] + (at(y, a, f) - p.y[i]) * p.ty[i], by = going(x, a, f) * p.tx[i] + going(y, a, f) * p.ty[i];
+      if (Math.abs(by) > 1e-3) f = Math.max(0, Math.min(1, f - off / by));
+    }
+    const gx = going(x, a, f), gy = going(y, a, f), h = Math.hypot(gx, gy);
+    ox[i] = at(x, a, f); oy[i] = at(y, a, f);
+    tx[i] = gx / h; ty[i] = gy / h;
+    s[i] = (j + f) * d;
+    out[i] = -(ox[i] - p.x[i]) * p.ty[i] + (oy[i] - p.y[i]) * p.tx[i];
     k[i] = bend[a] + (bend[b] - bend[a]) * f;
   }
-  return { lat: out, k };
+  return { lat: out, k, x: ox, y: oy, tx, ty, s, long: m * d };
 }
 
 /** Curvature of the path `lat` metres beside the middle. */

@@ -144,6 +144,7 @@ export class CircuitModel {
     this.centre = new Path(pairs(file.centre_cm, 0), pairs(file.centre_cm, 1), metres(file.z_cm), true);
     this.left = metres(file.left_cm);
     this.right = metres(file.right_cm);
+    levelHairpins(this.centre, this.left, this.right);
     const lx = pairs(file.line_cm, 0), ly = pairs(file.line_cm, 1);
     const lz = new Float32Array(lx.length);
     for (let i = 0; i < lx.length; i++) lz[i] = this.centre.z[Math.max(0, this.centre.nearest(lx[i], ly[i], 72))];
@@ -281,6 +282,28 @@ export class CircuitModel {
     const i = c.index(Math.round(s / c.step));
     return [c.x[i] - c.ty[i] * lat, c.y[i] + c.tx[i] * lat];
   }
+}
+
+/**
+ * On the inside of a hairpin all cross-sections of the road meet within a few metres, and the
+ * height the road loses along its middle would become a step there. Such places are held level
+ * and the height is made up in the 40 m before and after: a few centimetres, and none beyond.
+ */
+function levelHairpins(p: Path, left: Float32Array, right: Float32Array) {
+  const { n, z, k, step } = p, W = Math.round(40 / step);
+  const open = smoothLoop(Float32Array.from(k, (c, i) => Math.min(1, Math.max(0, (1 - Math.abs(c) * ((c > 0 ? left[i] : right[i]) + 1)) / 0.55))), 2);
+  const rise = Float64Array.from(z, (h, i) => z[(i + 1) % n] - h), next = rise.map((d, i) => d * open[i]);
+  for (let i = 0; i < n; i++) {
+    const lost = rise[i] - next[i];
+    if (Math.abs(lost) < 1e-6) continue;
+    let sum = 0;
+    for (let j = -W; j <= W; j++) sum += open[(i + j + n) % n] * (W + 1 - Math.abs(j));
+    if (sum > 0) for (let j = -W; j <= W; j++) { const q = (i + j + n) % n; next[q] += (lost * open[q] * (W + 1 - Math.abs(j))) / sum; }
+  }
+  // start where nothing was moved, so that everywhere else keeps its surveyed height
+  let from = 0;
+  for (let i = 0, quiet = 0; i < 2 * n; i++) { quiet = Math.abs(next[i % n] - rise[i % n]) < 1e-9 ? quiet + 1 : 0; if (quiet > 4) { from = i % n; break; } }
+  for (let j = 0, h = z[from]; j < n; j++) { const i = (from + j) % n; z[i] = h; h += next[i]; }
 }
 
 export function smoothstep(a: number, b: number, x: number) {

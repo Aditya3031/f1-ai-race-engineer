@@ -25,6 +25,9 @@ export interface Touch {
   /** nearest pit lane station, or -1, and distance left of its middle */
   p: number; pitLat: number;
 }
+/** A place compared with the racing line: station, share of the way to the next, metres along the line and to its left, and the line's bend and direction there. */
+export interface Spot { i: number; f: number; s: number; d: number; k: number; tx: number; ty: number }
+export const spot = (): Spot => ({ i: -1, f: 0, s: 0, d: 0, k: 0, tx: 1, ty: 0 });
 export const touch = (): Touch => ({ i: -1, s: 0, lat: 0, z: 0, gx: 0, gy: 0, kind: 0, beyond: 0, p: -1, pitLat: 0 });
 
 /** Same section as the kerbs in track.ts of the 3D engine. */
@@ -94,6 +97,39 @@ export class Track {
   /** station at s metres */
   at(s: number) { return Math.floor(this.wrap(s) / this.step) % this.n; }
 
+  /** Compare a point with the racing line, looking from station `o.i` on. */
+  beside(x: number, y: number, o: Spot): Spot {
+    const { line, n } = this, X = line.x, Y = line.y, TX = line.tx, TY = line.ty, past = (i: number) => (x - X[i]) * TX[i] + (y - Y[i]) * TY[i];
+    let i = o.i, a = past(i), g = 0, f = 0, j = i;
+    while (a < 0 && g++ < 300) { i = i ? i - 1 : n - 1; a = past(i); }
+    while (g++ < 300) {
+      j = i + 1 === n ? 0 : i + 1;
+      const b = past(j);
+      if (b < 0) { f = a / (a - b); break; }
+      i = j;
+      a = b;
+    }
+    const e = 1 - f, h = Math.hypot(TX[i] * e + TX[j] * f, TY[i] * e + TY[j] * f), tx = (TX[i] * e + TX[j] * f) / h, ty = (TY[i] * e + TY[j] * f) / h;
+    o.i = i; o.f = f; o.tx = tx; o.ty = ty;
+    o.s = line.far[i] + f * line.ds[i];
+    o.d = -(x - X[i] * e - X[j] * f) * ty + (y - Y[i] * e - Y[j] * f) * tx;
+    o.k = line.k[i] * e + line.k[j] * f;
+    return o;
+  }
+  /** Station (with fraction) so many metres along the racing line, looking from station i on. */
+  along(s: number, i: number) {
+    const { line, n } = this, L = line.far[n], q = ((s % L) + L) % L;
+    let g = 0;
+    while (line.far[i] > q && g++ < n) i = i ? i - 1 : n - 1;
+    while (line.far[i + 1] <= q && g++ < n) i = i + 1 === n ? 0 : i + 1;
+    return i + (q - line.far[i]) / line.ds[i];
+  }
+  /** metres along the racing line from a to b, -L/2 .. L/2 */
+  ahead(a: number, b: number) {
+    const L = this.line.far[this.n], d = (((b - a) % L) + L) % L;
+    return d > L / 2 ? d - L : d;
+  }
+
   /** Everything about the ground under (x, y). */
   probe(x: number, y: number, o: Touch): Touch {
     const c = this.c, p = c.centre, n = this.n, X = p.x, Y = p.y;
@@ -141,9 +177,9 @@ export class Track {
       o.p = -1;
       return o;
     }
-    const near = zc - 0.015 - 0.05 * Math.min(1, d / 2), room = Math.max(1.4, Math.min(20, (left ? c.roomL : c.roomR)[i]));
+    const near = zc - 0.015 - 0.05 * Math.min(1, d / 2), room = Math.max(3.5, Math.min(20, (left ? c.roomL : c.roomR)[i]));
     let z = near;
-    const t = Math.max((d - 5) / 14, (d - room + 3) / 3);
+    const t = Math.max((d - 5) / 14, (d - 0.7 * room) / (0.3 * room));
     if (t > 0) {
       const g = c.ground(x, y), m = Math.min(1, t);
       z = near + (g - near) * m;

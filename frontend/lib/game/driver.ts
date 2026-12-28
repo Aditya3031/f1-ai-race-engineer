@@ -4,7 +4,8 @@
  * and accelerates to follow them. Nobody runs on rails.
  */
 import { G, idle, Limits, MU, R, TICK, type Assists, type Car, type Controls } from "./car";
-import type { Track } from "./track";
+import { Craft } from "./racecraft";
+import { spot, type Track } from "./track";
 
 const BRAKE = 19500, POWER = 625e3;
 export const HELP: Assists = { tc: 2, abs: 2, auto: true, stability: 0.5, steering: 1, lean: 0, slow: 0 };
@@ -18,11 +19,15 @@ export interface Skill {
   attack: number;
 }
 
+/** paths are bent no tighter than over this many metres, or seconds of driving; and how often tight places are asked for again */
+const SOFT = 14, SOFT_T = 0.5, ASK = 3;
+/** fastest move across the road a path is planned with, m/s */
+const ACROSS = 5;
 /** Furthest look ahead, in steps of two stations. */
 const AHEAD = 96, SKIP = 2;
 
 /** Braking left while a share of the grip is turning the car: the driver feeds one into the other and keeps some in hand. */
-const trail = (top: number, use: number) => 0.95 * top * Math.sqrt(1 - use * use) * (1 - 0.5 * use);
+export const trail = (top: number, use: number) => 0.95 * top * Math.sqrt(1 - use * use) * (1 - 0.5 * use);
 
 /** Speed all round the lap for a car driven at `share` of its grip, and the time that takes, s. */
 export function profile(track: Track, car: Car, share = 1, grip = car.gripNow()) {
@@ -30,11 +35,13 @@ export function profile(track: Track, car: Car, share = 1, grip = car.gripNow())
   for (let i = 0; i < n; i++) v2[i] = can.corner(Math.abs(line.k[i]), line.dip[i]);
   const left = (i: number, v: number) => { const top = can.hold(v, line.dip[i]), use = Math.min(1, (v * Math.abs(line.k[i])) / top); return trail(top, use); };
   for (let q = 2 * n; q > 0; q--) { const j = q % n, i = (q - 1) % n; v2[i] = Math.min(v2[i], v2[j] + 2 * line.ds[i] * (Math.min(58, 0.94 * left(j, v2[j])) + can.cd * v2[j] + G * line.grade[i])); }
+  /** what corners and braking allow, whatever the engine can do */
+  const limit = Float32Array.from(v2, Math.sqrt);
   for (let q = 0; q < 2 * n; q++) { const i = q % n, j = (q + 1) % n, v = Math.sqrt(v2[i]); v2[j] = Math.min(v2[j], v2[i] + 2 * line.ds[i] * (Math.min(0.62 * left(i, v2[i]), POWER / m / Math.max(8, v)) - can.cd * v2[i] - 0.15 - G * line.grade[i])); }
   const v = new Float32Array(n);
   let time = 0;
   for (let i = 0; i < n; i++) { v[i] = Math.sqrt(v2[i]); time += line.ds[i] / v[i]; }
-  return { v, time };
+  return { v, limit, time };
 }
 
 export class Driver {
@@ -42,130 +49,183 @@ export class Driver {
   /** metres beside the racing line it wants to be, and is steering for now */
   goal = 0;
   off = 0;
-  private rate = 0;
+  rate = 0;
+  /** road to leave free for others at the left and right edge, m; limits from cars alongside, m beside the racing line */
+  leaveL = 0;
+  leaveR = 0;
+  lo = -Infinity;
+  hi = Infinity;
+  /** somebody is alongside; and the move under way is meant to be quick */
+  pressed = false;
+  hurry = false;
+  /** 0..1: brakes later than usual */
+  bold = 0;
+  readonly craft = new Craft(this);
+  /** metres between the steps of the plan */
+  readonly stride: number;
   /** speed allowed at each step ahead, m/s */
   readonly plan = new Float32Array(AHEAD);
   /** never faster than this (behind another car, safety car, pit lane), m/s */
   cap = Infinity;
+  /** how hard the car ahead makes it brake, m/s2 */
+  capDec = 0;
   private mood = 0;
-  /** Current car being passed, kept until there is room to merge back. */
-  private passing = -1;
-  private passSide = 0;
   readonly can = new Limits();
 
-  constructor(readonly track: Track, public skill: Skill, private seed: number) {}
+  constructor(readonly track: Track, public skill: Skill, private seed: number) { this.stride = track.step * SKIP; }
 
   private rand() { this.seed = (this.seed * 48271) % 2147483647; return this.seed / 2147483647; }
 
-  /** Pick a safe side around a slower car ahead. `goal` is a lateral offset from the racing line. */
-  traffic(car: Car, others: readonly { id: number; car: Car }[]) {
-    const { track, skill } = this, t = car.mid;
-    const reach = 18 + 24 * skill.attack;
-    let target: { id: number; car: Car; gap: number } | null = null;
-    // Keep the lane while alongside and until the passed car is safely behind.
-    const previous = others.find((other) => other.id === this.passing);
-    if (previous) {
-      const gap = track.wrap(previous.car.mid.s - t.s), behind = track.length - gap;
-      if ((gap <= reach && Math.abs(previous.car.mid.lat - t.lat) <= 6) || behind < 10) target = { ...previous, gap };
-    }
-    if (!target) for (const other of others) {
-      if (other.car === car) continue;
-      const gap = track.wrap(other.car.mid.s - t.s);
-      if (gap < 4 || gap > reach || car.u < other.car.u + 0.35 || Math.abs(other.car.mid.lat - t.lat) > 5.5) continue;
-      if (!target || gap < target.gap) target = { ...other, gap };
-    }
-    if (!target) {
-      this.passing = -1;
-      this.passSide = 0;
-      this.goal = 0;
-      return;
-    }
-
-    const oi = target.car.mid.i, line = track.line.lat[oi];
-    const leftEdge = track.c.left[oi] - 1.35, rightEdge = -track.c.right[oi] + 1.35;
-    let leftRoom = leftEdge - target.car.mid.lat, rightRoom = target.car.mid.lat - rightEdge;
-    // Don't pick a gap already occupied by a nearby car, even if the track edge is clear.
-    for (const other of others) {
-      if (other.id === target.id || other.car === car) continue;
-      const gap = track.wrap(other.car.mid.s - t.s), near = gap < 11 || track.length - gap < 8;
-      if (!near || Math.abs(other.car.mid.lat - target.car.mid.lat) > 2.35) continue;
-      if (other.car.mid.lat > target.car.mid.lat) leftRoom = Math.min(leftRoom, 1.9);
-      else rightRoom = Math.min(rightRoom, 1.9);
-    }
-    // Keep a car's chosen side while approaching so it doesn't weave when the clearances are close.
-    if (this.passing !== target.id || !this.passSide || (this.passSide > 0 ? leftRoom : rightRoom) < 2.15) {
-      this.passing = target.id;
-      this.passSide = leftRoom > rightRoom ? 1 : -1;
-    }
-    const room = this.passSide > 0 ? leftRoom : rightRoom;
-    if (room < 2.15) { this.goal = 0; return; }
-    const gapToSide = Math.min(room, 2.2 + skill.attack * 0.25);
-    const wanted = target.car.mid.lat + this.passSide * gapToSide;
-    this.goal = Math.max(rightEdge - line, Math.min(leftEdge - line, wanted - line));
+  /** the car against the racing line, and its speed along and across the line, m/s */
+  readonly on = spot();
+  along = 0;
+  across = 0;
+  where(car: Car) {
+    const { track, on } = this, { n } = track, far = Math.abs(on.i - car.mid.i);
+    if (on.i < 0 || Math.min(far, n - far) > 30) on.i = Math.max(0, car.mid.i);
+    track.beside(car.px, car.py, on);
+    this.along = car.vx * on.tx + car.vy * on.ty;
+    this.across = -car.vx * on.ty + car.vy * on.tx;
+    return on;
   }
+  /** Take the place the car is standing in as the path to keep. */
+  sit(car: Car) { this.off = this.goal = this.where(car).d; this.rate = 0; }
 
   /** Speed profile for the road ahead: how fast each piece can be taken, worked back from the slowest. */
   look(car: Car, share: number) {
-    const { line, n } = this.track, i0 = car.mid.i, can = this.can.set(car, share * car.gripNow());
+    const { line, n } = this.track, on = this.where(car), i0 = on.i, can = this.can.set(car, share * car.gripNow()), { side, dist, gaps, plan } = this;
+    // where the path will be beside the racing line: from where it is now over to where it should be
+    const away = Math.abs(this.goal) + Math.abs(this.off) + this.leaveL + this.leaveR > 0.02 || this.pressed;
+    let far = -on.f * line.ds[i0];
+    if (away) this.lanes(i0, far, Math.max(6, car.speed));
+    for (let j = 0; j < AHEAD; j++) {
+      const i = (i0 + j * SKIP) % n, h = line.ds[i] + line.ds[i + 1 === n ? 0 : i + 1];
+      if (!away) side[j] = 0;
+      dist[j] = far;
+      gaps[j] = h;
+      far += h * Math.max(0.35, 1 - side[j] * line.k[i]);
+    }
     let v2 = 14400;
     for (let j = AHEAD - 1; j >= 0; j--) {
-      const i = (i0 + j * SKIP) % n, bend = 1 - this.off * line.k[i], k = Math.abs(line.k[i] / bend), dip = line.dip[i], ds = line.ds[i] * SKIP * bend;
+      const i = (i0 + j * SKIP) % n, d = side[j], bend = Math.max(0.35, 1 - d * line.k[i]), dip = line.dip[i];
+      const turn = away && j > 0 && j < AHEAD - 1 ? ((side[j + 1] - d) / gaps[j] - (d - side[j - 1]) / gaps[j - 1]) * (2 / (gaps[j] + gaps[j - 1])) : 0, k = Math.abs(line.k[i] / bend + turn / (bend * bend));
       // braking into a corner uses what turning leaves over, and never quite all of it
       const top = can.hold(v2, dip), use = Math.min(1, (v2 * k) / top), long = trail(top, use);
       const brake = Math.min(long * 0.94, 58) + can.cd * v2 + G * line.grade[i];
-      v2 = Math.min(v2 + 2 * Math.max(2, brake) * ds, can.corner(k, dip));
-      this.plan[j] = Math.sqrt(v2);
+      v2 = Math.min(v2 + 2 * Math.max(2, brake) * gaps[j] * bend, can.corner(k, dip));
+      plan[j] = Math.sqrt(v2);
     }
-    return this.plan;
+    return plan;
   }
 
-  drive(car: Car): Controls {
-    const { out } = this, v = car.speed;
-    // glide to the wanted offset without jerks
-    const slew = 1.2 + Math.min(4.5, v * 0.075), want = Math.max(-slew, Math.min(slew, (this.goal - this.off) * 1.6));
-    this.rate += Math.max(-7 * TICK, Math.min(7 * TICK, want - this.rate));
-    this.off += this.rate * TICK;
+  /** The path under way, step by step: metres beside the racing line, metres from the car, metres of line to the next step. */
+  private readonly side = new Float64Array(AHEAD);
+  private readonly dist = new Float64Array(AHEAD);
+  private readonly gaps = new Float64Array(AHEAD);
+  private readonly aim = new Float64Array(AHEAD);
+  private readonly most = new Float64Array(AHEAD);
+  private readonly least = new Float64Array(AHEAD);
+  /**
+   * The path under way: as near to the wanted place as the road and the others allow at every step,
+   * with moves across the road begun early enough to be finished in time.
+   */
+  private lanes(i0: number, far: number, v: number) {
+    const { line, n } = this.track, { side, most, least, leaveL, leaveR } = this, near = v * 0.45, long = v * 2.2, slope = Math.max(0.045, Math.min(0.26, ACROSS / v));
+    for (let j = 0; j < AHEAD; j++) {
+      const i = (i0 + j * SKIP) % n, L = line.left[i] - 1.05, R = -line.right[i] + 1.05, share = far > long ? 0 : 1;
+      let hi = share && leaveL > 0.01 ? L - leaveL : Math.max(L, 0), lo = share && leaveR > 0.01 ? R + leaveR : Math.min(R, 0);
+      if (far < near) { hi = Math.min(hi, this.hi); lo = Math.max(lo, this.lo); }
+      if (lo > hi) lo = hi = (lo + hi) / 2;
+      most[j] = hi;
+      least[j] = lo;
+      far += line.ds[i] + line.ds[i + 1 === n ? 0 : i + 1];
+    }
+    for (let j = AHEAD - 2; j >= 0; j--) {
+      const i = (i0 + j * SKIP) % n, g = slope * (line.ds[i] + line.ds[i + 1 === n ? 0 : i + 1]), hi = Math.min(most[j], most[j + 1] + g), lo = Math.max(least[j], least[j + 1] - g);
+      if (lo > hi) most[j] = least[j] = (lo + hi) / 2; else { most[j] = hi; least[j] = lo; }
+    }
+    // wide, even bends instead of corners in the path; what that cuts off is asked for again, so tight places are still kept to
+    const soft = Math.max(SOFT, v * SOFT_T), { aim } = this;
+    for (let j = 0; j < AHEAD; j++) aim[j] = Math.max(least[j], Math.min(most[j], this.goal));
+    for (let r = 0; ; r++) {
+      side.set(aim);
+      for (let j = 1; j < AHEAD; j++) { const i = (i0 + j * SKIP) % n, g = line.ds[i] + line.ds[i + 1 === n ? 0 : i + 1]; side[j] = side[j - 1] + (side[j] - side[j - 1]) * (g / (g + soft)); }
+      for (let j = AHEAD - 2; j >= 0; j--) { const i = (i0 + j * SKIP) % n, g = line.ds[i] + line.ds[i + 1 === n ? 0 : i + 1]; side[j] = side[j + 1] + (side[j] - side[j + 1]) * (g / (g + soft)); }
+      if (r === ASK) break;
+      for (let j = 0; j < AHEAD; j++) { const q = side[j]; aim[j] += (q > most[j] ? most[j] - q : q < least[j] ? least[j] - q : 0) * 1.6; }
+    }
+    // where the path runs now, and how fast it moves across
+    const q = Math.min(AHEAD - 1, Math.max(1, Math.round((v * 0.34) / this.stride)));
+    this.here = side[0];
+    this.drift = ((side[q] - side[0]) / (q * this.stride)) * v;
+    const glide = Math.max(12, v * 0.8), start = this.off - side[0];
+    far = 0;
+    for (let j = 0; j < AHEAD; j++) {
+      const i = (i0 + j * SKIP) % n;
+      side[j] += start * Math.exp(-far / glide);
+      far += line.ds[i] + line.ds[i + 1 === n ? 0 : i + 1];
+    }
+  }
+  /** Where the path should be, without the way there from the present place, and its speed across, m/s. */
+  private here = 0;
+  private drift = 0;
+  /** Something about the path so many metres ahead of the car. */
+  private read(of: ArrayLike<number>, x: number) {
+    const { dist } = this;
+    let j = Math.max(0, Math.min(AHEAD - 2, Math.floor(x / this.stride)));
+    while (j > 0 && dist[j] > x) j--;
+    while (j < AHEAD - 2 && dist[j + 1] <= x) j++;
+    return of[j] + (of[j + 1] - of[j]) * Math.max(0, Math.min(1, (x - dist[j]) / (dist[j + 1] - dist[j])));
+  }
+  /** Metres beside the racing line, and planned speed, so many metres ahead. */
+  beside(x: number) { return this.read(this.side, x); }
+  speed(x: number) { return this.read(this.plan, x); }
 
+  drive(car: Car): Controls {
+    const { out, track } = this, { line, n } = track, v = car.speed, on = this.where(car);
     if (Math.abs((this.mood += (this.rand() - 0.5) * 0.02)) > 1) this.mood = Math.sign(this.mood);
-    this.look(car, this.skill.pace * (1 - 0.02 * this.skill.error * (1 + this.mood)));
+    this.here = this.drift = 0;
+    this.look(car, this.skill.pace * (1 - 0.02 * this.skill.error * (1 + this.mood)) * (1 + 0.014 * this.bold));
+    // glide to the wanted offset without jerks: gently back to the line, quickly to pass or to make room
+    const quick = this.pressed || this.hurry, slew = Math.min(v * 0.12, Math.max(quick ? 5.2 : 2.6, Math.abs(this.drift) + 1.5)), hard = (this.pressed ? 15 : quick ? 10 : 6) * TICK, want = Math.max(-slew, Math.min(slew, this.drift + (this.here - this.off) * (this.pressed ? 2.6 : 1.7))), step = Math.max(-hard, Math.min(hard, want - this.rate));
+    this.rate += step;
+    this.off += this.rate * TICK;
+    this.push = step / TICK;
     out.steer = this.follow(car);
     if (v < 9) {
       // at walking pace aim at a point on the path instead
-      const { track } = this, s = track.wrap(car.mid.s + 9), q = track.place(s, track.line.lat[track.at(s)] + this.off), dx = q.x - car.x, dy = q.y - car.y, al = -dx * Math.sin(car.yaw) + dy * Math.cos(car.yaw);
+      const q = track.along(on.s + 9, on.i), a = Math.floor(q), b = (a + 1) % n, f = q - a, x = line.x[a] + (line.x[b] - line.x[a]) * f - line.ty[a] * this.off, y = line.y[a] + (line.y[b] - line.y[a]) * f + line.tx[a] * this.off;
+      const dx = x - car.x, dy = y - car.y, al = -dx * Math.sin(car.yaw) + dy * Math.cos(car.yaw);
       const low = Math.max(-1, Math.min(1, Math.atan((2 * 3.6 * al) / (dx * dx + dy * dy)) / 0.36)), w = Math.max(0, (v - 6) / 3);
       out.steer = low * (1 - w) + out.steer * w;
     }
     this.pace(car, out, 1);
     // running wide with the front tyres already doing all they can: only less speed helps
-    if (this.wide > 0 && v > 12) { out.throttle *= Math.max(0, 1 - this.wide * 0.7); if (this.wide > 1.5) out.brake = Math.max(out.brake, Math.min(0.3, (this.wide - 1.5) * 0.12)); }
+    if (this.wide > 0 && v > 12) { out.throttle *= Math.max(0, 1 - this.wide * 1.2); if (this.wide > 1.5) out.brake = Math.max(out.brake, Math.min(0.3, (this.wide - 1.5) * 0.12)); }
     return out;
   }
 
-  /** metres off the path while the front tyres have nothing left to give */
+  /** sideways acceleration of the path against the racing line, m/s2 */
+  private push = 0;
+  /** metres the car will miss its path by while the front tyres have nothing left to give */
   private wide = 0;
 
   /** Steering that keeps the car on its path, as a share of the front tyres' cornering force, + = left. */
   private follow(car: Car) {
-    const { track } = this, { line, step, n } = track, t = car.mid, v = car.speed, p = track.c.centre;
-    const vt = car.vx * p.tx[t.i] + car.vy * p.ty[t.i], vn = -car.vx * p.ty[t.i] + car.vy * p.tx[t.i], ds = vt / Math.max(0.4, 1 - t.lat * p.k[t.i]);
-    const at = (s: number) => { const f = track.wrap(s) / step, a = Math.floor(f) % n, b = (a + 1) % n; return [a, b, f - Math.floor(f)] as const; };
-    const [a, b, f] = at(t.s), lat = line.lat[a] + (line.lat[b] - line.lat[a]) * f + this.off, slope = (line.lat[b] - line.lat[a]) / step;
-    const e = lat - t.lat, de = slope * ds + this.rate - vn;
-    const [c0, c1, cf] = at(t.s + Math.max(2, ds * 0.085)), k0 = line.k[c0] + (line.k[c1] - line.k[c0]) * cf, k = k0 / (1 - this.off * k0);
-    const side = v * v * k + 7.5 * e * Math.min(1, 4 / Math.max(1, Math.abs(e))) + 4.6 * de;
+    const { track, on } = this, { line, n } = track, v = car.speed, ds = this.along / Math.max(0.4, 1 - on.d * on.k);
+    const e = this.off - on.d, de = this.rate - this.across;
+    const q = track.along(on.s + Math.max(2, ds * 0.085), on.i), a = Math.floor(q), k0 = line.k[a] + (line.k[(a + 1) % n] - line.k[a]) * (q - a), k = k0 / Math.max(0.35, 1 - this.off * k0);
+    const side = v * v * k + this.push * 0.8 + 7.5 * e * Math.min(1, 4 / Math.max(1, Math.abs(e))) + 4.6 * de;
     const front = MU * car.gripNow() * Math.max(200, (car.load[0] + car.load[1]) / 2) * 0.96, need = Math.min(0.985, Math.abs(side * car.mass * 0.455 * 0.5) / front);
-    this.wide = need > 0.98 && e * side > 0 ? Math.max(0, Math.abs(e) - 0.35) : 0;
-    this.drift = vn - slope * ds;
+    const turn = Math.sign(side);
+    this.wide = need > 0.97 ? Math.max(0, turn * e + 0.5 * turn * de - 0.1) : 0;
     return Math.sign(side) * need;
   }
-  /** speed across the racing line, m/s to the left */
-  private drift = 0;
 
   /** Throttle and brake that keep to the plan, `free` times as fast. */
   private pace(car: Car, out: Controls, free: number) {
-    const { track, plan } = this, { step } = track, t = car.mid, p = track.c.centre, v = car.speed, vt = car.vx * p.tx[t.i] + car.vy * p.ty[t.i], ds = vt / Math.max(0.4, 1 - t.lat * p.k[t.i]);
-    const share = Math.max(0.4, ds / Math.max(1, vt)), x = Math.max(0, Math.min(AHEAD - 3, (ds * 0.06) / (step * SKIP))), j = Math.floor(x), now = Math.min(this.cap, free * (plan[j] + (plan[j + 1] - plan[j]) * (x - j))), next = Math.min(this.cap, free * plan[j + 2]);
-    const drag = this.can.cd * v * v, dec = ((now * now - next * next) / (4 * step * SKIP)) * share, over = car.u - now;
+    const v = car.speed, x = Math.max(0, this.along * 0.06), reach = 2 * this.stride, now = Math.min(this.cap, free * this.speed(x)), next = Math.min(this.cap, free * this.speed(x + reach));
+    const drag = this.can.cd * v * v, dec = Math.max((now * now - next * next) / (2 * reach), this.capDec), over = car.u - now;
     out.brake = 0;
     out.throttle = 0;
     if (over > 0.25 || (dec > drag + 3 && over > -0.8)) out.brake = Math.max(0, Math.min(1, ((dec - drag + over * 7) * car.mass * R) / BRAKE));
@@ -178,11 +238,11 @@ export class Driver {
    * drifts back to it slowly. The brakes come on when the car is too fast for the next corner.
    */
   aid(car: Car, c: Controls, a: Assists) {
-    const { track } = this, t = car.mid, v = car.speed, own = Math.min(1, Math.abs(c.steer) * 1.6);
+    this.goal = this.leaveL = this.leaveR = this.capDec = this.push = 0;
+    const { track } = this, t = car.mid, v = car.speed, own = Math.min(1, Math.abs(c.steer) * 1.6), line = this.where(car);
     if (a.lean > 0) {
       const p = track.c.centre, along = (car.vx * p.tx[t.i] + car.vy * p.ty[t.i]) / Math.max(1, v), on = ease((v - 7) / 9) * ease((along - 0.75) / 0.2) * ease(1 - (t.beyond - 1) / 5);
-      const beside = t.lat - track.line.lat[t.i];
-      if (own > 0.1 || on < 0.05) { this.off = beside; this.rate = this.drift * 0.6; }
+      if (own > 0.1 || on < 0.05) { this.off = line.d; this.rate = this.across * 0.6; }
       else {
         const back = Math.max(-1.3, Math.min(1.3, -this.off * 0.4));
         this.rate += Math.max(-9 * TICK, Math.min(9 * TICK, back - this.rate));

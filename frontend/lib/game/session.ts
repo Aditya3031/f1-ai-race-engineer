@@ -6,6 +6,7 @@
 import { ASSISTS, Car, idle, TICK, type Assists, type Controls } from "./car";
 import { pair, walls } from "./collide";
 import { Driver, HELP, profile } from "./driver";
+import { Scene } from "./racecraft";
 import { racer, teamOf, TEAMS, type Racer } from "./teams";
 import type { Track } from "./track";
 import type { Compound } from "./tyres";
@@ -112,7 +113,7 @@ export class Session {
   readonly order: Entry[];
   readonly weather: Weather;
   /** speed a good lap has at every station, for the line on the road and the scene's rubber */
-  readonly ideal: { v: Float32Array; time: number };
+  readonly ideal: { v: Float32Array; limit: Float32Array; time: number };
   phase: Phase;
   t = 0;
   n = 0;
@@ -122,6 +123,8 @@ export class Session {
   readonly notes: Note[] = [];
   bestLap: { car: number; time: number } | null = null;
   bestSector = [Infinity, Infinity, Infinity];
+  /** where everybody is, for the computer drivers */
+  readonly scene: Scene;
   private lightAt = 0;
   private hold = 0;
   private seed: number;
@@ -146,8 +149,9 @@ export class Session {
     probe.fuel = 15;
     probe.wingLevel = f.wing;
     this.ideal = profile(track, probe, 0.97, f.grip * 0.98);
+    this.scene = new Scene(this.entries.length, track, this.ideal.limit, 0.97 * 0.98 * f.grip);
     this.phase = race ? "grid" : "run";
-    if (race) this.entries.forEach((e, i) => { const g = track.gridSlot(i); this.set(e, g.x, g.y, g.yaw, 0); e.mark = 1; });
+    if (race) this.entries.forEach((e, i) => { const g = track.gridSlot(i); this.set(e, g.x, g.y, g.yaw, 0); e.mark = 1; e.ai.sit(e.car); });
     else this.entries.forEach((e, i) => this.roll(e, this.runup() + i * 90));
     this.lightAt = 3.5;
     this.rank();
@@ -194,7 +198,7 @@ export class Session {
     e.ghost = 4;
     e.stuck = 0;
     e.valid = false;
-    e.ai.off = e.ai.goal = p.x === 0 ? 0 : e.car.mid.lat - track.line.lat[i];
+    e.ai.sit(e.car);
     this.notes.push({ t: this.t, kind: "reset", car: e.id });
   }
 
@@ -222,13 +226,12 @@ export class Session {
     this.start();
     const held = this.phase === "grid" || this.phase === "lights";
     if (this.n % 3 === 0) this.wakes();
-    const traffic = entries.filter((e) => !e.out).map((e) => ({ id: e.id, car: e.car }));
-    if (!held) for (const e of entries) if (!e.out && !e.human) e.ai.traffic(e.car, traffic);
+    if (!held) this.racecraft();
 
     for (const e of entries) {
       if (e.out) continue;
       const c = e.car, k = e.human && !e.finished ? this.helped(e) : e.ai.drive(c);
-      if (!e.human || e.finished) { k.drs = e.drsOk && k.throttle > 0.9; if (e.finished) e.ai.cap = 45; }
+      if (!e.human || e.finished) { k.drs = e.drsOk && k.throttle > 0.3; if (e.finished) e.ai.cap = Math.min(e.ai.cap, 45); }
       if (held) { HELD.up = k.up; HELD.down = k.down; HELD.steer = k.steer; HELD.throttle = 0; c.tick(HELD, e.assists, track, weather); c.vx = c.vy = c.yr = 0; continue; }
       if (e.pitService > 0) { k.steer = 0; k.throttle = 0; k.brake = 1; k.drs = false; }
       const drs = k.drs;
@@ -248,6 +251,17 @@ export class Session {
     if (this.n % 6 === 0) this.rank();
     if (race && this.phase === "flag" && entries.every((e) => e.finished || e.out)) { this.phase = "done"; this.notes.push({ t: this.t, kind: "end" }); }
     if (this.notes.length > 400) this.notes.splice(0, 200);
+  }
+
+  /** Computer drivers look round: at whoever is close with every tick, for a better piece of road eight times a second. */
+  private racecraft() {
+    const { entries, scene } = this;
+    entries.forEach((e, k) => scene.put(k, e.car, e.ai, e.prog, !e.out && e.ghost <= 0, e.human && !e.finished));
+    entries.forEach((e, k) => {
+      if (e.out || (e.human && !e.finished)) return;
+      e.ai.craft.room(k, scene, TICK);
+      if ((this.n + k) % 8 === 0) e.ai.craft.choose(k, scene);
+    });
   }
 
   /** What reaches the car when a person drives: their controls, made safe, with the help they asked for. */
@@ -292,7 +306,7 @@ export class Session {
         dirty = Math.max(dirty, in_ * (1 - back / 55));
       }
       c.tow += (1 - 0.3 * tow - c.tow) * 0.25;
-      c.down += (1 - 0.24 * Math.max(0, dirty) - c.down) * 0.25;
+      c.down += (1 - 0.18 * Math.max(0, dirty) - c.down) * 0.25;
     }
   }
 

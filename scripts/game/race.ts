@@ -14,18 +14,34 @@ import { DRY } from "@/lib/game/weather";
 const [key = 63, laps = 2, cars = 20, level = 1, seed = 3, rain = 0] = process.argv.slice(2).map(Number);
 const file = JSON.parse(new TextDecoder().decode(await gunzip(await (await fetch(`/replay/circuits/${key}.json.gz`)).arrayBuffer()))) as CircuitFile;
 const t0 = performance.now(), track = new Track(file), t1 = performance.now();
-const setup: Setup = { circuit: key, mode: "race", laps, minutes: 0, seats: RACERS.slice(0, cars).map((r) => ({ racer: r.number, human: false })), weather: rain ? { sky: "overcast", showers: [{ t: 0, rain }], wet: rain * 0.6 } : DRY, level, damage: 1, wear: 1, burn: 1, seed };
+const setup: Setup = { circuit: key, mode: "race", laps, minutes: 0, seats: (process.env.GRID === "reverse" ? RACERS.slice(0, cars).reverse() : RACERS.slice(0, cars)).map((r) => ({ racer: r.number, human: false })), weather: rain ? { sky: "overcast", showers: [{ t: 0, rain }], wet: rain * 0.6 } : DRY, level, damage: 1, wear: 1, burn: 1, seed };
 const s = new Session(track, setup), t2 = performance.now();
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, "0")}`, code = (i: number) => s.entries[i].racer.code;
+// DEBUG=1 prints the last seconds before a knock for both cars, DEBUG=2 the next five knocks, and so on
+const debug = Number(process.env.DEBUG ?? 0), told = new Set<number>(), f1 = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : "-").padStart(5);
+interface Shot { t: number; s: number[]; v: number[]; a: number[]; off: number[]; path: number[]; goal: number[]; lo: number[]; hi: number[]; ll: number[]; lr: number[]; cap: number[]; plan: number[]; x: number[]; y: number[]; yaw: number[]; edge: number[] }
+const tape: Shot[] = [], shoot = (): Shot => { const E = s.entries, g = (q: (e: (typeof E)[0]) => number) => E.map(q); return { t: s.t, s: g((e) => e.car.mid.s), v: g((e) => e.car.speed), a: g((e) => e.car.accX), off: g((e) => e.ai.where(e.car).d), path: g((e) => e.ai.off), goal: g((e) => e.ai.goal), lo: g((e) => e.ai.lo), hi: g((e) => e.ai.hi), ll: g((e) => e.ai.leaveL), lr: g((e) => e.ai.leaveR), cap: g((e) => e.ai.cap), plan: g((e) => e.ai.plan[1]), x: g((e) => e.car.x), y: g((e) => e.car.y), yaw: g((e) => e.car.yaw), edge: g((e) => Math.min(track.c.left[e.car.mid.i] - e.car.mid.lat, track.c.right[e.car.mid.i] + e.car.mid.lat)) }; };
+const tell = (i: number, j: number) => {
+  console.log(`--- ${code(i)} and ${code(j)}\n  time |     s     v    acc | beside path  goal    lo    hi  room L/R   cap  plan  edge || the other the same | ahead, left`);
+  for (const q of [...tape, shoot()]) {
+    const one = (k: number) => `${q.s[k].toFixed(0).padStart(5)} ${f1(q.v[k])} ${f1(q.a[k])} | ${f1(q.off[k])} ${f1(q.path[k])} ${f1(q.goal[k])} ${f1(q.lo[k])} ${f1(q.hi[k])} ${f1(q.ll[k])}/${q.lr[k].toFixed(1)} ${f1(q.cap[k])} ${f1(q.plan[k])} ${f1(q.edge[k])}`;
+    const dx = q.x[j] - q.x[i], dy = q.y[j] - q.y[i], c = Math.cos(q.yaw[i]), n = Math.sin(q.yaw[i]);
+    console.log(`${q.t.toFixed(2)} | ${one(i)} || ${one(j)} | ${f1(dx * c + dy * n)} ${f1(-dx * n + dy * c)}`);
+  }
+};
 let seen = 0, contacts = 0, resets = 0, last = "", swaps = 0, worst = 0;
 const orderNow = () => s.order.map((e) => e.racer.code).join(" ");
 while (s.phase !== "done" && s.t < laps * 130 + 80) {
   const a = performance.now();
   s.step();
+  if (process.env.LIMITS) for (const n of s.notes) if (n.kind === "limits" && n.t === s.t) { const e = s.entries[n.car], A = e.ai; console.log(`limits ${e.racer.code} lap ${e.laps + 1} at ${e.car.mid.s.toFixed(0)} m, ${e.car.mid.beyond.toFixed(1)} m out, v ${(e.car.speed * 3.6).toFixed(0)} plan ${(A.speed(0) * 3.6).toFixed(0)} d ${A.on.d.toFixed(1)} path ${A.off.toFixed(1)} goal ${A.goal.toFixed(1)} lo ${A.lo.toFixed(1)} hi ${A.hi.toFixed(1)} leave ${A.leaveL.toFixed(1)} ${A.leaveR.toFixed(1)} down ${e.car.down.toFixed(2)} steer ${A.out.steer.toFixed(2)}`); }
   worst = Math.max(worst, performance.now() - a);
+  if (debug && s.n % 9 === 0) { tape.push(shoot()); if (tape.length > 12) tape.shift(); }
   for (const n of s.notes.splice(0)) {
     seen++;
+    if (debug && n.kind === "contact" && !told.has(n.car * 100 + n.other!)) { told.add(n.car * 100 + n.other!); if (told.size > (debug - 1) * 5 && told.size <= debug * 5) tell(n.car, n.other!); }
     if (n.kind === "contact") { contacts++; if (contacts < 25) console.log(`  ${s.t.toFixed(1)} contact ${code(n.car)} ${code(n.other!)} ${n.v!.toFixed(1)} m/s at ${s.entries[n.car].car.mid.s.toFixed(0)} m`); }
+    else if (n.kind === "reset" && debug && told.size < 99) { told.add(-n.car - 1); const i = n.car, near = s.entries.map((e, k) => ({ k, d: Math.hypot(e.car.x - tape[0].x[i], e.car.y - tape[0].y[i]) })).filter((q) => q.k !== i).sort((a, b) => a.d - b.d)[0]; tell(i, near.k); resets++; console.log(`  ${s.t.toFixed(1)} back on track: ${code(n.car)}`); }
     else if (n.kind === "reset") { resets++; console.log(`  ${s.t.toFixed(1)} back on track: ${code(n.car)} at ${s.entries[n.car].car.mid.s.toFixed(0)} m`); }
     else if (n.kind === "lap" && n.overall) console.log(`  ${s.t.toFixed(1)} fastest lap ${code(n.car)} ${fmt(n.lap.time)}`);
     else if (n.kind === "go" || n.kind === "flag" || n.kind === "end") console.log(`  ${s.t.toFixed(1)} ${n.kind}`);

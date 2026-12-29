@@ -116,6 +116,9 @@ export class Path {
 const pairs = (cm: number[], axis: 0 | 1) => Float32Array.from({ length: cm.length / 2 }, (_, i) => cm[i * 2 + axis] / 100);
 const metres = (cm: number[]) => Float32Array.from(cm, (v) => v / 100);
 
+/** Where the road runs over itself on a bridge: stations of the middle of the crossing, and the stretch of the upper road that is bridge. */
+export interface Crossing { upper: number; lower: number; from: number; to: number; /** half width of the opening underneath, from the middle of the lower road */ half: number }
+
 export type Biome = "temperate" | "tropical" | "desert" | "mediterranean";
 const BIOMES: Record<number, Biome> = { 63: "desert", 149: "desert", 150: "desert", 70: "desert", 14: "tropical", 61: "tropical", 144: "desert" };
 
@@ -134,6 +137,9 @@ export class CircuitModel {
   readonly roomR: Float32Array;
 
   readonly grid: { n: number; m: number; step: number; x0: number; y0: number; h: Float32Array };
+  readonly crossings: Crossing[];
+  /** 1 on the stations that are bridge */
+  readonly deck: Uint8Array;
   private demN: number;
   private dem: Float32Array;
   private demX0: number;
@@ -163,6 +169,8 @@ export class CircuitModel {
     for (let i = 1; i < n; i++) if (this.lineLat[i] === 0) this.lineLat[i] = this.lineLat[i - 1];
     this.lineLat = smoothLoop(this.lineLat, 3);
 
+    this.deck = new Uint8Array(n);
+    this.crossings = this.findCrossings();
     this.roomL = this.measureRoom(1);
     this.roomR = this.measureRoom(-1);
 
@@ -174,6 +182,36 @@ export class CircuitModel {
     this.demX0 = t.centre_m[0] - t.size_m / 2;
     this.demY0 = t.centre_m[1] - t.size_m / 2;
     this.grid = this.buildGrid(detail);
+  }
+
+  private findCrossings(): Crossing[] {
+    const c = this.centre, n = c.n, out: Crossing[] = [];
+    const near: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
+    for (let i = 0; i < n; i++) {
+      let best = -1, bd = 3;
+      // another stretch of road within a couple of metres in plan, and well below
+      for (let j = 0; j < n; j++) {
+        if (Math.min(Math.abs(i - j), n - Math.abs(i - j)) * c.step < 60 || c.z[i] - c.z[j] < 3) continue;
+        const d = Math.hypot(c.x[i] - c.x[j], c.y[i] - c.y[j]);
+        if (d < bd) { bd = d; best = j; }
+      }
+      if (best < 0 || out.some((o) => Math.min(Math.abs(o.upper - i), n - Math.abs(o.upper - i)) * c.step < 40)) continue;
+      const half = Math.max(this.left[best], this.right[best]) + 2.4;
+      const over = (k: number) => {
+        const q = c.index(k);
+        for (const e of [this.left[q], 0, -this.right[q]]) {
+          c.project(c.x[q] - c.ty[q] * e, c.y[q] + c.tx[q] * e, near, best, 30);
+          if (Math.abs(near.lat) < half + 0.6) return true;
+        }
+        return false;
+      };
+      let from = i, to = i;
+      while (over(from - 1) && i - from < 40) from--;
+      while (over(to + 1) && to - i < 40) to++;
+      for (let k = from; k <= to; k++) this.deck[c.index(k)] = 1;
+      out.push({ upper: i, lower: best, from, to, half });
+    }
+    return out;
   }
 
   /** How far the verge may extend before it meets road again or folds over itself. */
@@ -240,6 +278,14 @@ export class CircuitModel {
     };
     stamp(c, (i) => Math.max(this.left[i], this.right[i]));
     if (this.pit) stamp(this.pit, () => 5);
+    // under a bridge the land belongs to the lower road
+    for (const o of this.crossings) for (let k = -Math.ceil(26 / c.step); k <= Math.ceil(26 / c.step); k++) {
+      const i = c.index(o.lower + k), r = Math.ceil(o.half / step) + 1, ci = Math.round((c.x[i] - x0) / step), cj = Math.round((c.y[i] - y0) / step);
+      for (let a = Math.max(0, ci - r); a <= Math.min(n - 1, ci + r); a++) for (let b = Math.max(0, cj - r); b <= Math.min(m - 1, cj + r); b++) {
+        const d = Math.hypot(x0 + a * step - c.x[i], y0 + b * step - c.y[i]);
+        if (d < o.half + step * 0.5) { near[b * n + a] = Math.min(near[b * n + a], 0); level[b * n + a] = c.z[i]; }
+      }
+    }
     const h = new Float32Array(n * m);
     for (let b = 0; b < m; b++)
       for (let a = 0; a < n; a++) {

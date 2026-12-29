@@ -68,12 +68,12 @@ export function planWeather(w: WeatherChoice, seconds: number, rand: () => numbe
 
 /** Day of the race in the season the game plays in. */
 const DAY: Record<number, [number, number]> = { 63: [3, 13], 7: [6, 27], 14: [10, 9] };
-/** hours between local time and UTC */
-const ZONE: Record<number, number> = { 63: 3, 7: 2, 14: -3 };
+/** hours ahead of Greenwich as the sun has it: what a clock says there differs by an hour at most */
+const zone = (key: number, lon: number) => ({ 63: 3, 7: 2, 14: -3 })[key] ?? lon / 15;
 
 /** Moment the session starts, so that the sun stands where the chosen time of day wants it. */
 export function epochOf(f: CircuitFacts, hour: Hour, lat: number, lon: number) {
-  const [m, d] = DAY[f.key] ?? [5, 15], midnight = Date.UTC(2025, m, d) / 1000 - (ZONE[f.key] ?? 0) * 3600, high = (t: number) => (sunPosition(t, lat, lon).elevation * 180) / Math.PI;
+  const [m, d] = DAY[f.key] ?? [5, 15], midnight = Date.UTC(2025, m, d) / 1000 - zone(f.key, lon) * 3600, high = (t: number) => (sunPosition(t, lat, lon).elevation * 180) / Math.PI;
   // summer evenings are long in Belgium: wait until it is really dark
   if (hour === "night") { let h = 21; while (h < 26 && high(midnight + h * 3600) > -9) h += 0.25; return midnight + h * 3600; }
   if (hour === "afternoon") return midnight + 15 * 3600;

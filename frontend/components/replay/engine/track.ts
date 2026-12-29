@@ -272,7 +272,7 @@ export function buildVerge(c: CircuitModel, info: TrackInfo, ground: THREE.Mater
         const g = c.ground(x, y);
         const near = p.z[k] - 0.015 - 0.05 * Math.min(1, d / 2);
         const t = Math.min(1, Math.max(0, (d - 5) / 14));
-        const z = j === cols ? Math.min(near, g) - 0.35 : near * (1 - t) + Math.max(near * 0.0 + g, g) * t;
+        const z = c.deck[k] ? near : j === cols ? Math.min(near, g) - 0.35 : near * (1 - t) + Math.max(near * 0.0 + g, g) * t;
         verge.vert([x, z, -y], [0, 1, 0], 0, 0, { aMow: [1, d] });
         if (i < n && j < cols) {
           const q = i * (cols + 1) + j;

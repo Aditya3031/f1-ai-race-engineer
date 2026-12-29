@@ -5,7 +5,35 @@ import { FIN, frame, type P3, type Yard } from "./works";
 /** Clear height over the road, m. The buildings above start here. */
 export const CLEAR = 6;
 
+/** Where the road crosses over itself: a deck with parapets above, walls either side of the road below. */
+function buildBridges(c: CircuitModel, yard: Yard) {
+  const p = c.centre, EDGE = 1.6;
+  for (const o of c.crossings) {
+    const w = yard.at(p.x[p.index(o.upper)], p.y[p.index(o.upper)]);
+    const at = (k: number, lat: number, z: number): P3 => { const i = p.index(k), off = lat > 0 ? c.left[i] + lat : -c.right[i] + lat; return [p.x[i] - p.ty[i] * off, p.z[i] + z, -(p.y[i] + p.tx[i] * off)]; };
+    w.use("#a19c92", FIN.concrete, 0.85);
+    for (let k = o.from - 1; k <= o.to; k++) {
+      // underside, edge beams and parapets, piece by piece along the bend
+      w.face(at(k, -EDGE, -0.75), at(k, EDGE, -0.75), at(k + 1, EDGE, -0.75), at(k + 1, -EDGE, -0.75));
+      for (const s of [1, -1]) {
+        w.bar(at(k, s * (EDGE + 0.15), -0.35), at(k + 1, s * (EDGE + 0.15), -0.35), 0.34, 1.2);
+        w.bar(at(k, s * (EDGE + 0.15), 0.62), at(k + 1, s * (EDGE + 0.15), 0.62), 0.26, 0.9);
+      }
+    }
+    // walls that hold the banks back, from the lower road up to the deck and falling away on both sides of it
+    const j0 = o.lower, reach = Math.round(26 / p.step), I = p.index(o.upper), J = p.index(j0);
+    const sin = Math.max(0.4, Math.abs(p.tx[I] * p.ty[J] - p.ty[I] * p.tx[J])), wide = (Math.max(c.left[I], c.right[I]) + EDGE + o.half * 0.6) / sin;
+    for (const s of [1, -1]) for (let k = -reach; k < reach; k++) {
+      const q = (m: number) => { const i = p.index(j0 + m), off = s * o.half, x = p.x[i] - p.ty[i] * off, y = p.y[i] + p.tx[i] * off, d = Math.abs(m * p.step), top = p.z[I] - 0.75, bank = c.ground(x - p.ty[i] * s * 3.5, y + p.tx[i] * s * 3.5) + 0.25;
+        return { x, y, low: p.z[i] - 0.5, high: d < wide ? top : Math.max(p.z[i] + 0.2, Math.min(top + 0.9, bank)) }; };
+      const a = q(k), b = q(k + 1);
+      w.slab([(a.x + b.x) / 2, (a.low + (a.high + b.high) / 2) / 2, -(a.y + b.y) / 2], [(b.x - a.x) / 2, 0, -(b.y - a.y) / 2], [0, ((a.high + b.high) / 2 - a.low) / 2, 0], [(-(b.y - a.y) / p.step) * 0.2, 0, (-(b.x - a.x) / p.step) * 0.2]);
+    }
+  }
+}
+
 export function buildTunnels(c: CircuitModel, yard: Yard) {
+  buildBridges(c, yard);
   const p = c.centre;
   for (const [from, to] of c.file.tunnels ?? []) {
     const a = Math.round(from / p.step), n = Math.round((((to - from) % p.length) + p.length) % p.length / p.step);

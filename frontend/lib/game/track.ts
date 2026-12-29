@@ -297,27 +297,30 @@ export class Track {
   private buildWalls(runs: ReturnType<typeof walkBarriers>) {
     const c = this.c, seg: number[] = [], P: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
     /** a wall may never stand on the road or across the pit lane, whatever the map says */
-    const clear = (x: number, y: number) => {
+    const clear = (x: number, y: number, off = 0.3) => {
       const k = c.centre.nearest(x, y, 48);
-      if (k >= 0) { c.centre.project(x, y, P, k, 3); if (Math.abs(P.lat) < (P.lat > 0 ? c.left[P.i] : c.right[P.i]) + 0.3 && P.dist < 30) return false; }
+      if (k >= 0) { c.centre.project(x, y, P, k, 3); if (Math.abs(P.lat) < (P.lat > 0 ? c.left[P.i] : c.right[P.i]) + off && P.dist < 30) return false; }
       if (c.pit) { const q = c.pit.nearest(x, y, 24); if (q >= 0) { c.pit.project(x, y, P, q, 3); if (Math.abs(P.lat) < 4.5 && P.dist < 9) return false; } }
       return true;
     };
-    const add = (ax: number, ay: number, bx: number, by: number) => {
+    const add = (ax: number, ay: number, bx: number, by: number, off?: number) => {
       const L = Math.hypot(bx - ax, by - ay);
       if (L < 0.05) return;
       const k = Math.max(1, Math.ceil(L / 6));
       for (let i = 0; i < k; i++) {
         const x1 = ax + ((bx - ax) * i) / k, y1 = ay + ((by - ay) * i) / k, x2 = ax + ((bx - ax) * (i + 1)) / k, y2 = ay + ((by - ay) * (i + 1)) / k;
-        if (clear(x1, y1) && clear(x2, y2) && clear((x1 + x2) / 2, (y1 + y2) / 2)) seg.push(x1, y1, x2, y2);
+        if (clear(x1, y1, off) && clear(x2, y2, off) && clear((x1 + x2) / 2, (y1 + y2) / 2, off)) seg.push(x1, y1, x2, y2);
       }
     };
     for (const run of runs) for (let i = 0; i + 1 < run.length; i++) add(run[i].x, run[i].y, run[i + 1].x, run[i + 1].y);
+    // behind the walls of a street circuit no house can be touched, and one above the road not at all
+    const off = (c.file.accuracy as { walls?: string } | undefined)?.walls ? 2 : undefined;
     for (const b of c.file.buildings) {
+      if (b.o) continue;
       const r = ring(b.p);
       const [x, y] = r[0] ?? [1e9, 1e9];
       if (c.centre.nearest(x, y, 96) < 0) continue;
-      r.forEach((a, i) => { const d = r[(i + 1) % r.length]; add(a[0], a[1], d[0], d[1]); });
+      r.forEach((a, i) => { const d = r[(i + 1) % r.length]; add(a[0], a[1], d[0], d[1], off); });
     }
     const pit = c.pit;
     if (pit) {

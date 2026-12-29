@@ -4,6 +4,7 @@
  * edge, and the line may then use them. The same calculation runs in the browser and on
  * the server.
  */
+import { walkBarriers } from "@/lib/replay/barriers";
 import { smoothLoop, type CircuitModel } from "@/lib/replay/circuit";
 
 export interface Line {
@@ -28,9 +29,21 @@ const HALF = 1.05;
 /** 0 = least bending overall; higher evens out the tightest places */
 const PEAK = 2.2;
 
+/** How near a wall lets the middle of the car come, metres left and right of the middle of the road: half a car and a hand's breadth. */
+function wallRoom(c: CircuitModel): [Float32Array, Float32Array] {
+  const n = c.centre.n, out: [Float32Array, Float32Array] = [new Float32Array(n).fill(99), new Float32Array(n).fill(99)], NEAR = 1.55;
+  for (const run of walkBarriers(c)) for (const s of run) {
+    if (s.edge > 3) continue;
+    const side = out[s.lat > 0 ? 0 : 1], at = Math.abs(s.lat) - NEAR;
+    for (let j = -4; j <= 4; j++) { const i = (s.near + j + n) % n; side[i] = Math.min(side[i], at); }
+  }
+  return out;
+}
+
 export function racingLine(c: CircuitModel): { line: Line; kerbL: Float32Array; kerbR: Float32Array } {
   const p = c.centre, n = p.n;
-  let { lat, k: bend } = even(c, solve(c, (i) => c.left[i] - HALF, (i) => c.right[i] - HALF, new Float32Array(n)));
+  const [wl, wr] = wallRoom(c);
+  let { lat, k: bend } = even(c, solve(c, (i) => Math.min(wl[i], c.left[i] - HALF), (i) => Math.min(wr[i], c.right[i] - HALF), new Float32Array(n)));
   const kerb = (side: 1 | -1) => {
     const w = side > 0 ? c.left : c.right, k = new Float32Array(n);
     for (let i = 0; i < n; i++) if (w[i] - lat[i] * side < HALF + 0.55 && Math.abs(bend[i]) > 0.0011) k[i] = 1;
@@ -39,7 +52,7 @@ export function racingLine(c: CircuitModel): { line: Line; kerbL: Float32Array; 
     return smoothLoop(wide, 3);
   };
   const kerbL = kerb(1), kerbR = kerb(-1);
-  const path = even(c, solve(c, (i) => c.left[i] - HALF + 0.6 * Math.max(0, kerbL[i] * 2 - 1), (i) => c.right[i] - HALF + 0.6 * Math.max(0, kerbR[i] * 2 - 1), lat));
+  const path = even(c, solve(c, (i) => Math.min(wl[i], c.left[i] - HALF + 0.6 * Math.max(0, kerbL[i] * 2 - 1)), (i) => Math.min(wr[i], c.right[i] - HALF + 0.6 * Math.max(0, kerbR[i] * 2 - 1)), lat));
   ({ lat, k: bend } = path);
   const dip = new Float32Array(n), grade = new Float32Array(n), R = 6;
   for (let i = 0; i < n; i++) {

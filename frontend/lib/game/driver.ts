@@ -231,6 +231,9 @@ export class Driver {
     this.off += this.rate * TICK;
     this.push = step / TICK;
     out.steer = this.follow(car);
+    // the tail stepping out: open the wheel, then steer into the slide
+    const cs = Math.cos(car.yaw), sn = Math.sin(car.yaw), slide = v > 9 ? Math.atan2(car.vy * cs - car.vx * sn, Math.max(1, car.vx * cs + car.vy * sn)) : 0, loose = Math.max(0, Math.abs(slide) - 0.05);
+    if (loose > 0) out.steer = Math.max(-1, Math.min(1, out.steer + Math.sign(slide) * Math.min(1.6, loose * 9)));
     if (v < 9) {
       // at walking pace aim at a point on the path instead
       const q = track.along(on.s + 9, on.i), a = Math.floor(q), b = (a + 1) % n, f = q - a, x = line.x[a] + (line.x[b] - line.x[a]) * f - line.ty[a] * this.off, y = line.y[a] + (line.y[b] - line.y[a]) * f + line.tx[a] * this.off;
@@ -239,6 +242,7 @@ export class Driver {
       out.steer = low * (1 - w) + out.steer * w;
     }
     this.pace(car, out, 1);
+    if (loose > 0) out.throttle *= Math.max(0.1, 1 - loose * 9);
     if (this.yields && v > 35 && Math.abs(on.k) < 0.004) out.throttle = Math.min(out.throttle, 0.25);
     // running wide with the front tyres already doing all they can: only less speed helps
     if (this.wide > 0 && v > 12) { out.throttle *= Math.max(0, 1 - this.wide * 1.2); if (this.wide > 1.5) out.brake = Math.max(out.brake, Math.min(0.3, (this.wide - 1.5) * 0.12)); }

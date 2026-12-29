@@ -134,7 +134,21 @@ def measured_line(feeds: RaceFeeds, windows: list[tuple[float, float]], line_tim
     ok = d < 1.5
     zsum, cnt = np.bincount(i[ok], pts[ok, 2], len(line)), np.bincount(i[ok], minlength=len(line))
     zsum, cnt = (gaussian_filter1d(a.astype(float), 5.0, mode="wrap") for a in (zsum, cnt))
-    line = np.column_stack([line, smooth(zsum / np.maximum(cnt, 1e-6), 12.0, True)])
+    z = zsum / np.maximum(cnt, 1e-6)
+    # Where the road crosses over itself, samples of both levels fall on the same spot: take the height from either side.
+    n = len(line)
+    mixed = np.zeros(n, bool)
+    for k, near in enumerate(cKDTree(line).query_ball_point(line, 14.0)):
+        gap = np.abs(np.array(near) - k)
+        mixed[k] = (np.minimum(gap, n - gap) * STEP > 80).any() and abs(np.dot(*(np.roll(line, -1, 0) - line)[[k, near[int(np.argmax(np.minimum(gap, n - gap)))]]])) < 0.9 * STEP**2
+    if mixed.any() and not mixed.all():
+        good = np.flatnonzero(~mixed)
+        z = np.interp(np.arange(n), good, z[good], period=n)
+        print(f"  road crosses itself: heights bridged over {mixed.sum() * STEP:.0f} m")
+    z = smooth(z, 12.0, True)
+    if mixed.any():
+        z = headroom(line, z)
+    line = np.column_stack([line, z])
     print(f"  line {len(line) * STEP:.0f} m, residual of {ok.sum()} samples: {np.median(d[ok]):.3f} m, z range {np.ptp(line[:, 2]):.1f} m")
 
     # The timing line is where cars were when the official clock says they crossed it.
@@ -166,6 +180,21 @@ def measured_line(feeds: RaceFeeds, windows: list[tuple[float, float]], line_tim
                 if 200 < length < 1600 and stop < 3 and off[a] < 3 and off[b] < 3 and off[a:b].max() < 130:
                     pits.append(p[a:b])
     return line, pits
+
+
+def headroom(line: np.ndarray, z: np.ndarray, need: float = 5.2) -> np.ndarray:
+    """Smoothing flattens a bridge a little: give the road below it room again, half by raising one and half by lowering the other."""
+    n, z = len(line), z.copy()
+    pairs = [(i, j) for i, j in cKDTree(line).query_pairs(STEP * 1.1) if min(abs(i - j), n - abs(i - j)) * STEP > 80]
+    if pairs:
+        i, j = min(pairs, key=lambda q: np.hypot(*(line[q[0]] - line[q[1]])))
+        up, low = (i, j) if z[i] > z[j] else (j, i)
+        lack = need - (z[up] - z[low])
+        print(f"  bridge: {z[up] - z[low]:.1f} m between the roads" + (f", opened by {lack:.1f} m" if lack > 0 else ""))
+        for k, sign in ((up, 1), (low, -1)):
+            d = np.abs((np.arange(n) - k + n // 2) % n - n // 2) * STEP
+            z += sign * max(lack, 0) / 2 * np.exp(-((d / 45) ** 2))
+    return z
 
 
 def pit_line(passes: list[np.ndarray], line: np.ndarray) -> np.ndarray | None:
@@ -272,8 +301,8 @@ def fetch(url: str, cache: Path, name: str, **kw) -> bytes:
     raise RuntimeError(f"{url}: HTTP {r.status_code}")
 
 
-def osm(geo: Geo, cache: Path, key: str) -> list[dict]:
-    dlat, dlon = 3200 / geo.ky, 3200 / geo.kx
+def osm(geo: Geo, cache: Path, key: str, reach: float = 3200) -> list[dict]:
+    dlat, dlon = reach / geo.ky, reach / geo.kx
     bb = f"({geo.lat - dlat:.5f},{geo.lon - dlon:.5f},{geo.lat + dlat:.5f},{geo.lon + dlon:.5f})"
     parts = ['way["highway"]["highway"!~"footway|path|steps|cycleway|proposed|construction|corridor"]', 'way["building"]', 'way["natural"]', 'way["landuse"]',
              'way["leisure"~"track|pitch|park|golf_course|stadium|sports_centre|marina"]', 'way["surface"~"gravel|sand|asphalt"]["highway"!~"."]',
@@ -415,6 +444,8 @@ def covered(centre: np.ndarray, wl: np.ndarray, wr: np.ndarray, buildings: list[
             hit = i[on[:len(i)]]
             slim = 0 < len(hit) * STEP < 24                  # a footbridge or a gantry
             b["o"] = 2 if slim else 1                        # also when only a corner of it leans over the road
+            if b["k"] == "grandstand" and len(hit):
+                b["k"] = "building"                          # a wing over the straight, not steps beside it
             if not slim:
                 under[hit] = True
     # short gaps between two buildings stay covered
@@ -438,7 +469,27 @@ def covered(centre: np.ndarray, wl: np.ndarray, wr: np.ndarray, buildings: list[
 
 # --- assembly ----------------------------------------------------------------------
 
-def track_edges(line: np.ndarray, tum: str | None, cache: Path, wide: float = 13.0) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
+def mapped_middle(line: np.ndarray, ways: list[np.ndarray], wide: float) -> np.ndarray | None:
+    """How far left of the driven line the map draws the road, metres, where the map has the circuit as a road of its own."""
+    ways = [resample(w, STEP, False) for w in ways if len(w) > 1 and np.hypot(*np.diff(w, axis=0).T).sum() > 12]
+    if not ways:
+        return None
+    pts, dirs = np.vstack(ways), np.vstack([normals(w, False) for w in ways])
+    nrm, off = normals(line, True), np.full(len(line), np.nan)
+    for i, near in enumerate(cKDTree(pts).query_ball_point(line[:, :2], 9.0)):
+        near = [j for j in near if abs(dirs[j] @ nrm[i]) > 0.94]
+        if near:
+            r = pts[near] - line[i, :2]
+            off[i] = (r[int(np.argmin((r**2).sum(1)))] * nrm[i]).sum()
+    good = np.flatnonzero(np.isfinite(off))
+    if len(good) < 0.9 * len(line):
+        return None
+    off = np.interp(np.arange(len(line)), good, off[good], period=len(line))
+    off = np.median([np.roll(off, k) for k in range(-6, 7)], axis=0)
+    return np.clip(smooth(off, 14, True), 1.6 - wide / 2, wide / 2 - 1.6)
+
+
+def track_edges(line: np.ndarray, tum: str | None, cache: Path, wide: float = 13.0, ways: list[np.ndarray] = ()) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
     """(centre xyz, width left, width right, info) in the F1 frame."""
     if tum:
         raw = fetch(f"https://raw.githubusercontent.com/TUMFTM/racetrack-database/master/tracks/{tum}.csv", cache, f"tum-{tum}.csv")
@@ -473,7 +524,13 @@ def track_edges(line: np.ndarray, tum: str | None, cache: Path, wide: float = 13
             z = line[cKDTree(line[:, :2]).query(centre)[1], 2]
             info = {"width_source": "satellite", "line_to_centre_median_m": round(med, 2), "widened_share": round(widened, 3)}
             return np.column_stack([centre, smooth(z, 8, True)]), wl2, wr2, info
-    # No survey: a nominal road, shifted so the racing line uses its width through corners.
+    # No survey of the width: a road of the usual width, its middle where the map has it.
+    off = mapped_middle(line, list(ways), wide)
+    if off is not None:
+        print(f"  middle of the road from the map, {np.percentile(np.abs(off), 90):.1f} m from the driven line (p90)")
+        w = np.full(len(line), wide / 2)
+        return np.column_stack([smooth(line[:, :2] + off[:, None] * normals(line, True), 6, True), line[:, 2]]), w, w.copy(), {"width_source": "nominal", "middle_source": "map"}
+    # Neither: shifted so the racing line uses the width through corners.
     d = np.roll(line, -1, 0)[:, :2] - np.roll(line, 1, 0)[:, :2]
     h = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
     k = smooth(np.gradient(h) / STEP, 25, True)
@@ -587,12 +644,19 @@ def build(session: dict, cache: Path, get=None) -> dict:
     print(f"  map match ({label}): median {med:.2f} m, p90 {p90:.2f} m, rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.1f} deg")
     if med > 5 or p90 > 25:
         raise SystemExit(f"{name}: could not place the circuit on the map")
+    return dress(name, key, geo, elements, line, pit, R, T, med, p90, race, tum, cache)
+
+
+def dress(name: str, key: str, geo: Geo, elements: list[dict], line: np.ndarray, pit: np.ndarray | None, R: np.ndarray, T: np.ndarray,
+          med: float, p90: float, race: list[np.ndarray], tum: str | None, cache: Path, edges: tuple | None = None, lane_known: bool = False) -> dict:
+    """The circuit file: the road and everything around it. `edges` when the middle and the width of the road are known already."""
+    lat, lon = geo.lat, geo.lon
     local = lambda en: (en - T) @ R  # noqa: E731  ENU -> F1 frame (metres)
 
-    centre, wl, wr, info = track_edges(line, tum, cache, WIDTH.get(name, 13.0))
+    centre, wl, wr, info = edges or track_edges(line, tum, cache, WIDTH.get(name, 13.0), [local(w) for w in race])
     tree = cKDTree(line[:, :2])
 
-    if pit is not None:
+    if pit is not None and not lane_known:
         ways = [local(geo.enu([p["lat"] for p in el["geometry"]], [p["lon"] for p in el["geometry"]]))
                 for el in elements if el["type"] == "way" and el.get("tags", {}).get("highway") == "raceway" and len(el.get("geometry") or []) > 1]
         lane = pitlane.mapped_lane(ways, centre[:, :2], pit[:, :2])
@@ -634,6 +698,8 @@ def build(session: dict, cache: Path, get=None) -> dict:
                     # on the pit side of the lane, not across the track
                     tree.query(resample(p, 5.0, True))[0].min() > pit_tree.query(resample(p, 5.0, True))[0].min() + 4
                 ):
+                    if pit_tree.query(resample(p, 5.0, True))[0].max() < 7:
+                        continue                                 # a canopy on the pit wall, not garages
                     item["k"] = "pit"
                 h = None
                 try:

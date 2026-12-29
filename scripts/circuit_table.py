@@ -59,6 +59,22 @@ def detect(f: dict, at: float) -> int:
     return round((k * L / n - 90) % L)
 
 
+def straights(f: dict) -> list[list[int]]:
+    """The cars of 2026 have no DRS: the zones go on the two longest straights, from 130 m after the corner to where cars brake."""
+    v, n, L = f["fast"], len(f["fast"]), f["length"]
+    k0, runs, run = v.index(min(v)), [], None
+    for j in range(n + 1):
+        q = v[(k0 + j) % n]
+        up = j < n and q > 215 and v[(k0 + j + 2) % n] >= q - 9
+        if up and run is None:
+            run = j
+        elif not up and run is not None:
+            runs.append((j - run, run, j))
+            run = None
+    at = lambda j: round((k0 + j) % n * L / n)  # noqa: E731
+    return sorted([at(a + 5), at(b)] for _, a, b in sorted(runs)[-2:])
+
+
 def pole(f: dict) -> int:
     """Pole stands on the racing line: which side of the middle that is, +1 left."""
     c = json.loads(gzip.decompress((REPO / "frontend/public/replay/circuits" / f"{f['key']}.json.gz").read_bytes()))
@@ -72,10 +88,14 @@ def pole(f: dict) -> int:
 def row(f: dict, t: tuple, grip: float) -> str:
     place, event, country, _, wing, lights, rain, abrasion = t
     q = lambda s: json.dumps(s, ensure_ascii=False)  # noqa: E731
+    f["drs"] = f["drs"] or straights(f)
     drs = ", ".join(f"{{ detect: {detect(f, a)}, from: {a}, to: {b} }}" for a, b in f["drs"])
-    a, b = f["pitLimit"]
-    a = max(a, 5)
-    gap = f["boxGap"] or 22
+    gap = f.get("boxGap") or 22
+    # nobody stopped in the minutes looked at: the limit lines go round the boxes
+    mid = f["pitLength"] / 2
+    first = f["box"] if f["box"] is not None else mid - 4.5 * gap
+    a, b = f["pitLimit"] or (round(max(10, first - 60)), round(min(f["pitLength"] - 10, first + 9 * gap + 60)))
+    a, b = max(a, 5), min(b, round(f["pitLength"] - 40))
     # ten boxes have to fit between the speed limit lines
     gap = min(gap, round((b - a - 90) / 9.6, 1))
     box = f["box"] if f["box"] is not None else round((a + b) / 2 - gap * 4.5)
@@ -88,7 +108,7 @@ def row(f: dict, t: tuple, grip: float) -> str:
 def main() -> None:
     s = OUT.read_text(encoding="utf-8")
     grips = json.loads((DATA / "grip.json").read_text()) if (DATA / "grip.json").is_file() else {}
-    rows = [row(json.loads((DATA / f"{k}.json").read_text(encoding="utf-8")), t, grips.get(str(k), 0.96)) for k, t in T.items() if (DATA / f"{k}.json").is_file()]
+    rows = [row(json.loads((DATA / f"{k}.json").read_text(encoding="utf-8")), t, grips.get(str(k), 0.96)) for k, t in T.items() if (DATA / f"{k}.json").is_file() and "pitLength" in (DATA / f"{k}.json").read_text(encoding="utf-8")]
     head, rest = s.split("  // --- written by scripts/circuit_table.py\n")[0], "];"
     if head == s:
         head = s[: s.index("\n];\n") + 1]

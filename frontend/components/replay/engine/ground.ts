@@ -27,7 +27,7 @@ export function classMap(c: CircuitModel, size: number, W: WorldUniforms): THREE
     g.fillStyle = fill;
     g.fill();
   };
-  const order: [string, string][] = [["wood", "#0000ff"], ["scrub", "#000090"], ["urban", "#004800"], ["grass", "#000000"], ["paved", "#00ff00"], ["gravel", "#ff0000"]];
+  const order: [string, string][] = [["city", "#00ff00"], ["wood", "#0000ff"], ["scrub", "#000090"], ["urban", "#004800"], ["grass", "#000000"], ["paved", "#00ff00"], ["gravel", "#ff0000"]];
   for (const [k, col] of order) for (const a of c.file.areas) if (a.k === k) poly(a.p, col);
   g.lineCap = g.lineJoin = "round";
   const widths: Record<string, number> = { raceway: 10, kart: 7, major: 9, road: 6, minor: 4, track: 2.6 };
@@ -95,17 +95,18 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
       uDry: { value: new THREE.Color(pal.dry) },
       uWood: { value: new THREE.Color(pal.wood) },
       uBump: { value: pal.bump },
+      uCity: { value: c.file.areas.some((a) => a.k === "city") ? 1 : 0 },
       uDesert: { value: c.biome === "desert" ? 1 : 0 },
     },
     vertexPars: `attribute vec2 aMow; varying vec2 vMow;`,
     vertex: `vMow = aMow;`,
-    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert; varying vec2 vMow; float gPave, gGrav, gDist, gWet, gRake;`,
+    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert, uCity; varying vec2 vMow; float gPave, gGrav, gDist, gWet, gRake;`,
     color: `
       vec2 q = vW.xz;
       gDist = length(vW - cameraPosition);
       vec4 cls = classAt(vW);
       vec2 ruv = (q - uClassRect.xy) * uClassRect.zw;
-      if (ruv.x < 0.0 || ruv.y < 0.0 || ruv.x > 1.0 || ruv.y > 1.0) cls = vec4(0.0);
+      if (ruv.x < 0.0 || ruv.y < 0.0 || ruv.x > 1.0 || ruv.y > 1.0) cls = vec4(0.0, uCity * (1.0 - smoothstep(35.0, 90.0, vW.y)), 0.0, 0.0);
       vec4 n1 = texture2D(uNoise, q * 0.0021), n2 = texture2D(uNoise, q * 0.023), n3 = texture2D(uNoise, q * 0.27);
       float edge = (n3.g - 0.5) * 0.5;
       // where tarmac and gravel meet, one ends where the other begins: nothing grows in between
@@ -230,6 +231,9 @@ export function buildGround(c: CircuitModel, mat: THREE.Material): THREE.Group {
   return out;
 }
 
+/** Height of the sea in the circuit's own frame, whose zero is the lowest point of the road. */
+const seaLevel = (c: CircuitModel) => c.file.sea_m ?? -c.file.altitude_m;
+
 /** Surveyed terrain outside the fine grid; past the survey's edge it only fades into haze. */
 function farLand(c: CircuitModel, mat: THREE.Material): THREE.Mesh {
   const N = 150, half = c.demSize / 2, [cx, cy] = c.file.terrain.centre_m;
@@ -252,7 +256,7 @@ function farLand(c: CircuitModel, mat: THREE.Material): THREE.Mesh {
         const f = smoothstep(0, 1500, over);
         let hill = 0;
         for (const [a, b, p] of waves) hill += Math.sin(x * a + y * b + p);
-        z += hill * flat * f;
+        z = z < seaLevel(c) - 0.5 ? z - 8 * f : z + hill * flat * f; // the sea stays flat to the horizon
       }
       const inside = Math.min(x - x0, gx1 - x, y - y0, gy1 - y);
       if (inside > 0) z -= smoothstep(0, 60, inside) * 25; // hidden beneath the fine grid
@@ -278,21 +282,26 @@ function farLand(c: CircuitModel, mat: THREE.Material): THREE.Mesh {
   return mesh;
 }
 
-export function buildWater(c: CircuitModel, W: WorldUniforms): THREE.Mesh | null {
-  const b = new Builder();
+export function buildWater(c: CircuitModel, W: WorldUniforms): THREE.Group | null {
+  const out = new THREE.Group();
+  for (const kind of ["water", "sea"] as const) { const m = sheet(c, W, kind); if (m) out.add(m); }
+  return out.children.length ? out : null;
+}
+function sheet(c: CircuitModel, W: WorldUniforms, kind: "water" | "sea"): THREE.Mesh | null {
+  const b = new Builder(), sea = seaLevel(c);
   for (const a of c.file.areas) {
-    if (a.k !== "water") continue;
+    if (a.k !== kind) continue;
     const pts: THREE.Vector2[] = [];
     for (let i = 0; i < a.p.length - 2; i += 2) pts.push(new THREE.Vector2(a.p[i] / 10, a.p[i + 1] / 10));
     if (pts.length < 3) continue;
-    const lv = pts.map((p) => c.ground(p.x, p.y)).sort((x, y) => x - y)[Math.floor(pts.length * 0.25)] + 0.25;
+    const lv = a.k === "sea" ? sea : pts.map((p) => c.ground(p.x, p.y)).sort((x, y) => x - y)[Math.floor(pts.length * 0.25)] + 0.25;
     const base = b.count;
     if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
     for (const p of pts) b.vert([p.x, lv, -p.y], [0, 1, 0]);
     for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) b.tri(base + f[0], base + f[1], base + f[2]);
   }
   if (!b.count) return null;
-  const mat = worldify(new THREE.MeshStandardMaterial({ color: "#16262a", roughness: 0.06, metalness: 0 }), W, {
+  const mat = worldify(new THREE.MeshStandardMaterial(kind === "sea" ? { color: "#0f4560", roughness: 0.16, metalness: 0, envMapIntensity: 0.45 } : { color: "#16262a", roughness: 0.06, metalness: 0 }), W, {
     normal: `{ vec2 u = vW.xz * 0.05; float t = uTime * 0.02;
       vec2 a = texture2D(uNoise, u + t).rg + texture2D(uNoise, u * 2.3 - t).gr - 1.0;
       normal = normalize((viewMatrix * vec4(a.x * 0.07, 1.0, a.y * 0.07, 0.0)).xyz); }`,

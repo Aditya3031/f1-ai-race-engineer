@@ -1,13 +1,14 @@
 "use client";
 /** Everybody who will race together, what they race, and who is ready. */
 import { useEffect, useState } from "react";
-import { CIRCUITS, circuitFacts } from "@/lib/game/circuits";
+import { circuitFacts } from "@/lib/game/circuits";
 import type { Online } from "@/lib/game/online";
 import type { Options } from "@/lib/game/options";
 import { over } from "@/lib/game/season";
 import type { Member, Room } from "@/lib/game/talk";
 import { FIELD, mateOf, racer, RACERS, TEAMS, teamOf } from "@/lib/game/teams";
 import { LEG_NAME, LEGS, sprintLaps } from "@/lib/game/weekend";
+import { Circuits } from "../menu/Circuits";
 import { HOURS, LAPS, strength, WEATHERS } from "../menu/Event";
 import { BUILT, builtHere, type Built } from "../own/built";
 import { chooseCar, chosenCar, shownCar } from "../own/choice";
@@ -64,7 +65,7 @@ export function Lobby({ online: o, room: r, line, onLine, onLeave }: { online: O
           </div>}
 
           {!s && me.host && <div className="flex flex-col gap-[clamp(10px,1.55vh,20px)] border-t border-white/15 pt-5">
-            <Choice label="Circuit" value={op.circuit} options={CIRCUITS.map((c) => [c.key, c.country] as const)} onChange={(circuit) => set({ circuit, laps: LAPS[circuit].includes(op.laps) ? op.laps : 5 })} />
+            <Circuits value={op.circuit} onChange={(circuit) => set({ circuit, laps: LAPS[circuit].includes(op.laps) ? op.laps : 5 })} />
             <Choice label="Session" value={op.mode === "race" ? op.format : op.mode} options={[["practice", "Practice"], ["race", "The race"], ["quali", "Qualifying and race"], ["sprint", "Qualifying, sprint, race"]]} onChange={(v) => set(v === "practice" || v === "qualifying" || v === "trial" ? { mode: v } : { mode: "race", format: v as Options["format"] })} />
             {op.mode === "race" ? <Choice label={op.format === "sprint" ? `Laps of the race; the sprint has ${sprintLaps(op.laps)}` : "Laps"} value={op.laps} options={LAPS[op.circuit].map((v) => [v, String(v)] as const)} onChange={(laps) => set({ laps })} /> : <Choice label="Length" value={op.minutes} options={[[10, "10 min"], [15, "15 min"], [30, "30 min"]]} onChange={(minutes) => set({ minutes })} />}
             <div className="grid gap-5 sm:grid-cols-2"><Slide label="Computer drivers" value={op.rivals} min={0} max={FIELD - 1} show={(v) => (v ? String(v) : "None")} onChange={(rivals) => set({ rivals })} /><Slide label="Their pace" value={op.strength} min={0} max={100} step={5} show={(v) => `${strength(v)}, ${v}`} onChange={(v) => set({ strength: v })} /></div>

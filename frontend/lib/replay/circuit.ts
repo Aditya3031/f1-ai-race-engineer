@@ -5,6 +5,7 @@
  * Frames: circuit files use F1's metres (x east, y north, z up). Three.js is
  * y-up, so (x, y, z) is drawn at (x, z, -y).
  */
+import { placeOf } from "./places";
 import type { CircuitFile } from "./types";
 
 export interface LinePoint { i: number; s: number; lat: number; dist: number }
@@ -150,7 +151,7 @@ export class CircuitModel {
     for (let i = 0; i < lx.length; i++) lz[i] = this.centre.z[Math.max(0, this.centre.nearest(lx[i], ly[i], 72))];
     this.line = new Path(lx, ly, lz, true);
     this.pit = file.pit_cm && file.pit_z_cm ? new Path(pairs(file.pit_cm, 0), pairs(file.pit_cm, 1), metres(file.pit_z_cm), false) : null;
-    this.biome = BIOMES[file.key] ?? (Math.abs(file.lat) < 24 ? "tropical" : Math.abs(file.lat) < 42 ? "mediterranean" : "temperate");
+    this.biome = placeOf(file.key).biome ?? BIOMES[file.key] ?? (Math.abs(file.lat) < 24 ? "tropical" : Math.abs(file.lat) < 42 ? "mediterranean" : "temperate");
 
     const n = this.centre.n;
     this.lineLat = new Float32Array(n);

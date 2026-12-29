@@ -11,10 +11,12 @@ import { sprintLaps } from "@/lib/game/weekend";
 import { lapText } from "../hud/Hud";
 import { DAMAGES, GHOSTS, HELPS, LINES, TROUBLES, TURNS } from "../Pause";
 import { Big, Choice, Slide } from "../ui";
+import { Circuits } from "./Circuits";
 import { Outline } from "./Outline";
 
 export const MODE: Record<Mode, string> = { race: "Grand Prix", trial: "Time trial", practice: "Free practice", qualifying: "Qualifying" };
-export const LAPS: Record<number, number[]> = { 63: [3, 5, 14, 29, 57], 7: [3, 5, 11, 22, 44], 14: [3, 5, 18, 36, 71] };
+/** a quick race, a quarter, half and all of a Grand Prix */
+export const LAPS: Record<number, number[]> = Object.fromEntries(CIRCUITS.map((c) => [c.key, [3, 5, Math.round(c.laps / 4), Math.round(c.laps / 2), c.laps]]));
 export const WEATHERS = [["dry", "Clear"], ["cloudy", "Cloudy"], ["light", "Light rain"], ["heavy", "Heavy rain"], ["changing", "Shower later"], ["drying", "Drying road"]] as const;
 export const HOURS = [["morning", "Morning"], ["afternoon", "Afternoon"], ["sunset", "Sunset"], ["night", "Night"]] as const;
 const TYRES = [["", "Best for the road"], ["SOFT", "Soft"], ["MEDIUM", "Medium"], ["HARD", "Hard"], ["INTERMEDIATE", "Intermediate"], ["WET", "Wet"]] as const;
@@ -43,15 +45,7 @@ export function Event({ value: o, onChange, onStart, onBack }: { value: Options;
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(440px,36vw)_1fr] lg:overflow-visible">
         <div className="page-in flex flex-col gap-[clamp(10px,1.55vh,20px)] px-6 pb-4 pt-6 [scrollbar-color:rgba(255,255,255,.25)_transparent] [scrollbar-width:thin] sm:px-12 lg:h-full lg:overflow-y-auto lg:pt-9">
-          <div className="flex gap-[2px]" role="group" aria-label="Circuit">
-            {CIRCUITS.map((c, i) => (
-              <button key={c.key} type="button" data-first={i === 0 ? "" : undefined} aria-pressed={c.key === o.circuit} onClick={() => onChange({ circuit: c.key, ...(race && !LAPS[c.key].includes(o.laps) ? { laps: 5 } : {}) })}
-                className={`group flex-1 px-3 pb-2.5 pt-3 text-left transition-colors ${c.key === o.circuit ? "bg-white text-black" : "bg-black/55 text-white hover:bg-white/20"}`}>
-                <span className="flex h-[clamp(48px,6vh,72px)] items-center justify-center"><Outline circuit={c.key} width={34} flat={c.key === o.circuit ? "#000" : "#fff"} className="h-full w-full" /></span>
-                <span className="mt-2 block font-display text-[19px] font-bold leading-none">{c.country}</span>
-              </button>
-            ))}
-          </div>
+          <Circuits value={o.circuit} onChange={(circuit) => onChange({ circuit, ...(race && !LAPS[circuit].includes(o.laps) ? { laps: 5 } : {}) })} />
           {!race && <Choice label="Session" value={o.mode} options={(["trial", "practice", "qualifying"] as const).map((m) => [m, MODE[m]] as const)} onChange={(mode) => onChange({ mode })} />}
           {race && <Choice label="Weekend" value={o.format} options={[["race", "The race"], ["quali", "Qualifying and race"], ["sprint", `Qualifying, sprint and race`]]} onChange={(format) => onChange({ format })} />}
           {race && <Choice label={o.format === "sprint" ? `Laps of the race; the sprint has ${sprintLaps(o.laps)}` : "Laps"} value={o.laps} options={LAPS[o.circuit].map((n, i, a) => [n, i === a.length - 1 ? `${n}, full race` : String(n)] as const)} onChange={(laps) => onChange({ laps })} />}

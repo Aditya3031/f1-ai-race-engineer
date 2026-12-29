@@ -58,6 +58,16 @@ PLACES = {
     "Shanghai": (31.3389, 121.22, "Shanghai"), "Kuala Lumpur": (2.7608, 101.738, "Sepang"), "Madring": (40.465, -3.615, None),
 }
 
+# Usual road width in metres where no satellite survey exists: rounded published figures, the same all the way round.
+WIDTH = {"Monte Carlo": 10.0, "Baku": 12.0, "Singapore": 12.0, "Jeddah": 12.0, "Melbourne": 13.0, "Miami": 13.5, "Imola": 12.0,
+         "Zandvoort": 11.0, "Lusail": 12.0, "Las Vegas": 13.0, "Yas Marina Circuit": 13.5, "Madring": 12.0}
+
+# Lined with walls that stand only for the race, so no map has them. The builder puts them this far from the white line.
+STREET = {"Monte Carlo": 0.9, "Baku": 1.0, "Singapore": 1.3, "Jeddah": 1.6, "Las Vegas": 1.4, "Miami": 3.0, "Melbourne": 6.0, "Montreal": 4.0, "Madring": 3.0}
+
+# Races through the middle of a city: what the map leaves blank there is pavement, not grass.
+CITY = {"Monte Carlo", "Baku", "Singapore", "Las Vegas"}
+
 
 # --- measured line ---------------------------------------------------------------
 
@@ -153,7 +163,7 @@ def measured_line(feeds: RaceFeeds, windows: list[tuple[float, float]], line_tim
                 a, b = max(a - 3, 0), min(b + 3, len(p) - 1)
                 length = np.hypot(*np.diff(p[a:b], axis=0).T).sum()
                 stop = tr.v[a:b].min()
-                if 200 < length < 1600 and stop < 3 and off[a] < 3 and off[b] < 3 and off[a:b].max() < 90:
+                if 200 < length < 1600 and stop < 3 and off[a] < 3 and off[b] < 3 and off[a:b].max() < 130:
                     pits.append(p[a:b])
     return line, pits
 
@@ -216,6 +226,22 @@ def coarse(src: np.ndarray, dst: np.ndarray, cell: float = 12.0) -> list[tuple[f
     return sorted(found, key=lambda e: -e[0])[:6]
 
 
+def upright(src: np.ndarray, dst: np.ndarray, reach: float = 1500.0) -> list[tuple[float, np.ndarray, np.ndarray]]:
+    """Placements with north up, which is how F1 draws every circuit. Needed among city streets, where any shape fits somewhere."""
+    tree, c0, g, found = cKDTree(dst), src.mean(0), np.arange(-reach, reach + 1, 30.0), []
+    q0 = src[:: max(1, len(src) // 160)] - c0
+    for deg in (-3, 0, 3):
+        a = math.radians(deg)
+        r = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+        q = q0 @ r.T
+        for dx in g:
+            d = tree.query((q[None] + np.column_stack([np.full(len(g), dx), g])[:, None]).reshape(-1, 2), distance_upper_bound=30)[0].reshape(len(g), -1)
+            m = np.minimum(d, 30).mean(1)
+            for k in np.argsort(m)[:2]:
+                found.append((float(m[k]), r, np.array([dx, g[k]]) - r @ c0))
+    return sorted(found, key=lambda e: e[0])[:10]
+
+
 # --- open data -------------------------------------------------------------------
 
 class Geo:
@@ -256,6 +282,43 @@ def osm(geo: Geo, cache: Path, key: str) -> list[dict]:
     q = "[out:json][timeout:60];(" + "".join(p + bb + ";" for p in parts) + ");out tags geom;"
     raw = fetch("https://overpass-api.de/api/interpreter", cache, f"osm-{key}.json", data={"data": q})
     return json.loads(raw)["elements"]
+
+
+def coast(geo: Geo, cache: Path, key: str) -> list[np.ndarray]:
+    """Coastlines near the circuit in ENU metres; the sea is on the right-hand side of each."""
+    dlat, dlon = 6000 / geo.ky, 6000 / geo.kx
+    q = f'[out:json][timeout:60];way["natural"="coastline"]({geo.lat - dlat:.5f},{geo.lon - dlon:.5f},{geo.lat + dlat:.5f},{geo.lon + dlon:.5f});out geom;'
+    els = json.loads(fetch("https://overpass-api.de/api/interpreter", cache, f"coast-{key}.json", data={"data": q}))["elements"]
+    return [geo.enu([p["lat"] for p in e["geometry"]], [p["lon"] for p in e["geometry"]]) for e in els if len(e.get("geometry") or []) > 1]
+
+
+def sea(shores: list[np.ndarray], mid: np.ndarray, size: float) -> tuple[list[np.ndarray], callable]:
+    """Outlines of the sea, and a test for points. A place belongs to the sea if the nearest stretch of coast has it on its right."""
+    from contourpy import contour_generator
+
+    pts, nrm = [], []
+    for s in shores:
+        p = resample(s, 6.0, False)
+        pts.append(p)
+        nrm.append(gaussian_filter1d(normals(p, False), 1.0, axis=0, mode="nearest"))
+    tree, nrm = cKDTree(np.vstack(pts)), np.vstack(nrm)
+
+    def depth(p: np.ndarray) -> np.ndarray:
+        d, i = tree.query(p)
+        return np.where(((p - tree.data[i]) * nrm[i]).sum(1) < 0, d, -d)
+
+    fine, far = np.arange(-size / 2, size / 2 + 1, 12.0), np.linspace(60, 9000, 14)
+    ax = np.concatenate([fine[0] - far[::-1], fine, fine[-1] + far])
+    gx, gy = np.meshgrid(mid[0] + ax, mid[1] + ax)
+    z = depth(np.column_stack([gx.ravel(), gy.ravel()])).reshape(gx.shape)
+    z[[0, -1]], z[:, [0, -1]] = -1, -1                       # closed at the far edge
+    out = []
+    for poly, offs in zip(*contour_generator(gx, gy, z, fill_type="OuterOffset").filled(0, 1e9)):
+        ring = poly[offs[0]:offs[1]]                         # islands stand up through the water by themselves
+        a = 0.5 * abs(np.dot(ring[:-1, 0], ring[1:, 1]) - np.dot(ring[1:, 0], ring[:-1, 1]))
+        if a > 2500:
+            out.append(simplify(ring, 1.2))
+    return out, depth
 
 
 def terrain(geo: Geo, cache: Path, e: np.ndarray, n: np.ndarray, zoom: int = 14) -> np.ndarray:
@@ -303,9 +366,79 @@ def rings(el: dict) -> list[list[dict]]:
     return out
 
 
+def street_walls(centre: np.ndarray, wl: np.ndarray, wr: np.ndarray, pit: np.ndarray | None, gap: float) -> list[np.ndarray]:
+    """Walls along both sides of the road, with room to run wide outside slow corners and an opening where the pit lane passes."""
+    n, nrm = len(centre), normals(centre, True)
+    d = np.roll(centre, -1, 0) - np.roll(centre, 1, 0)
+    k = smooth(np.gradient(np.unwrap(np.arctan2(d[:, 1], d[:, 0]))) / STEP, 8, True)
+    k[:12], k[-12:] = k[12], k[-12]
+    tree, out = cKDTree(centre), []
+    pits = cKDTree(pit[:, :2]) if pit is not None else None
+    for side, w in ((1, wl), (-1, wr)):
+        # outside of a bend: the car leaves the road there, a little after the apex
+        out_k = np.roll(np.clip(-side * k, 0, 0.05), 10)
+        off = w + gap + smooth(gaussian_max(np.clip((out_k - 0.008) * 260, 0, min(7.0, gap * 2.6)), 6), 14, True)
+        inner = np.clip(side * k, 0, None)
+        off = np.minimum(off, np.where(inner > 0.004, np.maximum(w + 0.6, 0.85 / np.maximum(inner, 1e-6)), 1e9))
+        p = centre + side * off[:, None] * nrm
+        dist, j = tree.query(p)
+        ok = dist > np.where(side > 0, wl, wr)[j] + 0.45      # another piece of road runs here
+        if pits is not None:
+            ok &= pits.query(p)[0] > 5.6
+        start = int(np.flatnonzero(~ok)[0]) if (~ok).any() else 0
+        run: list[int] = []
+        for i in [(start + m) % n for m in range(n + 1)] + [None]:
+            if i is not None and ok[i]:
+                run.append(i)
+            else:
+                if len(run) > 5:
+                    out.append(p[run])
+                run = []
+    return out
+
+
+def covered(centre: np.ndarray, wl: np.ndarray, wr: np.ndarray, buildings: list[dict]) -> list[list[int]]:
+    """Stretches of road that run underneath a building, in metres from the finish line. Marks those buildings with `o`."""
+    n, under = len(centre), np.zeros(len(centre), bool)
+    for b in buildings:
+        q = np.array(b["p"], float).reshape(-1, 2) / 10
+        i = np.flatnonzero((centre >= q.min(0)).all(1) & (centre <= q.max(0)).all(1))
+        if not len(i):
+            continue
+        side = normals(centre, True)[i]
+        x, y = np.vstack([centre[i], centre[i] + side * (wl[i, None] + 0.6), centre[i] - side * (wr[i, None] + 0.6)]).T
+        on = np.zeros(len(x), bool)
+        for (ax, ay), (bx, by) in zip(q, np.roll(q, -1, 0)):
+            c = (ay > y) != (by > y)
+            on ^= c & (x < (bx - ax) * (y - ay) / np.where(c, by - ay, 1) + ax)
+        if on.any():
+            hit = i[on[:len(i)]]
+            slim = 0 < len(hit) * STEP < 24                  # a footbridge or a gantry
+            b["o"] = 2 if slim else 1                        # also when only a corner of it leans over the road
+            if not slim:
+                under[hit] = True
+    # short gaps between two buildings stay covered
+    for i in np.flatnonzero(under):
+        for g in range(2, 9):
+            if under[(i + g) % n]:
+                under[[(i + m) % n for m in range(g)]] = True
+                break
+    if not under.any() or under.all():
+        return []
+    start, out, run = int(np.flatnonzero(~under)[0]), [], None
+    for m in range(n + 1):
+        i = (start + m) % n
+        if under[i] and run is None:
+            run = i
+        elif not under[i] and run is not None:
+            out.append([int(run * STEP), int(i * STEP)])
+            run = None
+    return out
+
+
 # --- assembly ----------------------------------------------------------------------
 
-def track_edges(line: np.ndarray, tum: str | None, cache: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
+def track_edges(line: np.ndarray, tum: str | None, cache: Path, wide: float = 13.0) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
     """(centre xyz, width left, width right, info) in the F1 frame."""
     if tum:
         raw = fetch(f"https://raw.githubusercontent.com/TUMFTM/racetrack-database/master/tracks/{tum}.csv", cache, f"tum-{tum}.csv")
@@ -345,10 +478,10 @@ def track_edges(line: np.ndarray, tum: str | None, cache: Path) -> tuple[np.ndar
     h = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
     k = smooth(np.gradient(h) / STEP, 25, True)
     k[:20], k[-20:] = k[20], k[-20]
-    shift = smooth(-np.clip(k * 260, -3.6, 3.6), 30, True)
+    shift = smooth(-np.clip(k * 260, 2.9 - wide / 2, wide / 2 - 2.9), 30, True)
     centre = line[:, :2] + shift[:, None] * normals(line, True)
     z = line[:, 2]
-    w = np.full(len(line), 6.5)
+    w = np.full(len(line), wide / 2)
     return np.column_stack([smooth(centre, 6, True), z]), w, w.copy(), {"width_source": "nominal"}
 
 
@@ -444,7 +577,7 @@ def build(session: dict, cache: Path, get=None) -> dict:
         if not sets:
             continue
         dst = np.vstack(sets)
-        for _, r, t in coarse(line[::3, :2], dst):
+        for _, r, t in upright(line[::3, :2], dst) if len(sets) > len(race) or not race else coarse(line[::3, :2], dst):
             r, t, d = icp(line[::3, :2], dst, r, t)
             if best is None or np.median(d) < best[0]:
                 best = (float(np.median(d)), r, t, float(np.percentile(d, 90)), label)
@@ -456,7 +589,7 @@ def build(session: dict, cache: Path, get=None) -> dict:
         raise SystemExit(f"{name}: could not place the circuit on the map")
     local = lambda en: (en - T) @ R  # noqa: E731  ENU -> F1 frame (metres)
 
-    centre, wl, wr, info = track_edges(line, tum, cache)
+    centre, wl, wr, info = track_edges(line, tum, cache, WIDTH.get(name, 13.0))
     tree = cKDTree(line[:, :2])
 
     if pit is not None:
@@ -525,6 +658,19 @@ def build(session: dict, cache: Path, get=None) -> dict:
                 item["b"] = 1 if tg.get("bridge") else -1
             layers[layer].append(item)
 
+    tunnels = covered(centre[:, :2], wl, wr, layers["buildings"])
+    if tunnels:
+        print("  road under buildings:", tunnels)
+    if name in STREET:
+        # what the map has on or right beside the road is a kerb stone or a railing that the race removes
+        road = cKDTree(centre[:, :2])
+        layers["lines"] = [l for l in layers["lines"] if l["k"] != "barrier" or road.query(resample(np.array(l["p"], float).reshape(-1, 2) / 10, 4.0, False))[0].min() > float(max(wl.max(), wr.max())) + STREET[name] + 8]
+        walls = street_walls(centre[:, :2], wl, wr, pit, STREET[name])
+        layers["lines"] += [{"k": "barrier", "p": np.round(simplify(w, 0.12) * 10).astype(int).ravel().tolist()} for w in walls]
+        layers["lines"].append({"k": "minor", "p": np.round(simplify(np.vstack([centre[:, :2], centre[:1, :2]]), 0.3) * 10).astype(int).ravel().tolist(), "w": round(float((wl + wr).max()) + 2 * STREET[name] + 7, 1)})
+        print(f"  street walls: {len(walls)} runs, {sum(np.hypot(*np.diff(w, axis=0).T).sum() for w in walls):.0f} m")
+        info["walls"] = "modelled"
+
     # terrain grid in the F1 frame
     lo = centre[:, :2].min(0) - MARGIN
     hi = centre[:, :2].max(0) + MARGIN
@@ -547,6 +693,20 @@ def build(session: dict, cache: Path, get=None) -> dict:
     near = np.exp(-np.sqrt(d2.min(1)) / 260)
     height = dem.ravel() + offset + corr * near
     z0 = float(line[:, 2].min())
+    if name in CITY:
+        m = size / 2
+        layers["areas"].append({"k": "city", "p": [int(round(v * 10)) for x, y in ((-m, -m), (m, -m), (m, m), (-m, m), (-m, -m)) for v in (mid[0] + x, mid[1] + y)]})
+    level = None
+    shores = coast(geo, cache, key)
+    if shores and min(np.hypot(*(local(s) - mid).T).min() for s in shores) < size:
+        outlines, depth = sea([local(s) for s in shores], mid, size)
+        d = depth(pts)
+        # the terrain model knows sea level only to a few metres; quays by the road settle it
+        quay = line[depth(line[:, :2]) > -90, 2]
+        level = float(np.percentile(quay, 5) - 1.6) if len(quay) else offset
+        height = np.where(d > 0, np.minimum(height, level - np.clip(d * 0.25, 1.5, 9.0)), height)
+        layers["areas"] += [{"k": "sea", "p": np.round(o * 10).astype(int).ravel().tolist()} for o in outlines]
+        print(f"  sea: {len(outlines)} outlines, covers {100 * (d > 0).mean():.0f} % of the land grid")
 
     q = lambda a, f: np.round(np.asarray(a) * f).astype(int).ravel().tolist()  # noqa: E731
     out = {
@@ -554,12 +714,12 @@ def build(session: dict, cache: Path, get=None) -> dict:
         "north_deg": round(math.degrees(math.atan2(R[1, 0], R[0, 0])), 3),   # F1 x axis, degrees from east
         "step_m": round(float(np.hypot(*np.diff(np.vstack([centre, centre[:1]])[:, :2], axis=0).T).mean()), 4),
         "z0_m": round(z0, 2),
-        "altitude_m": round(z0 - offset, 1),
+        "altitude_m": round(z0 - offset, 1), **({"sea_m": round(level - z0, 2)} if level is not None else {}),
         "centre_cm": q(centre[:, :2], 100), "z_cm": q(centre[:, 2] - z0, 100), "left_cm": q(wl, 100), "right_cm": q(wr, 100),
         "line_cm": q(line[:, :2], 100), "line_length_m": round(float(np.hypot(*np.diff(np.vstack([line, line[:1]])[:, :2], axis=0).T).sum()), 1),
         "pit_cm": q(pit[:, :2], 100) if pit is not None else None, "pit_z_cm": q(pit[:, 2] - z0, 100) if pit is not None else None,
         "terrain": {"n": DEM_N, "size_m": round(size, 1), "centre_m": [round(float(mid[0]), 1), round(float(mid[1]), 1)], "z_dm": q(height - z0, 10)},
-        **layers,
+        **layers, **({"tunnels": tunnels} if tunnels else {}),
         "accuracy": {"map_match_median_m": round(med, 2), "map_match_p90_m": round(p90, 2), **info},
         "credits": ["© OpenStreetMap contributors (ODbL)", "Terrain Tiles (AWS Open Data)"] + (["Track widths: TUMFTM racetrack-database (LGPL-3.0)"] if info["width_source"] == "satellite" else []),
     }

@@ -1,4 +1,5 @@
 /** What a player chooses before a session, and the session made from it. */
+import { OUTLINES } from "./outlines";
 import { ASSISTS, type Assists } from "./car";
 import { circuitFacts, type CircuitFacts } from "./circuits";
 import type { Mode, Seat, Setup } from "./session";
@@ -108,6 +109,6 @@ export function sessionFor(o: Options, people: Person[], seed: number, leg: Leg 
   seats.splice(race ? Math.max(0, Math.min(seats.length, o.grid - 1)) : 0, 0, ...mine);
   // after qualifying everybody starts where they finished it; whoever came later starts at the back
   if (order) seats = [...order.flatMap((n) => seats.filter((s) => s.racer === n)), ...seats.filter((s) => !order.includes(s.racer))];
-  const lap = f.key === 7 ? 108 : f.key === 14 ? 74 : 95, seconds = race ? laps * lap : leg ? 4 * lap : o.minutes * 60, share = race && o.scaled ? Math.min(6, Math.max(1, f.laps / o.laps)) : 1;
+  const o1 = OUTLINES[f.key], lap = Math.round((o1.km * 1000) / (o1.kmh.length / o1.kmh.reduce((s, v) => s + 3.6 / v, 0)) * 1.02) || 95, seconds = race ? laps * lap : leg ? 4 * lap : o.minutes * 60, share = race && o.scaled ? Math.min(6, Math.max(1, f.laps / o.laps)) : 1;
   return { circuit: f.key, mode, laps, minutes: leg ? 0 : o.minutes, rule: leg === "sprint" ? false : undefined, seats, weather: planWeather(o.weather, seconds, rand), level: level(o.strength), damage: o.damage === "full" ? 1 : o.damage === "light" ? 0.5 : 0, safety: o.safety, trouble: RISK[o.trouble], wear: share, burn: share, seed };
 }

@@ -1,5 +1,6 @@
 /** Outlines from the map, and the barriers beside the road. No drawing here: the scene and the driving game share it. */
 import type { CircuitModel, LinePoint } from "./circuit";
+import { placeOf } from "./places";
 
 export type Pt = [number, number];
 export const ring = (p: number[]): Pt[] => {
@@ -74,7 +75,7 @@ export function markImpact(c: CircuitModel, runs: Spot[][]) {
 
 /** What stands in front of the rail there: stacks of tyres or plastic blocks, how deep and how tall, and how long one of them is. */
 export interface Cushion { kind: "tyres" | "blocks"; deep: number; tall: number; long: number }
-export const cushionOf = (key: number): Cushion => (key === 7 ? { kind: "tyres", deep: 1.5, tall: 1.16, long: 1.24 } : { kind: "blocks", deep: 1, tall: 1.2, long: 1.5 });
+export const cushionOf = (key: number): Cushion => (placeOf(key).tyres ? { kind: "tyres", deep: 1.5, tall: 1.16, long: 1.24 } : { kind: "blocks", deep: 1, tall: 1.2, long: 1.5 });
 /** One of them: the middle of its back on the rail, the way to the road, its length, how far along the run it is, and the ones beside it (-1: none). */
 export interface Pad { x: number; y: number; z: number; nx: number; ny: number; w: number; run: number; prev: number; next: number }
 /** In the same order for the drawing and for the physics. */

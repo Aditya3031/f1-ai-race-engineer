@@ -13,7 +13,9 @@ import { profile } from "@/lib/game/driver";
 import { Track } from "@/lib/game/track";
 
 const COUNT = 180, SIZE = 1000;
-const TURNS: Record<number, number> = { 63: 15, 7: 19, 14: 15 };
+const TURNS: Record<number, number> = {
+  63: 15, 7: 19, 14: 15, 10: 14, 49: 16, 46: 18, 149: 27, 151: 19, 6: 19, 22: 19, 15: 14, 23: 14, 19: 10, 2: 18, 4: 14, 55: 14, 39: 11, 144: 20, 61: 19, 12: 15, 9: 20, 65: 17, 152: 17, 150: 16, 70: 16, 153: 22,
+};
 const out: string[] = [];
 for (const f of CIRCUITS) {
   const track = new Track(JSON.parse(new TextDecoder().decode(await gunzip(await (await fetch(`/replay/circuits/${f.key}.json.gz`)).arrayBuffer()))) as CircuitFile), car = new Car(), c = track.c.centre;

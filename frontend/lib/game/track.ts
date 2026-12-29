@@ -258,7 +258,7 @@ export class Track {
         for (let k = 0; k + 1 < xs.length; k += 2) out.fill(v, r * w + Math.max(0, Math.min(w, Math.round((xs[k] - x0) / S))), r * w + Math.max(0, Math.min(w, Math.round((xs[k + 1] - x0) / S))));
       }
     };
-    for (const [k, v] of [["wood", GRASS], ["scrub", GRASS], ["urban", PAVED], ["grass", GRASS], ["paved", PAVED], ["gravel", GRAVEL]] as const) for (const a of this.c.file.areas) if (a.k === k) fill(a.p, v);
+    for (const [k, v] of [["city", PAVED], ["wood", GRASS], ["scrub", GRASS], ["urban", PAVED], ["grass", GRASS], ["paved", PAVED], ["gravel", GRAVEL]] as const) for (const a of this.c.file.areas) if (a.k === k) fill(a.p, v);
     const width: Record<string, number> = { raceway: 10, kart: 7, major: 9, road: 6, minor: 4 };
     for (const l of this.c.file.lines) {
       const r = (l.k === "barrier" || l.k === "track" ? 0 : (l.w ?? width[l.k] ?? 0)) / 2;

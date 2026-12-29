@@ -70,6 +70,10 @@ export interface CircuitFile {
   north_deg: number;
   step_m: number;
   altitude_m: number;
+  /** height of the sea above the lowest point of the road, where there is a sea */
+  sea_m?: number;
+  /** stretches of road underneath buildings, metres from the finish line */
+  tunnels?: [number, number][];
   centre_cm: number[];
   z_cm: number[];
   left_cm: number[];
@@ -79,8 +83,8 @@ export interface CircuitFile {
   pit_cm: number[] | null;
   pit_z_cm: number[] | null;
   terrain: { n: number; size_m: number; centre_m: [number, number]; z_dm: number[] };
-  buildings: { k: "building" | "house" | "grandstand" | "pit"; p: number[]; h: number | null; n?: string }[];
-  areas: { k: "wood" | "scrub" | "water" | "gravel" | "paved" | "grass" | "farmland" | "urban"; p: number[] }[];
+  buildings: { k: "building" | "house" | "grandstand" | "pit"; p: number[]; h: number | null; n?: string; /** the road runs underneath: 1 a building, 2 a bridge */ o?: 1 | 2 }[];
+  areas: { k: "wood" | "scrub" | "water" | "gravel" | "paved" | "grass" | "farmland" | "urban" | "city" | "sea"; p: number[] }[];
   lines: { k: "barrier" | "raceway" | "kart" | "major" | "road" | "minor" | "track"; p: number[]; w?: number; b?: number }[];
   accuracy: { map_match_median_m: number; map_match_p90_m: number; width_source: "satellite" | "nominal"; line_to_centre_median_m?: number };
   credits: string[];

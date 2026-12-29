@@ -10,6 +10,7 @@ import * as THREE from "three";
 import type { ReplayData } from "@/lib/replay/data";
 import { emptySample } from "@/lib/replay/data";
 import { smoothLoop, type CircuitModel, type LinePoint } from "@/lib/replay/circuit";
+import { placeOf } from "@/lib/replay/places";
 import { Builder, TRAILS, worldify, type WorldUniforms } from "./shared";
 import { WEAR_L, WEAR_W, wearTexture } from "./surfaces";
 
@@ -355,11 +356,7 @@ export function buildVerge(c: CircuitModel, info: TrackInfo, ground: THREE.Mater
   return out;
 }
 
-function kerbColours(key: number): [string, string] {
-  if (key === 7) return ["#b82a20", "#d2b02f"]; // Spa: red and yellow
-  if (key === 14) return ["#1c4fa3", "#e8c832"]; // Interlagos
-  return ["#c8281e", "#e8e8e4"];
-}
+const kerbColours = (key: number) => placeOf(key).kerbs;
 
 /** Concrete wall between pit lane and track. Its line is modelled; real maps often omit it. */
 export function buildPitWall(c: CircuitModel, W: WorldUniforms): THREE.Mesh | null {

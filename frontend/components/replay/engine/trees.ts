@@ -274,7 +274,7 @@ export class Trees {
       const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
       return { r, scrub: a.k === "scrub", x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
     });
-    const paved = c.file.areas.filter((a) => a.k === "paved" || a.k === "water" || a.k === "gravel").map((a) => ring(a.p));
+    const paved = c.file.areas.filter((a) => a.k === "paved" || a.k === "water" || a.k === "sea" || a.k === "gravel").map((a) => ring(a.p));
     const base = c.biome === "temperate" ? 20 : c.biome === "desert" ? 6.5 : 11;
     let space = 5.5;
     const area = woods.reduce((s, w) => s + (w.x1 - w.x0) * (w.y1 - w.y0) * 0.55, 0);

@@ -5,7 +5,8 @@
  */
 import * as THREE from "three";
 import { rng, type CircuitModel } from "@/lib/replay/circuit";
-import { ring, type Pt } from "@/lib/replay/barriers";
+import { inside, ring, type Pt } from "@/lib/replay/barriers";
+import { placeOf } from "@/lib/replay/places";
 import { Builder, worldify, type WorldUniforms } from "./shared";
 import type { Quality } from "./quality";
 import type { Lamp } from "./surfaces";
@@ -17,6 +18,7 @@ import { dropPeople, Figures, Rows } from "./people";
 import { buildGantry, buildPits, garageFronts, setStartLights } from "./pits";
 import { buildHouses, pickHouses } from "./houses";
 import { Signs } from "./signs";
+import { buildTunnels, CLEAR } from "./tunnels";
 import { buildStands } from "./stands";
 import { worksMaterial, Yard } from "./works";
 
@@ -40,7 +42,7 @@ const area = (r: Pt[]) => r.reduce((s, a, i) => { const b = r[(i + 1) % r.length
 // ------------------------------------------------------------- buildings
 
 /** Height of the pit building: garages, then one glazed floor (two at Sakhir). */
-const pitHeight = (key: number) => (key === 63 ? 11.2 : 8.1);
+const pitHeight = (key: number) => placeOf(key).pit ?? 8.1;
 
 function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["blockers"], night: { value: number }, skip: { has(k: string): boolean }, houses: ReturnType<typeof pickHouses>) {
   const b = new Builder({ aFace: 4 });
@@ -63,9 +65,12 @@ function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["bl
       cx += x / r.length;
       cy += y / r.length;
     }
+    // one that stands over the road begins above it
+    let over = -Infinity;
+    if (item.o) for (let i = 0; i < c.centre.n; i += 2) { const p = c.centre, on = (d: number) => inside(r, p.x[i] - p.ty[i] * d, p.y[i] + p.tx[i] * d); if (on(0) || on(c.left[i] + 0.6) || on(-c.right[i] - 0.6)) over = Math.max(over, p.z[i] + CLEAR); }
     const lane = item.k === "pit" && c.pit ? c.pit.nearest(cx, cy, 120) : -1, house = houses.get(bi);
     // buildings near the road get modelled walls; only their roof surface is drawn here
-    const top = house ? house.top - 0.3 : (lane >= 0 ? c.pit!.z[lane] : hi) + h;
+    const top = item.o === 2 ? over + 3.4 : Math.max(over + 7, house ? house.top - 0.3 : (lane >= 0 ? c.pit!.z[lane] : hi) + h), foot = over > -1e9 ? over : lo - 1;
     const near = c.centre.nearest(cx, cy, 200) >= 0;
     if (near) blockers.push({ x: cx, y: cy, r: Math.sqrt(S / Math.PI) * 1.25, top });
     const kind = item.k === "pit" ? 2 : item.k === "house" || S < 160 ? 1 : 0;
@@ -78,8 +83,8 @@ function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["bl
       const face = kind === 2 ? 0 : kind;
       const n = [nx, 0, -ny];
       const ex = { aFace: [face, seed, h, hi - lo] };
-      const v0 = b.vert([a[0], lo - 1, -a[1]], n, run, lo - 1 - hi, ex);
-      b.vert([d[0], lo - 1, -d[1]], n, run + L, lo - 1 - hi, ex);
+      const v0 = b.vert([a[0], foot, -a[1]], n, run, foot - hi, ex);
+      b.vert([d[0], foot, -d[1]], n, run + L, foot - hi, ex);
       b.vert([d[0], top, -d[1]], n, run + L, h, ex);
       b.vert([a[0], top, -a[1]], n, run, h, ex);
       b.quad(v0, v0 + 1, v0 + 2, v0 + 3);
@@ -220,9 +225,11 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const blockers: Scenery["blockers"] = [];
   const lamps: Lamp[] = [];
   const dark = { value: night ? 1 : 0.03 };
-  const event = m.event_name.toUpperCase(), place = PLACE[c.file.key] ?? [m.circuit_name.toUpperCase()];
+  const event = m.event_name.toUpperCase(), names = placeOf(c.file.key).names, place = names.length ? names : [m.circuit_name.toUpperCase()];
   const boards = [place[0], event, `${event} ${m.year}`, ...place.slice(1)];
-  const yard = new Yard(), signs = new Signs(), figures = new Figures(), rows = new Rows();
+  const yard = new Yard();
+  buildTunnels(c, yard);
+  const signs = new Signs(), figures = new Figures(), rows = new Rows();
   const fronts = garageFronts(c);
   const houses = pickHouses(c), buildings = buildBuildings(c, W, blockers, dark, fronts, houses);
   const before = blockers.length;
@@ -248,10 +255,3 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
     dispose: dropPeople,
   };
 }
-
-/** Names painted on boards: the circuit and where it is. */
-const PLACE: Record<number, string[]> = {
-  7: ["SPA-FRANCORCHAMPS", "STAVELOT", "BELGIUM"],
-  14: ["INTERLAGOS", "SÃO PAULO", "BRASIL"],
-  63: ["SAKHIR", "BAHRAIN", "BAHRAIN INTERNATIONAL CIRCUIT"],
-};

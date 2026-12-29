@@ -28,7 +28,7 @@ const NEAR = 135;
 export function pickHouses(c: CircuitModel): Map<number, House> {
   const out: House[] = [], p = c.centre;
   c.file.buildings.forEach((item, id) => {
-    if (item.k === "grandstand" || item.k === "pit") return;
+    if (item.k === "grandstand" || item.k === "pit" || item.o) return;
     const r = ring(item.p);
     if (r.length < 3) return;
     let A = r.reduce((s, a, i) => { const b = r[(i + 1) % r.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;

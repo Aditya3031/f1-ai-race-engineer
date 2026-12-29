@@ -7,7 +7,8 @@ import * as THREE from "three";
 import { rng, type CircuitModel, type LinePoint } from "@/lib/replay/circuit";
 import type { TrackStatus } from "@/lib/replay/types";
 import type { Figures } from "./people";
-import { markImpact, walkBarriers, type Spot } from "@/lib/replay/barriers";
+import { cushionOf, markImpact, walkBarriers, type Spot } from "@/lib/replay/barriers";
+import { FLAGS, placeOf } from "@/lib/replay/places";
 import { ring, type Pt, type Scenery } from "./scenery";
 import { Builder, worldify, type WorldUniforms } from "./shared";
 import type { Signs } from "./signs";
@@ -191,13 +192,7 @@ class Panels {
 /** Waving national flags; plain cloth colours, drawn in the shader. */
 function buildFlags(at: P4[], key: number, W: WorldUniforms) {
   const g = new THREE.PlaneGeometry(2.4, 1.6, 12, 1).translate(1.2, 0, 0);
-  const design = key === 7
-    ? `c = vU.x < 0.3333 ? vec3(0.012) : vU.x < 0.6667 ? vec3(0.93, 0.68, 0.03) : vec3(0.72, 0.02, 0.03);`
-    : key === 14
-      ? `{ vec2 q = abs(vU - 0.5) * vec2(1.0, 0.86); c = vec3(0.0, 0.26, 0.08); if (q.x + q.y < 0.40) c = vec3(0.95, 0.72, 0.02); if (length((vU - 0.5) * vec2(1.5, 1.0)) < 0.2) c = vec3(0.01, 0.03, 0.24); }`
-      : key === 63
-        ? `{ float z = abs(fract(vU.y * 5.0) - 0.5) * 2.0; c = vU.x < 0.26 + 0.10 * (1.0 - z) ? vec3(0.88) : vec3(0.62, 0.01, 0.04); }`
-        : `c = mod(floor(vU.x * 8.0) + floor(vU.y * 5.0), 2.0) < 0.5 ? vec3(0.02) : vec3(0.88);`;
+  const design = FLAGS[placeOf(key).flag];
   const mat = worldify(new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }), W, {
     vertexPars: `uniform float uTime; varying vec2 vU; varying float vWave;`,
     vertex: `vU = uv; { float ph = uTime * 5.2 + instanceMatrix[3].x * 0.7 - position.x * 2.6; vWave = cos(ph) * uv.x; transformed.z += sin(ph) * 0.24 * uv.x; transformed.y -= uv.x * uv.x * 0.32; }`,
@@ -224,12 +219,8 @@ export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniform
   group.add(buildRails(runs, W));
 
   // --- impact walls and boards
-  const tyres = c.file.key === 7;
-  const styles: [string, string, string | undefined][] = c.file.key === 7
-    ? [["#c8201f", "#ffffff", undefined], ["#f0c419", "#14161a", "#14161a"], ["#14161a", "#f0c419", "#c8201f"], ["#f4f5f6", "#c8201f", undefined], ["#17315f", "#ffffff", undefined]]
-    : c.file.key === 14
-      ? [["#12663a", "#ffd935", undefined], ["#ffd935", "#12663a", "#12663a"], ["#f4f5f6", "#17315f", undefined], ["#17315f", "#ffffff", "#ffd935"], ["#14161a", "#ffffff", undefined]]
-      : [["#b3141d", "#ffffff", undefined], ["#f4f5f6", "#b3141d", "#b3141d"], ["#14161a", "#ffffff", undefined], ["#e9e2d0", "#57231c", undefined], ["#7c0f18", "#f3e9d8", "#f3e9d8"]];
+  const tyres = cushionOf(c.file.key).kind === "tyres";
+  const styles = placeOf(c.file.key).boards;
   const posts: { s: Spot; at: number }[] = [];
   for (const run of runs) {
     for (let i = 0; i + 1 < run.length; i++) {

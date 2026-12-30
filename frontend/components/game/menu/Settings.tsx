@@ -2,7 +2,7 @@
 /** Graphics, sound and controls. The same panels serve the main menu and the pause menu. */
 import { useEffect, useRef, useState } from "react";
 import { QUALITY, type QualityName } from "@/components/replay/engine/quality";
-import { loadSound, saveSound, type Sound } from "@/lib/game/prefs";
+import { loadSound, saveSound, type Sound } from "@/lib/game/loud";
 import { ACTIONS, defaults, loadMapping, padMap, pads, saveMapping, type Action, type Bind, type Mapping } from "../input";
 import { keyName } from "../Ready";
 import { Choice, Slide } from "../ui";
@@ -13,7 +13,7 @@ export function SoundPanel({ onChange }: { onChange?: (s: Sound) => void }) {
     <div className="grid max-w-md gap-5">
       <Slide label="Everything" value={s.all} min={0} max={1} step={0.05} show={pc} onChange={(all) => put({ all })} />
       <Slide label="Engines" value={s.engine} min={0} max={1} step={0.05} show={pc} onChange={(engine) => put({ engine })} />
-      <Slide label="Wind, tyres, rain and crowd" value={s.world} min={0} max={1} step={0.05} show={pc} onChange={(world) => put({ world })} />
+      <Slide label="Tyres, wind, rain, knocks and crowd" value={s.world} min={0} max={1} step={0.05} show={pc} onChange={(world) => put({ world })} />
     </div>
   );
 }

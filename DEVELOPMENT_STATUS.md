@@ -147,7 +147,7 @@ The stand-in is not a person: this has to be confirmed by somebody driving.
 1. Tyre barriers that give way: begun, switched off, not finished.
 2. Red flags. Practice 1 to 3 as separate sessions.
 3. Ackermann steering; lock-ups and wheelspin of other people's cars online.
-4. Sound and controller vibration for flat spots and lock-ups.
+4. Sound of flat spots and lock-ups is in (30 December 2026); vibration still to be tried with a real controller.
 5. Rain drops on the lens, arrows for cars alongside.
 6. Detailed cars for McLaren, Ferrari and Mercedes, after the mechanics.
 

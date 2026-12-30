@@ -5,7 +5,7 @@ import { sound, type Season } from "./season";
 import type { Signed } from "./talk";
 import { FIELD, RACERS } from "./teams";
 
-const KEY = "race.options", SOUND = "race.sound", PLAYER = "race.player", SEASONS = "race.seasons";
+const KEY = "race.options", PLAYER = "race.player", SEASONS = "race.seasons";
 const read = <T,>(key: string): T | null => { try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; } };
 const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private window */ } };
 
@@ -30,11 +30,6 @@ export function clean(o: Partial<Options> | null): Options {
 }
 export const loadOptions = () => clean(read<Partial<Options>>(KEY));
 export const saveOptions = (o: Options) => write(KEY, o);
-
-export interface Sound { all: number; engine: number; world: number; radio: boolean }
-export const SOUND_START: Sound = { all: 0.8, engine: 1, world: 1, radio: true };
-export const loadSound = (): Sound => ({ ...SOUND_START, ...read<Partial<Sound>>(SOUND) });
-export const saveSound = (s: Sound) => write(SOUND, s);
 
 /** Who this browser is online: a secret nobody else sees, and the name the others do see. */
 export interface Player { secret: string; name: string }

@@ -52,6 +52,8 @@ export interface CarState extends CarSample {
   place?: number;
   lap?: number;
   charge?: number;
+  /** pressure of the turbo, 0..1 */
+  boost?: number;
   /** only the game knows these: slope across the car, each wheel's height above its plane, and how far each has turned */
   bank?: number;
   lift?: Float32Array;

@@ -138,6 +138,14 @@ export abstract class BaseStage {
     return Math.min(1, Math.max(0, 1 - d / 220));
   }
 
+  /** how far inside a tunnel a car is: 0 outside .. 1 */
+  inTunnel(c: { s: number } | undefined) {
+    const { centre, file } = this.world.circuit, L = centre.length;
+    let d = 0;
+    if (c) for (const [from, to] of file.tunnels ?? []) { const n = (((to - from) % L) + L) % L, x = (((c.s - from) % L) + L) % L; if (x < n) d = Math.max(d, Math.min(x, n - x) + 4); }
+    return Math.min(1, d / 16);
+  }
+
   /** Trade resolution for smoothness when the GPU cannot keep up, and give it back when it can. */
   private governor(dt: number) {
     if (dt > 0.4) return;

@@ -1,133 +1,137 @@
 /**
- * Engine and ambience, synthesised live. Pitch comes from recorded engine speed,
- * loudness and bite from recorded throttle, the gap at each shift from recorded
- * gear changes. The sound itself is illustrative: there is no recording.
+ * What is heard: the cars near the listener and everything their wheels, the wind and the crowd do.
+ * The sound itself is made in the audio thread (public/sound/car.js) from engine speed, throttle, turbo, gears and
+ * the state of every wheel. Nothing is a recording.
  */
 import * as THREE from "three";
 import type { CarState } from "@/lib/replay/motion";
+import { soundNow } from "@/lib/game/loud";
 import type { Field } from "./field";
 
-interface Voice { car: number; a: OscillatorNode; b: OscillatorNode; whine: OscillatorNode; tone: BiquadFilterNode; gain: GainNode; whineGain: GainNode; pan: StereoPannerNode; gear: number; cut: number }
+interface Voice { car: number; node: AudioWorkletNode; pan: StereoPannerNode; boost: number }
+export interface Heard {
+  on: boolean; rate: number; rain: number; wet?: number;
+  /** 0..1 how close the nearest full grandstand is, and how far inside a tunnel the listener is */
+  stands: number; inside?: number;
+  /** wheel guns at work: where, and how many */
+  guns?: Iterable<[THREE.Vector3, number]>;
+}
+
+const KERB = 1, GRASS = 3, GRAVEL = 4;
+const cap = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 
 export class Audio {
   private ctx: AudioContext;
   private master: GainNode;
+  private engines: GainNode;
+  private world: GainNode;
+  private tunnel: GainNode;
+  private open: GainNode;
   private voices: Voice[] = [];
-  private wind: { gain: GainNode; tone: BiquadFilterNode };
-  private tyre: { gain: GainNode; tone: BiquadFilterNode };
-  private crowd: { gain: GainNode; tone: BiquadFilterNode };
-  private rain: { gain: GainNode; tone: BiquadFilterNode };
+  private road: AudioWorkletNode | null = null;
   private last = new THREE.Vector3();
-  private camVel = new THREE.Vector3();
-  volume = 0.7;
+  private gone = false;
+  volume = 1.2;
 
   constructor(voices = 4) {
-    const ctx = (this.ctx = new AudioContext({ latencyHint: "interactive" }));
+    const ctx = (this.ctx = new AudioContext({ latencyHint: "interactive" })), gain = (v: number) => { const g = ctx.createGain(); g.gain.value = v; return g; };
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -16;
-    comp.ratio.value = 5;
-    this.master = ctx.createGain();
-    this.master.gain.value = 0;
-    this.master.connect(comp).connect(ctx.destination);
-
-    // V6: three firings per crank turn, with weaker uneven orders that give it a rasp
-    const n = 40, re = new Float32Array(n), im = new Float32Array(n);
-    for (let k = 1; k < n; k++) im[k] = (k % 6 === 0 ? 1 : k % 3 === 0 ? 0.55 : k % 2 ? 0.12 : 0.2) / Math.pow(k, 0.62) * (k < 3 ? 0.5 : 1);
-    const wave = ctx.createPeriodicWave(re, im);
-    const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-    let s = 7;
-    for (let i = 0; i < len; i++) { s = (s * 16807) % 2147483647; d[i] = (s / 2147483647) * 2 - 1; }
-    const noise = (type: BiquadFilterType, f: number, q: number) => {
-      const src = ctx.createBufferSource(), tone = ctx.createBiquadFilter(), gain = ctx.createGain();
-      src.buffer = buf;
-      src.loop = true;
-      tone.type = type;
-      tone.frequency.value = f;
-      tone.Q.value = q;
-      gain.gain.value = 0;
-      src.connect(tone).connect(gain).connect(this.master);
-      src.start();
-      return { gain, tone };
-    };
-    this.wind = noise("bandpass", 500, 0.4);
-    this.tyre = noise("bandpass", 950, 2.5);
-    this.crowd = noise("bandpass", 620, 0.8);
-    this.rain = noise("highpass", 3200, 0.3);
-    for (let i = 0; i < voices; i++) {
-      const a = ctx.createOscillator(), b = ctx.createOscillator(), whine = ctx.createOscillator();
-      a.setPeriodicWave(wave);
-      b.setPeriodicWave(wave);
-      b.detune.value = 9;
-      whine.type = "sine";
-      const tone = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner(), mix = ctx.createGain(), wg = ctx.createGain();
-      tone.type = "lowpass";
-      mix.gain.value = 0.5;
-      gain.gain.value = 0;
-      wg.gain.value = 0;
-      a.connect(mix);
-      b.connect(mix);
-      mix.connect(tone).connect(gain);
-      whine.connect(wg).connect(gain);
-      gain.connect(pan).connect(this.master);
-      for (const o of [a, b, whine]) o.start();
-      this.voices.push({ car: -1, a, b, whine, tone, gain, whineGain: wg, pan, gear: 0, cut: 0 });
-    }
+    comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.16;
+    this.master = gain(0);
+    // a second one only catches knocks and other sudden peaks before they crackle
+    const stop = ctx.createDynamicsCompressor();
+    stop.threshold.value = -5; stop.knee.value = 0; stop.ratio.value = 20; stop.attack.value = 0.001; stop.release.value = 0.08;
+    this.master.connect(comp).connect(stop).connect(ctx.destination);
+    this.engines = gain(1); this.world = gain(1); this.tunnel = gain(0); this.open = gain(0.1);
+    // walls throw the sound back: long and dense in a tunnel, one faint answer in the open
+    const dry = gain(1), inside = ctx.createConvolver(), outside = ctx.createConvolver();
+    inside.buffer = this.answer(1.5, (t, r) => (t < 0.012 ? 0 : r * Math.exp(-t * 4.2)));
+    outside.buffer = this.answer(0.6, (t, r) => (t < 0.05 ? 0 : r * Math.exp(-t * 9) * (Math.sin(t * 61) > 0.72 ? 1.6 : 0.35)));
+    for (const bus of [this.engines, this.world]) bus.connect(dry);
+    dry.connect(this.master);
+    dry.connect(this.tunnel).connect(inside).connect(this.master);
+    this.engines.connect(this.open).connect(outside).connect(this.master);
+    // the audio thread only runs on secure pages; without it the game stays silent
+    void ctx.audioWorklet?.addModule("/sound/car.js?v=2").then(() => {
+      if (this.gone) return;
+      this.road = new AudioWorkletNode(ctx, "road", { numberOfInputs: 0, outputChannelCount: [2] });
+      this.road.connect(this.world);
+      for (let i = 0; i < voices; i++) {
+        const node = new AudioWorkletNode(ctx, "car", { numberOfInputs: 0, outputChannelCount: [1] }), pan = ctx.createStereoPanner();
+        node.connect(pan).connect(this.engines);
+        this.voices.push({ car: -1, node, pan, boost: 0.3 });
+      }
+    }).catch(() => {});
   }
+
+  private answer(seconds: number, at: (t: number, r: number) => number) {
+    const { ctx } = this, n = Math.round(ctx.sampleRate * seconds), b = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let y = 0; for (let i = 0; i < n; i++) { y += (at(i / ctx.sampleRate, Math.random() * 2 - 1) - y) * 0.35; d[i] = y; } }
+    return b;
+  }
+  private set(n: AudioWorkletNode, o: Record<string, number>) { for (const k in o) { const p = n.parameters.get(k); if (p && Number.isFinite(o[k])) p.value = o[k]; } }
 
   get running() { return this.ctx.state === "running"; }
   resume() { return this.ctx.resume(); }
 
-  update(dt: number, motion: { cars: CarState[] }, field: Field, cam: THREE.Camera, onboard: number, o: { on: boolean; rate: number; rain: number; stands: number }) {
-    const now = this.ctx.currentTime, T = 0.045;
-    this.master.gain.setTargetAtTime(o.on ? this.volume * (o.rate > 2 ? 0.45 : 1) : 0, now, 0.06);
-    if (!o.on || dt <= 0) return;
-    const v = new THREE.Vector3().copy(cam.position).sub(this.last).divideScalar(dt);
+  update(dt: number, motion: { cars: CarState[] }, field: Field, cam: THREE.Camera, onboard: number, o: Heard) {
+    const now = this.ctx.currentTime, like = soundNow();
+    this.master.gain.setTargetAtTime(o.on ? this.volume * like.all * (o.rate > 2 ? 0.5 : 1) : 0, now, 0.05);
+    this.engines.gain.setTargetAtTime(like.engine, now, 0.1);
+    this.world.gain.setTargetAtTime(like.world, now, 0.1);
+    this.tunnel.gain.setTargetAtTime(0.5 * (o.inside ?? 0), now, 0.12);
+    const { road } = this;
+    if (!road || !o.on || dt <= 0) return;
+    const seen = this.last.distanceTo(cam.position) / dt / Math.max(1, o.rate);
     this.last.copy(cam.position);
-    if (v.length() > 150 * Math.max(1, o.rate)) this.camVel.set(0, 0, 0); // a cut, not motion
-    else this.camVel.lerp(v.divideScalar(Math.max(1, o.rate)), 0.3);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), to = new THREE.Vector3();
     const near = motion.cars
       .map((c, i) => ({ c, i, d: c.shown && c.d ? field.poses[i].pos.distanceTo(cam.position) : Infinity }))
-      .filter((x) => x.d < 500 && x.c.rpm > 500).sort((a, b) => a.d - b.d).slice(0, this.voices.length);
+      .filter((x) => x.d < 520 && x.c.rpm > 500).sort((a, b) => a.d - b.d).slice(0, this.voices.length);
     // a voice keeps its car while that car stays in earshot, so sounds never swap mid-note
     const free = this.voices.filter((w) => !near.some((x) => x.i === w.car));
-    for (const x of near) {
-      let w = this.voices.find((y) => y.car === x.i);
+    for (const { c, i, d } of near) {
+      let w = this.voices.find((y) => y.car === i);
       if (!w) {
         w = free.pop();
         if (!w) continue;
-        w.car = x.i;
-        w.gear = x.c.gear;
-        w.gain.gain.cancelScheduledValues(now);
-        w.gain.gain.setValueAtTime(0, now);
+        w.car = i;
       }
-      const { c, i, d } = x, pose = field.poses[i];
-      const to = pose.pos.clone().sub(cam.position).normalize();
-      const closing = this.camVel.dot(to) - (c.vx * to.x - c.vy * to.z);
-      const dop = i === onboard ? 1 : Math.min(1.5, Math.max(0.65, 1 + closing / 343));
-      const f = (Math.max(3800, c.rpm) / 120) * dop;
-      w.a.frequency.setTargetAtTime(f, now, 0.02);
-      w.b.frequency.setTargetAtTime(f * 1.003, now, 0.02);
-      w.whine.frequency.setTargetAtTime(f * 26, now, 0.03);
-      const th = c.throttle / 100;
-      if (c.gear !== w.gear) { w.gear = c.gear; w.cut = 0.05; }
-      w.cut = Math.max(0, w.cut - dt);
-      const own = i === onboard, level = own ? 0.34 : 0.55 / (1 + (d / 14) ** 1.35);
-      w.tone.frequency.setTargetAtTime((900 + 5200 * th + c.rpm * 0.12) * (own ? 0.8 : 1 / (1 + d / 220)), now, T);
-      w.gain.gain.setTargetAtTime(level * (0.4 + 0.6 * th) * (w.cut > 0 ? 0.3 : 1), now, w.cut > 0 ? 0.008 : T);
-      w.whineGain.gain.setTargetAtTime(0.02 + 0.03 * th, now, T);
-      w.pan.pan.setTargetAtTime(own ? 0 : Math.max(-0.85, Math.min(0.85, to.dot(right) * Math.min(1, d / 8))), now, T);
+      const own = i === onboard, pose = field.poses[i], load = cap(c.throttle / 100), v = Math.hypot(c.vx, c.vy);
+      to.copy(pose.pos).sub(cam.position).divideScalar(Math.max(0.1, d));
+      // a recorded race does not know its turbo; it follows the throttle late
+      w.boost += (Math.max(load, 0.3) - w.boost) * Math.min(1, dt * 3);
+      this.set(w.node, {
+        rpm: c.rpm, load, boost: c.boost ?? w.boost, gear: c.gear, speed: v, own: own ? 1 : 0, far: own ? 0 : d,
+        motor: c.brake ? 1 : load > 0.9 ? 0.5 : load < 0.05 ? 0.25 : 0, face: own ? 0 : pose.fwd.dot(to), hurt: c.harm ? 1 - (c.harm.power ?? 1) : 0,
+        // sound needs its time to arrive, which bends the pitch of a passing car; not when the picture runs fast
+        late: own || o.rate > 1.5 ? 0 : d / 343, gain: own ? 0.8 : 1.25 / (1 + (d / 13) ** 1.3),
+      });
+      w.pan.pan.setTargetAtTime(own ? 0 : cap(to.dot(right) * Math.min(1, d / 9), -0.85, 0.85), now, 0.05);
     }
-    for (const w of free) { w.gain.gain.setTargetAtTime(0, now, 0.08); w.car = -1; }
-    const own = onboard >= 0 ? motion.cars[onboard] : null;
-    const speed = own ? Math.hypot(own.vx, own.vy) : Math.min(60, this.camVel.length() * 0.4);
-    this.wind.gain.gain.setTargetAtTime((speed / 90) ** 2 * 0.2, now, 0.1);
-    this.wind.tone.frequency.setTargetAtTime(300 + speed * 9, now, 0.1);
-    const slip = near[0] && near[0].d < 40 ? Math.max(0, Math.abs(near[0].c.latAccel) - 14) / 40 + (near[0].c.brake ? 0.12 : 0) : 0;
-    this.tyre.gain.gain.setTargetAtTime(Math.min(0.09, slip * 0.1) * (1 - o.rain), now, 0.08);
-    this.crowd.gain.gain.setTargetAtTime(own ? 0 : 0.035 * o.stands, now, 0.4);
-    this.rain.gain.gain.setTargetAtTime(0.03 * o.rain, now, 0.4);
-  }
+    for (const w of free) { this.set(w.node, { gain: 0 }); w.car = -1; }
 
-  dispose() { void this.ctx.close(); }
+    const first = near[0], c = first && first.d < 60 ? first.c : null, own = first?.i === onboard, close = own ? 1 : c ? 1 / (1 + (first.d / 12) ** 1.6) : 0;
+    let slide = 0, spin = 0, gravel = 0, grass = 0, kerbL = 0, kerbR = 0;
+    const v = c ? Math.hypot(c.vx, c.vy) : 0;
+    if (c?.slip && c.under && !c.quat) for (let i = 0; i < 4; i++) {
+      const kind = c.under[i], over = cap((c.slip[i] - 0.92) / 1.3) * cap(v / 6), hard = kind < GRASS && !(c.bare && c.bare & (1 << i));
+      if (hard) { if (i > 1 && c.throttle > 25 && (c.whirl?.[i] ?? 0) * 0.36 > v * 1.06) spin = Math.max(spin, over); else slide += over * 0.42; }
+      if (kind === KERB) { if (i % 2) kerbR += 0.5; else kerbL += 0.5; }
+      if (kind === GRAVEL) gravel += 0.25;
+      if (kind === GRASS) grass += 0.25;
+    } else if (c && !c.slip) slide = cap((Math.abs(c.latAccel) - 30) / 60) * 0.5; // recorded cars: a hint of rubber in fast bends
+    let guns = 0;
+    for (const [at, n] of o.guns ?? []) guns += n * 0.3 / (1 + (at.distanceTo(cam.position) / 6) ** 1.5);
+    const moving = cap(v / 4), wet = o.wet ?? o.rain;
+    this.set(road, {
+      speed: own ? v : c ? v * 0.75 * close : Math.min(30, seen * 0.3), own: own ? 1 : 0, slide: cap(slide) * close, spin: spin * close, kerbL: kerbL * close * moving, kerbR: kerbR * close * moving,
+      gravel: gravel * close * moving, grass: grass * close * moving, thump: cap(c?.thump ?? 0) * close * moving, whirl: c?.whirl ? Math.abs(c.whirl[0] + c.whirl[1]) / 2 : 0, scrape: (c?.scrape ?? 0) * close,
+      wet: wet * close, rain: o.rain * (1 - 0.8 * (o.inside ?? 0)), crowd: o.stands * (own ? 0.35 : 1), guns: cap(guns), gain: 1,
+    });
+  }
+  /** something hit a car: how hard, m/s, and how far from the listener */
+  knock(hard: number, far: number) { if (hard > 0.6) this.road?.port.postMessage(hard / (1 + (far / 14) ** 1.3)); }
+
+  dispose() { this.gone = true; for (const w of this.voices) w.node.port.postMessage("end"); this.road?.port.postMessage("end"); void this.ctx.close(); }
 }

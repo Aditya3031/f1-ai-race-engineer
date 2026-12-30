@@ -135,6 +135,8 @@ export class GameStage extends BaseStage {
   /** what has come off cars */
   readonly wreck: Wreck;
   readonly crews: PitCrews;
+  /** knocks since the last picture, for the sound: how hard, how far away */
+  readonly hits: [number, number][] = [];
   readonly marks: Marks;
   /** a lap to race against, and what writes down the player's own */
   ghost: GhostCar | null = null;
@@ -348,7 +350,7 @@ export class GameStage extends BaseStage {
     if (this.ghost) { const e = this.me; this.ghost.update(e.timing && !e.finished && !e.dead ? t - (this.way ? 0 : (1 - this.f) * TICK) - e.lapT : null, on, eye.camera, field.poses[play.me].pos, eye.onboard >= 0, w.wet); }
     this.marks.update(cars, field.poses, t, this.again ? 0 : moved, w.wet);
     this.effects.update(t, dt, moved, this, field, eye.camera, w, this.sky, eye.onboard >= 0, eye.focus);
-    cars.forEach((c, k) => { const v = c.knock ?? 0; if (v > 2 && c.shown && this.coats[k]) this.wreck.burst(c, field.poses[k], v, this.coats[k], t); c.knock = 0; });
+    cars.forEach((c, k) => { const v = c.knock ?? 0; if (v > 2 && c.shown && this.coats[k]) this.wreck.burst(c, field.poses[k], v, this.coats[k], t); if (v > 0.6 && c.shown) this.hits.push([v, field.poses[k].pos.distanceTo(eye.camera.position)]); c.knock = 0; });
     this.wreck.update(session, cars, t, on, !!this.way, this.f, w.wet, eye.camera, this.dressed, this.crews.noses);
     if (lamps && this.sky.night) this.sky.keyDir.copy(lamps.update(eye.focus, this.sky.sun.intensity));
     this.sky.aim(eye.focus, eye.focusRadius);

@@ -277,7 +277,7 @@ function eachFrame(s: Stage, data: ReplayData, clock: RaceClock, audio: { curren
     const a = audio.current;
     if (!a) return;
     const w = wetnessAt(data.manifest, clock.t);
-    a.update(Math.min(dt, 0.1), s.motion, s.field, s.cameras.camera, s.cameras.onboard, { on: soundOn.current && clock.playing && !clock.waiting && dtRace > 0, rate: clock.speed, rain: w.rain, stands: s.nearStands() });
+    a.update(Math.min(dt, 0.1), s.motion, s.field, s.cameras.camera, s.cameras.onboard, { on: soundOn.current && clock.playing && !clock.waiting && dtRace > 0, rate: clock.speed, rain: w.rain, stands: s.nearStands(), inside: s.inTunnel(s.motion.cars[s.cameras.onboard]) });
   };
 }
 

@@ -229,6 +229,7 @@ export const Failed = ({ text, onExit }: { text: string; onExit: () => void }) =
 export function listen(s: GameStage, audio: { current: Audio | null }, now: { current: string }) {
   return (dt: number, moved: boolean) => {
     const w = s.play.session.weather;
-    audio.current?.update(Math.min(dt, 0.1), s, s.field, s.camera, s.eye.onboard >= 0 ? s.eye.onboard : -1, { on: moved && (now.current !== "pause" || !!s.again), rate: 1, rain: w.rain, stands: s.nearStands() });
+    audio.current?.update(Math.min(dt, 0.1), s, s.field, s.camera, s.eye.onboard >= 0 ? s.eye.onboard : -1, { on: moved && (now.current !== "pause" || !!s.again), rate: 1, rain: w.rain, wet: w.wet, stands: s.nearStands(), inside: s.inTunnel(s.cars[s.eye.onboard >= 0 ? s.eye.onboard : s.watching >= 0 ? s.watching : s.play.me]), guns: s.crews.guns() });
+    for (const [v, far] of s.hits.splice(0)) audio.current?.knock(v, far);
   };
 }

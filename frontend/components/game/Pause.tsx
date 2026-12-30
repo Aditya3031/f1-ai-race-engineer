@@ -4,6 +4,7 @@ import type { Options } from "@/lib/game/options";
 import { VIEWS, type View } from "./engine/eye";
 import { Helps } from "./Helps";
 import { Big, Choice } from "./ui";
+import { SoundPanel } from "./menu/Settings";
 import { useState } from "react";
 
 export { HELPS } from "./Helps";
@@ -23,6 +24,7 @@ export function Pause({ options, quality, view, onView, onChange, onQuality, onR
         <Choice label="Camera" value={cam} options={VIEWS} onChange={(v) => { setCam(v); onView(v); }} />
         {!live && <Helps help={options.help} fine={options.fine} onChange={onChange} />}
         <Choice label="Racing line on the road" value={options.line} options={LINES} onChange={(line) => onChange({ line })} />
+        <SoundPanel />
         <Choice label={live ? "Graphics (loads the circuit again)" : "Graphics (starts the session again)"} value={quality} options={Object.values(QUALITY).map((q) => [q.name, q.label] as const)} onChange={(q) => q !== quality && onQuality(q)} />
       </div>
     </div>

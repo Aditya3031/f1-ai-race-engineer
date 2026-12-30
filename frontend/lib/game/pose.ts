@@ -149,6 +149,7 @@ export class Rig {
     o.speed = Math.hypot(o.vx, o.vy) * 3.6;
     o.gear = c.gear;
     o.charge = c.ers / STORE;
+    o.boost = c.boost;
     o.brake = c.stop > 0.04;
     o.drs = c.flap > 0.5;
     o.s = c.mid.s;

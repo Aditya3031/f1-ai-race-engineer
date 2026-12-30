@@ -8,7 +8,7 @@ import { makeSeason, over, type Season } from "@/lib/game/season";
 import { Books, idOf, word } from "./books";
 import { Link } from "./link";
 import { Room } from "./room";
-import { loadAll } from "./tracks";
+import { warm } from "./tracks";
 
 export interface Config {
   port: number;
@@ -33,7 +33,7 @@ export async function start(cfg: Config) {
   const books = new Books(cfg.key, cfg.data), rooms = new Map<string, Room>(), links = new Set<Link>(), byIp = new Map<string, number>();
   const most = { rooms: cfg.rooms ?? 40, links: cfg.links ?? 200, each: cfg.each ?? 12 }, began = Date.now();
   let load = 0;
-  loadAll(cfg.circuits);
+  const cool = warm(cfg.circuits, () => links.size === 0);
 
   const http = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0];
@@ -148,6 +148,6 @@ export async function start(cfg: Config) {
   return {
     port, rooms, links,
     get load() { return load; },
-    close: () => new Promise<void>((ok) => { clearInterval(loop); for (const l of links) l.ws.terminate(); wss.close(); http.close(() => ok()); }),
+    close: () => new Promise<void>((ok) => { clearInterval(loop); cool(); for (const l of links) l.ws.terminate(); wss.close(); http.close(() => ok()); }),
   };
 }

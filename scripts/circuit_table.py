@@ -41,8 +41,61 @@ T = {
     150: ("Lusail International Circuit", "Qatar Grand Prix", "Qatar", 16, 0.7, True, 0.0, 1.25),
     70: ("Yas Marina Circuit", "Abu Dhabi Grand Prix", "Abu Dhabi", 16, 0.6, True, 0.0, 0.9),
     153: ("Madring", "Spanish Grand Prix", "Madrid", 22, 0.6, False, 0.08, 0.9),
+    # no longer on the calendar: scripts/build_historic.py
+    1001: ("Circuit de Reims-Gueux", "French Grand Prix", "France", 8, 0.1, False, 0.2, 0.9),
+    1002: ("Circuit Bremgarten", "Swiss Grand Prix", "Switzerland", 13, 0.4, False, 0.3, 0.9),
+    1003: ("Indianapolis Motor Speedway", "United States Grand Prix", "United States", 13, 0.35, False, 0.15, 1.0),
+    1004: ("Circuit de Pedralbes", "Spanish Grand Prix", "Spain", 9, 0.3, False, 0.1, 0.9),
+    1005: ("Nürburgring Nordschleife", "German Grand Prix", "Germany", 73, 0.5, False, 0.35, 1.0),
+    1006: ("Rouen-Les-Essarts", "French Grand Prix", "France", 12, 0.35, False, 0.25, 0.9),
+    1007: ("Autódromo Oscar y Juan Gálvez", "Argentine Grand Prix", "Argentina", 18, 0.45, False, 0.15, 1.0),
+    1008: ("Aintree Motor Racing Circuit", "British Grand Prix", "Great Britain", 8, 0.4, False, 0.3, 0.9),
+    1009: ("Circuito di Pescara", "Pescara Grand Prix", "Italy", 28, 0.2, False, 0.1, 0.9),
+    1010: ("Circuito da Boavista", "Portuguese Grand Prix", "Portugal", 13, 0.3, False, 0.2, 0.8),
+    1011: ("Circuit d'Ain-Diab", "Moroccan Grand Prix", "Morocco", 18, 0.15, False, 0.05, 0.8),
+    1012: ("Circuito de Monsanto", "Portuguese Grand Prix", "Portugal", 13, 0.45, False, 0.1, 0.9),
+    1013: ("Automobil-Verkehrs- und Übungs-Straße", "German Grand Prix", "Germany", 4, 0.0, False, 0.2, 0.8),
+    1014: ("Sebring International Raceway", "United States Grand Prix", "United States", 17, 0.45, False, 0.15, 1.2),
+    1015: ("Riverside International Raceway", "United States Grand Prix", "United States", 9, 0.45, False, 0.05, 1.1),
+    1016: ("Prince George Circuit", "South African Grand Prix", "South Africa", 8, 0.4, False, 0.15, 1.0),
+    1017: ("Watkins Glen International", "United States Grand Prix", "United States", 11, 0.55, False, 0.25, 1.0),
+    1018: ("Circuit de Charade", "French Grand Prix", "France", 51, 0.6, False, 0.25, 1.0),
+    1019: ("Kyalami Grand Prix Circuit", "South African Grand Prix", "South Africa", 16, 0.65, False, 0.2, 1.0),
+    1020: ("Circuit Bugatti", "French Grand Prix", "France", 14, 0.6, False, 0.25, 1.0),
+    1021: ("Brands Hatch Circuit", "British Grand Prix", "Great Britain", 9, 0.6, False, 0.3, 1.05),
+    1022: ("Mosport Park", "Canadian Grand Prix", "Canada", 10, 0.5, False, 0.25, 1.05),
+    1023: ("Circuit Mont-Tremblant", "Canadian Grand Prix", "Canada", 15, 0.6, False, 0.3, 1.0),
+    1024: ("Circuito del Jarama", "Spanish Grand Prix", "Spain", 14, 0.8, False, 0.1, 1.0),
+    1025: ("Hockenheimring", "German Grand Prix", "Germany", 17, 0.6, False, 0.25, 0.95),
+    1026: ("Circuit de Montjuïc", "Spanish Grand Prix", "Spain", 12, 0.6, False, 0.1, 0.9),
+    1027: ("Circuit Paul Ricard", "French Grand Prix", "France", 15, 0.45, False, 0.08, 1.1),
+    1028: ("Nivelles-Baulers", "Belgian Grand Prix", "Belgium", 7, 0.5, False, 0.3, 1.0),
+    1029: ("Circuit Zolder", "Belgian Grand Prix", "Belgium", 10, 0.75, False, 0.3, 0.95),
+    1030: ("Scandinavian Raceway", "Swedish Grand Prix", "Sweden", 8, 0.7, False, 0.25, 1.0),
+    1031: ("Dijon-Prenois", "French Grand Prix", "France", 12, 0.6, False, 0.2, 1.1),
+    1033: ("Long Beach Street Circuit", "United States Grand Prix West", "United States", 12, 0.8, False, 0.05, 0.85),
+    1034: ("Fuji Speedway", "Japanese Grand Prix", "Japan", 16, 0.5, False, 0.35, 1.0),
+    1035: ("Autódromo do Estoril", "Portuguese Grand Prix", "Portugal", 13, 0.75, False, 0.15, 1.05),
+    1036: ("Detroit Street Circuit", "Detroit Grand Prix", "United States", 17, 0.95, False, 0.2, 0.85),
+    1037: ("Caesars Palace Circuit", "Caesars Palace Grand Prix", "United States", 14, 0.8, False, 0.02, 0.8),
+    1038: ("Fair Park Circuit", "Dallas Grand Prix", "United States", 16, 0.9, False, 0.1, 0.9),
+    1039: ("Adelaide Street Circuit", "Australian Grand Prix", "Australia", 16, 0.8, False, 0.15, 0.9),
+    1040: ("Circuito de Jerez", "European Grand Prix", "Spain", 13, 0.85, False, 0.1, 1.0),
+    1041: ("Phoenix Street Circuit", "United States Grand Prix", "United States", 15, 0.95, False, 0.02, 0.85),
+    1042: ("Circuit de Nevers Magny-Cours", "French Grand Prix", "France", 17, 0.75, False, 0.2, 1.0),
+    1043: ("TI Circuit Aida", "Pacific Grand Prix", "Japan", 13, 0.85, False, 0.25, 1.0),
+    1044: ("Donington Park", "European Grand Prix", "Great Britain", 12, 0.75, False, 0.35, 1.0),
+    1045: ("Istanbul Park", "Turkish Grand Prix", "Turkey", 14, 0.6, False, 0.2, 1.15),
+    1046: ("Valencia Street Circuit", "European Grand Prix", "Spain", 25, 0.6, False, 0.05, 0.95),
+    1047: ("Korea International Circuit", "Korean Grand Prix", "South Korea", 18, 0.6, False, 0.2, 1.05),
+    1048: ("Buddh International Circuit", "Indian Grand Prix", "India", 16, 0.5, False, 0.02, 0.95),
+    1049: ("Sochi Autodrom", "Russian Grand Prix", "Russia", 18, 0.55, False, 0.2, 0.8),
+    1050: ("Autodromo Internazionale del Mugello", "Tuscan Grand Prix", "Italy", 15, 0.75, False, 0.12, 1.15),
+    1051: ("Autódromo Internacional do Algarve", "Portuguese Grand Prix", "Portugal", 15, 0.6, False, 0.1, 0.85),
+    1052: ("Nürburgring GP-Strecke", "European Grand Prix", "Germany", 15, 0.75, False, 0.35, 1.0),
 }
-SHOWN = {22: "Monaco", 15: "Barcelona", 12: "Sepang", 70: "Yas Marina", 10: "Albert Park"}
+SHOWN = {22: "Monaco", 15: "Barcelona", 12: "Sepang", 70: "Yas Marina", 10: "Albert Park",
+         1001: "Reims", 1002: "Bremgarten", 1003: "Indianapolis", 1004: "Pedralbes", 1005: "Nordschleife", 1006: "Rouen", 1007: "Buenos Aires", 1008: "Aintree", 1009: "Pescara", 1010: "Boavista", 1011: "Ain-Diab", 1012: "Monsanto", 1013: "AVUS", 1014: "Sebring", 1015: "Riverside", 1016: "East London", 1017: "Watkins Glen", 1018: "Clermont-Ferrand", 1019: "Kyalami", 1020: "Le Mans Bugatti", 1021: "Brands Hatch", 1022: "Mosport", 1023: "Mont-Tremblant", 1024: "Jarama", 1025: "Hockenheim", 1026: "Montjuïc", 1027: "Paul Ricard", 1028: "Nivelles", 1029: "Zolder", 1030: "Anderstorp", 1031: "Dijon", 1033: "Long Beach", 1034: "Fuji", 1035: "Estoril", 1036: "Detroit", 1037: "Caesars Palace", 1038: "Dallas", 1039: "Adelaide", 1040: "Jerez", 1041: "Phoenix", 1042: "Magny-Cours", 1043: "Aida", 1044: "Donington", 1045: "Istanbul", 1046: "Valencia", 1047: "Yeongam", 1048: "Buddh", 1049: "Sochi", 1050: "Mugello", 1051: "Portimão", 1052: "Nürburgring"}
 
 
 def detect(f: dict, at: float) -> int:
@@ -108,13 +161,13 @@ def row(f: dict, t: tuple, grip: float) -> str:
 def main() -> None:
     s = OUT.read_text(encoding="utf-8")
     grips = json.loads((DATA / "grip.json").read_text()) if (DATA / "grip.json").is_file() else {}
-    rows = [row(json.loads((DATA / f"{k}.json").read_text(encoding="utf-8")), t, grips.get(str(k), 0.96)) for k, t in T.items() if (DATA / f"{k}.json").is_file() and "pitLength" in (DATA / f"{k}.json").read_text(encoding="utf-8")]
+    rows = [row(json.loads((DATA / f"{k}.json").read_text(encoding="utf-8")), t, grips.get(str(k), 0.92 if k >= 1000 else 0.96)) for k, t in T.items() if (DATA / f"{k}.json").is_file() and "pitLength" in (DATA / f"{k}.json").read_text(encoding="utf-8")]
     head, rest = s.split("  // --- written by scripts/circuit_table.py\n")[0], "];"
     if head == s:
         head = s[: s.index("\n];\n") + 1]
     tail = s[s.index("\n];\n") + 1:]
     OUT.write_text(head + "  // --- written by scripts/circuit_table.py\n" + "\n".join(rows) + "\n" + tail, encoding="utf-8", newline="\n")
-    print(len(rows), "circuits written;", "missing", [k for k in T if not (DATA / f"{k}.json").is_file()])
+    print(len(rows), "circuits written;", "missing", [k for k in T if k < 1000 and not (DATA / f"{k}.json").is_file()])
     assert rest in tail and re.search(r"export const circuitFacts", tail)
 
 

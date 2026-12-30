@@ -294,6 +294,22 @@ export class Trees {
           out.push({ x: px, y: py, z: c.ground(px, py), h, w: 0.85 + r4 * 0.4, a: r2 * 6.28, kind: conifer ? 0 : 1, d });
         }
     }
+    // Trees along the old public-road circuits: they ran down avenues and through woods the map no longer shows, so these are modelled.
+    const by = c.file.accuracy.roadside;
+    if (by) {
+      const C = c.centre;
+      for (let i = 0; i < C.n; i += 4) for (const side of [1, -1]) for (let row = 0; row < by.rows; row++) {
+        const r1 = rand(), r2 = rand(), r3 = rand(), r4 = rand();
+        // whole stretches are planted and whole stretches are open
+        const wave = 0.5 + 0.28 * Math.sin(i * 0.013 + side * 1.7) + 0.22 * Math.sin(i * 0.031 + side * 4.1);
+        if (wave > by.share || (row > 0 && r1 > 0.75)) continue;
+        const a = (i + 1) % C.n, dx = C.x[a] - C.x[i], dy = C.y[a] - C.y[i], l = Math.hypot(dx, dy) || 1;
+        const off = side * ((side > 0 ? c.left[i] : c.right[i]) + 15.5 + row * 8 + (row ? r2 * 6 : r2));
+        const x = C.x[i] - (dy / l) * off, y = C.y[i] + (dx / l) * off, d = clear(x, y);
+        if (d < 0 || paved.some((r) => inside(r, x, y))) continue;
+        out.push({ x, y, z: c.ground(x, y), h: base * (0.72 + 0.4 * r3), w: 0.9 + r4 * 0.35, a: r2 * 6.28, kind: c.biome !== "temperate" || r1 < (by.fir ?? 0) ? 0 : 1, d });
+      }
+    }
     // Lone trees on open grass; mapped as grass, so their spots are modelled.
     const lone = c.biome === "desert" ? 260 : 700;
     const { x0, y0, step, n, m } = c.grid;

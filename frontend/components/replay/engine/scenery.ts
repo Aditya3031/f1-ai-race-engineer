@@ -226,7 +226,8 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const lamps: Lamp[] = [];
   const dark = { value: night ? 1 : 0.03 };
   const event = m.event_name.toUpperCase(), names = placeOf(c.file.key).names, place = names.length ? names : [m.circuit_name.toUpperCase()];
-  const boards = [place[0], event, `${event} ${m.year}`, ...place.slice(1)];
+  const title = c.file.key < 1000 ? `${event} ${m.year}` : event;          // no race of this year there
+  const boards = [place[0], event, ...(title === event ? [] : [title]), ...place.slice(1)];
   const yard = new Yard();
   buildTunnels(c, yard);
   const signs = new Signs(), figures = new Figures(), rows = new Rows();
@@ -237,7 +238,7 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const stands = blockers.slice(before);
   buildPits(c, m, fronts, yard, signs, figures, night, pitHeight(c.file.key));
   buildHouses(c, houses, yard, signs, figures, boards, night, { low: 0.4, medium: 0.7, high: 1, ultra: 1.2 }[q.name]);
-  const lights = buildGantry(c, yard, signs, `${event} ${m.year}`, place[0]) as THREE.InstancedMesh;
+  const lights = buildGantry(c, yard, signs, title, place[0]) as THREE.InstancedMesh;
   const fans = { low: 900, medium: 2500, high: 6000, ultra: 9000 }[q.name];
   const side = buildFurniture(c, info, W, yard, signs, figures, boards, stands, fans, { low: 0, medium: 9000, high: 26000, ultra: 48000 }[q.name], night, blockers);
   const works = yard.build(worksMaterial(W, dark), "works");

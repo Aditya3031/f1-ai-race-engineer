@@ -15,7 +15,8 @@ const FILE = "scripts/circuits/grip.json", out: Record<string, number> = existsS
 for (const f of CIRCUITS) {
   const facts = `scripts/circuits/${f.key}.json`;
   if (!existsSync(facts) || (only && !only.includes(f.key))) continue;
-  const best = (JSON.parse(readFileSync(facts, "utf8")) as { best: number }).best;
+  const best = (JSON.parse(readFileSync(facts, "utf8")) as { best?: number }).best;
+  if (!best) continue;                                       // nobody recorded a lap there
   const track = new Track(JSON.parse(new TextDecoder().decode(await gunzip(await (await fetch(`/replay/circuits/${f.key}.json.gz`)).arrayBuffer()))) as CircuitFile), car = new Car();
   car.fuel = 12; car.wingLevel = f.wing;
   const lap = (g: number) => profile(track, car, 1, 0.97 * g).time;

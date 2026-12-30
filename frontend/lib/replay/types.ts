@@ -86,7 +86,7 @@ export interface CircuitFile {
   buildings: { k: "building" | "house" | "grandstand" | "pit"; p: number[]; h: number | null; n?: string; /** the road runs underneath: 1 a building, 2 a bridge */ o?: 1 | 2 }[];
   areas: { k: "wood" | "scrub" | "water" | "gravel" | "paved" | "grass" | "farmland" | "urban" | "city" | "sea"; p: number[] }[];
   lines: { k: "barrier" | "raceway" | "kart" | "major" | "road" | "minor" | "track"; p: number[]; w?: number; b?: number }[];
-  accuracy: { map_match_median_m: number; map_match_p90_m: number; width_source: "satellite" | "nominal"; line_to_centre_median_m?: number };
+  accuracy: { map_match_median_m: number; map_match_p90_m: number; width_source: "satellite" | "nominal"; line_to_centre_median_m?: number; roadside?: { share: number; rows: number; fir?: number } };
   credits: string[];
 }
 

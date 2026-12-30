@@ -27,6 +27,7 @@ export class Linked implements Play {
     const e = this.session.entries[this.me], c = this.input.poll(dt, e.car.speed, !e.assists.tc && e.car.loose, bend(this.session.track, e.car));
     if (!e.drsOk) c.drs = false;
     this.now = this.away ? this.none : c;
+    if (!this.away && !e.pilot) this.input.feel(e.car);
     if (this.away) { this.none.up = c.up; this.none.down = c.down; }
   }
   step() {

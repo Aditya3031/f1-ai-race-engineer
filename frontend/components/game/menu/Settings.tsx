@@ -97,6 +97,8 @@ export function ControlsPanel({ onChange }: { onChange?: (m: Mapping) => void })
         </tbody>
       </table>
       <div className="mt-6 grid max-w-md gap-5">
+        <Slide label="Steering with the keys" value={m.quick} min={0.7} max={1.4} step={0.05} show={(v) => (v < 0.98 ? "Calmer" : v > 1.02 ? "Quicker" : "Usual")} onChange={(quick) => put({ ...m, quick })} />
+        <Slide label="Controller vibration" value={m.shake} min={0} max={1} step={0.05} show={(v) => (v ? `${Math.round(v * 100)}%` : "Off")} onChange={(shake) => put({ ...m, shake })} />
         <Slide label="Stick and wheel response" value={m.curve} min={0.6} max={2.4} step={0.05} show={(v) => (v < 0.95 ? "Quick around the middle" : v > 1.05 ? `Fine around the middle` : "Even")} onChange={(curve) => put({ ...m, curve })} />
         <Slide label="Dead zone" value={m.dead} min={0} max={0.3} step={0.01} show={(v) => `${Math.round(v * 100)}%`} onChange={(dead) => put({ ...m, dead })} />
         <button type="button" onClick={() => put(defaults())} className="justify-self-start bg-white/10 px-4 py-2 text-[15px] hover:bg-white/20">Restore the usual controls</button>

@@ -13,6 +13,8 @@ export interface WeatherPlan {
 }
 
 const CELLS = 48;
+/** share of the grip missing off the line on a dry road: set by hand */
+const DUST = 0.03;
 export class Weather implements Climate {
   air: number;
   track: number;
@@ -63,6 +65,8 @@ export class Weather implements Climate {
     }
   }
   water(i: number, lat: number) { return this.wet <= 0 ? 0 : this.lane[Math.min(CELLS - 1, Math.floor(Math.abs(lat - this.line[i]) * 4))]; }
+  /** where the cars drive the road is clean and rubbered in; a car's width beside it lie dust and crumbs of rubber */
+  dust(i: number, lat: number) { return 1 - DUST * Math.min(1, Math.max(0, Math.abs(lat - this.line[i]) - 2.2) / 1.8); }
   /** on the racing line, for drivers choosing tyres */
   get lineWater() { return this.lane[0]; }
 }

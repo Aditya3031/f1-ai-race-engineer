@@ -122,6 +122,7 @@ export class Engineer {
     else if (scar > 0.2) this.say("blister", "The tyres are blistering. They've been too hot for too long.", 2, 240);
     else if (rash > 0.25) this.say("grain", "The tyres are graining. Drive gently until they are warm inside and it will clean up.", 1, 180);
     if (Math.max(...c.disc) > 1180) this.say("discs", "Brakes are very hot, they'll fade. Lift earlier before the big stops.", 2, 90);
+    if (c.cooling > 124) this.say("boils", c.body < 0.8 ? "The engine is overheating, the side pods are damaged. Lift early on the straights to save it." : "Engine temperature is high. Pull out of the car ahead's slipstream and get some air.", 2, 75);
     if (c.fuel < 1.2 && c.fuel > 0) this.say("fuel", "Fuel is critical.", 2, 120);
   }
 }

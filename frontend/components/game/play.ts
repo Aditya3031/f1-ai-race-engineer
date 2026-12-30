@@ -38,6 +38,7 @@ export class Solo implements Play {
     // the flap shuts itself at the end of the zone, and the switch goes back with it
     if (!e.drsOk) c.drs = false;
     Object.assign(e.ctl, c);
+    if (!e.pilot) this.input.feel(e.car);
   }
   step() {
     const e = this.session.entries[this.me];

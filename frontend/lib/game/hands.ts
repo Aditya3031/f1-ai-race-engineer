@@ -28,11 +28,13 @@ export class Hands {
   steer = 0;
   gas = 0;
   stop = 0;
+  /** the player's own setting: 1 as measured, more turns the wheel quicker */
+  quick = 1;
 
   /** `loose`: on sand or grass, without traction control; `need`: see bend() */
   step(dt: number, v: number, k: Held, loose = false, need = 0) {
     const want = (k.left ? 1 : 0) - (k.right ? 1 : 0), fast = Math.min(1, Math.max(0, (v - 12) / 68)), s = this.steer;
-    const on = Math.min(1, Math.abs(s) / 0.55), build = (4.2 - 1.9 * fast) * (1 - 0.4 * on) * (want * need > 0 && Math.abs(s) < 0.92 * Math.abs(need) ? 1 + KNOWS : 1), still = Math.min(1, Math.max(0, Math.sign(s) * need) * 3) * Math.min(1, Math.max(0, (v - 5) / 6)), back = (7 - 2.6 * fast) * (1 - GENTLE * still);
+    const on = Math.min(1, Math.abs(s) / 0.55), build = this.quick * (4.2 - 1.9 * fast) * (1 - 0.4 * on) * (want * need > 0 && Math.abs(s) < 0.92 * Math.abs(need) ? 1 + KNOWS : 1), still = Math.min(1, Math.max(0, Math.sign(s) * need) * 3) * Math.min(1, Math.max(0, (v - 5) / 6)), back = (7 - 2.6 * fast) * (1 - GENTLE * still);
     if (want && want * s >= 0) this.steer = to(s, want, build * dt);
     else if (want) this.steer = to(s, 0, (back + build) * dt); // the other way: through the middle first
     else this.steer = to(s, 0, back * dt);

@@ -5,23 +5,25 @@
  * pressed position at a hand's pace. Pads and wheels are passed on as they are. Whatever
  * was touched last is in charge. Every action can be mapped to something else.
  */
-import { CLICKS, idle, type Controls } from "@/lib/game/car";
+import { CLICKS, idle, SETS, type Controls } from "@/lib/game/car";
+import type { Car } from "@/lib/game/car";
 import { Hands } from "@/lib/game/hands";
+import { GRASS, KERB } from "@/lib/game/track";
 
 export const ACTIONS = [
   ["left", "Steer left"], ["right", "Steer right"], ["gas", "Accelerate"], ["brake", "Brake"], ["up", "Gear up"], ["down", "Gear down"],
-  ["drs", "Open DRS"], ["ers", "Overtake power"], ["save", "Recharge battery"], ["reverse", "Reverse"], ["limiter", "Pit speed limiter"], ["ahead", "Brakes more to the front"], ["astern", "Brakes more to the rear"], ["pit", "Request pit stop"], ["tyre", "Select next tyre"], ["view", "Next camera"],
+  ["drs", "Open DRS"], ["ers", "Overtake power"], ["save", "Recharge battery"], ["reverse", "Reverse"], ["limiter", "Pit speed limiter"], ["ahead", "Brakes more to the front"], ["astern", "Brakes more to the rear"], ["locked", "Differential: rear wheels together"], ["free", "Differential: rear wheels freer"], ["drag", "More engine braking"], ["roll", "Less engine braking"], ["pit", "Request pit stop"], ["tyre", "Select next tyre"], ["view", "Next camera"],
   ["back", "Look back"], ["rewind", "Turn back time (hold)"], ["replay", "See the last crash again"], ["rescue", "Back on the road"], ["radio", "Team radio (online)"], ["pause", "Pause"],
 ] as const;
 export type Action = (typeof ACTIONS)[number][0];
 
 /** a button, or an axis moving from its rest position to its far end */
 export type Bind = { b: number } | { a: number; from: number; to: number };
-export interface Mapping { keys: Record<Action, string[]>; pads: Record<string, Partial<Record<Action, Bind>>>; /** 0.4 fine .. 2 quick, for pads and wheels */ curve: number; dead: number }
+export interface Mapping { keys: Record<Action, string[]>; pads: Record<string, Partial<Record<Action, Bind>>>; /** 0.4 fine .. 2 quick, for pads and wheels */ curve: number; dead: number; /** how fast the arrow keys turn the wheel, 1 as usual */ quick: number; /** how strongly the controller shakes, 0 .. 1 */ shake: number }
 
 const KEYS: Record<Action, string[]> = {
   left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], gas: ["ArrowUp", "KeyW"], brake: ["ArrowDown", "KeyS"], up: ["KeyE"], down: ["KeyQ"],
-  drs: ["Space"], ers: ["ShiftLeft", "ShiftRight"], save: ["KeyX"], reverse: ["KeyZ"], limiter: ["KeyL"], ahead: ["Period"], astern: ["Comma"], pit: ["KeyT"], tyre: ["KeyY"], view: ["KeyC"], back: ["KeyB"], rewind: ["KeyF"], replay: ["KeyG"], rescue: ["KeyR"], radio: ["KeyV"], pause: ["Escape", "KeyP"],
+  drs: ["Space"], ers: ["ShiftLeft", "ShiftRight"], save: ["KeyX"], reverse: ["KeyZ"], limiter: ["KeyL"], ahead: ["Period"], astern: ["Comma"], locked: ["BracketRight"], free: ["BracketLeft"], drag: ["Quote"], roll: ["Semicolon"], pit: ["KeyT"], tyre: ["KeyY"], view: ["KeyC"], back: ["KeyB"], rewind: ["KeyF"], replay: ["KeyG"], rescue: ["KeyR"], radio: ["KeyV"], pause: ["Escape", "KeyP"],
 };
 const stick = (a: number, to: number): Bind => ({ a, from: 0, to });
 /** the layout browsers call "standard": Xbox, PlayStation and most others */
@@ -33,7 +35,7 @@ const WHEEL: Partial<Record<Action, Bind>> = {
   left: stick(0, -1), right: stick(0, 1), gas: { a: 2, from: 1, to: -1 }, brake: { a: 5, from: 1, to: -1 }, up: { b: 4 }, down: { b: 5 }, drs: { b: 3 }, ers: { b: 1 }, pit: { b: 8 }, tyre: { b: 9 }, view: { b: 2 }, back: { b: 0 }, rewind: { b: 6 }, rescue: { b: 10 }, pause: { b: 11 },
 };
 const STORE = "race.controls";
-export const defaults = (): Mapping => ({ keys: structuredClone(KEYS), pads: {}, curve: 1.35, dead: 0.04 });
+export const defaults = (): Mapping => ({ keys: structuredClone(KEYS), pads: {}, curve: 1.35, dead: 0.04, quick: 1, shake: 0.7 });
 export function loadMapping(): Mapping {
   try {
     const m = JSON.parse(localStorage.getItem(STORE) ?? "null") as Partial<Mapping> | null;
@@ -54,7 +56,7 @@ export const value = (p: Gamepad, b: Bind | undefined) => {
 };
 export const pads = () => (typeof navigator === "undefined" || !navigator.getGamepads ? [] : [...navigator.getGamepads()].filter((p): p is Gamepad => !!p?.connected));
 
-const TAPS = new Set<Action>(["replay", "up", "down", "drs", "view", "rescue", "pause", "limiter", "ahead", "astern", "pit", "tyre", "radio"]);
+const TAPS = new Set<Action>(["replay", "up", "down", "drs", "view", "rescue", "pause", "limiter", "ahead", "astern", "locked", "free", "drag", "roll", "pit", "tyre", "radio"]);
 
 export class Input {
   readonly ctl: Controls = idle();
@@ -103,9 +105,35 @@ export class Input {
     else if (a === "limiter") c.limiter = !c.limiter;
     else if (a === "ahead") c.bal = Math.min(CLICKS, c.bal + 1);
     else if (a === "astern") c.bal = Math.max(-CLICKS, c.bal - 1);
+    else if (a === "locked") c.diff = Math.min(SETS, c.diff + 1);
+    else if (a === "free") c.diff = Math.max(-SETS, c.diff - 1);
+    else if (a === "drag") c.coast = Math.min(SETS, c.coast + 1);
+    else if (a === "roll") c.coast = Math.max(-SETS, c.coast - 1);
     this.onTap?.(a);
   }
+  private shook = 0;
+  /** Shakes the controller the way the car shakes: `rough` for heavy, slow blows, `buzz` for fine ones, 0 .. 1. Call it as often as you like. */
+  shake(rough: number, buzz: number) {
+    const now = performance.now(), k = this.map.shake;
+    if (this.device !== "pad" || k <= 0 || now - this.shook < 60 || rough + buzz < 0.03) return;
+    this.shook = now;
+    const on = (v: number) => Math.min(1, Math.max(0, v * k));
+    for (const p of pads()) void p.vibrationActuator?.playEffect?.("dual-rumble", { duration: 90, strongMagnitude: on(rough), weakMagnitude: on(buzz) })?.catch(() => { /* this one cannot */ });
+  }
   private held(a: Action) { return this.map.keys[a].some((k) => this.down.has(k)); }
+
+  /** What the hands would feel of this car: blows, kerbs, loose ground, a flat spot, sliding and locked wheels, a gear going in. */
+  feel(c: Car) {
+    const v = Math.min(1, c.speed / 60);
+    let rough = Math.min(1, c.hit * 0.12) + 0.35 * c.scrape * v, buzz = c.shift > 0 ? 0.35 : 0;
+    for (let i = 0; i < 4; i++) {
+      const kind = c.on[i].kind;
+      if (kind === KERB) rough += 0.16 * v; else if (kind >= GRASS) rough += 0.2 * v;
+      if (c.speed > 4) buzz += 0.22 * Math.min(1, Math.max(0, c.slip[i] - 1.1));
+      rough += 0.25 * c.spot[i] * v;
+    }
+    this.shake(rough, buzz);
+  }
 
   /** Once per picture; `v` is the car's speed in m/s, `loose` and `need` as for the hands. */
   poll(dt: number, v: number, loose = false, need = 0): Controls {
@@ -130,6 +158,7 @@ export class Input {
       this.hands.steer = c.steer; this.hands.gas = c.throttle; this.hands.stop = c.brake;
     } else {
       const h = this.hands;
+      h.quick = this.map.quick;
       h.step(dt, v, { left: this.held("left"), right: this.held("right"), gas: this.held("gas"), brake: this.held("brake") }, loose, need);
       c.steer = h.steer;
       c.throttle = h.gas;

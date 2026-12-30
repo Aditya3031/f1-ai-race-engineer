@@ -1,5 +1,6 @@
 "use client";
 /** Choosing where, how long and under which conditions to drive. */
+import { Helps } from "../Helps";
 import { useEffect, useState } from "react";
 import { CIRCUITS, circuitFacts } from "@/lib/game/circuits";
 import { OUTLINES } from "@/lib/game/outlines";
@@ -9,7 +10,7 @@ import type { Mode } from "@/lib/game/session";
 import { FIELD, racer } from "@/lib/game/teams";
 import { sprintLaps } from "@/lib/game/weekend";
 import { lapText } from "../hud/Hud";
-import { DAMAGES, GHOSTS, HELPS, LINES, TROUBLES, TURNS } from "../Pause";
+import { DAMAGES, GHOSTS, LINES, TROUBLES, TURNS } from "../Pause";
 import { Big, Choice, Slide } from "../ui";
 import { Circuits } from "./Circuits";
 import { Outline } from "./Outline";
@@ -62,7 +63,7 @@ export function Event({ value: o, onChange, onStart, onBack }: { value: Options;
           <Choice label="Weather" value={o.weather} options={WEATHERS} onChange={(weather) => onChange({ weather })} />
           <Choice label="Time of day" value={o.hour} options={HOURS} onChange={(hour) => onChange({ hour })} />
           <Choice label="Tyres at the start" value={o.tyre ?? ""} options={TYRES} onChange={(t) => onChange({ tyre: t || null })} />
-          <Choice label="Driving help: steering, braking, grip, gears" value={o.help} options={HELPS} onChange={(help) => onChange({ help })} />
+          <Helps help={o.help} fine={o.fine} onChange={onChange} />
           <Choice label="Racing line on the road" value={o.line} options={LINES} onChange={(line) => onChange({ line })} />
           {race && <Choice label="Tyres and fuel" value={o.scaled ? "s" : "r"} options={[["s", "Wear as if over the full distance"], ["r", "Wear as in reality"]]} onChange={(v) => onChange({ scaled: v === "s" })} />}
           <Choice label="Damage" value={o.damage} options={DAMAGES} onChange={(damage) => onChange({ damage })} />

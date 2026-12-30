@@ -9,14 +9,15 @@ Read this first to continue the work. Kept up to date after every milestone.
 
 ## Circuits, one at a time
 
-Miami has its own surroundings (`frontend/components/replay/engine/own.ts`, data by `scripts/own_place.py` from measurements kept outside the repository). The owner judges it before the next circuit is begun. State and gaps: [CIRCUIT_ACCURACY_REPORT.md](CIRCUIT_ACCURACY_REPORT.md).
+Miami has its own surroundings (`frontend/components/replay/engine/own.ts`, data by `scripts/own_place.py` from measurements kept outside the repository). The owner approved it on 30 December 2026. Next are Bahrain and Monaco, once the car mechanics are done. State and gaps: [CIRCUIT_ACCURACY_REPORT.md](CIRCUIT_ACCURACY_REPORT.md).
 
 ## Works now (checked by running it)
 
 | Part | State |
 | --- | --- |
 | Race replays (`/replay`) | Works; three real races. Needs one more look after the hairpin levelling (see open points) |
-| Driving (`/play`) | Own physics at a fixed 60 steps a second, keyboard, controller, wheel, driving help in three levels |
+| Driving (`/play`) | Own physics at a fixed 60 steps a second, keyboard, controller, wheel, driving help in three levels or each kind on its own |
+| Car mechanics (30 December 2026) | Downforce changes with ride height and sideways sliding; another car's wake takes more from the front; anti-lock keeps the rear from overtaking the front; dampers softer on fast blows; the inner front wheel turns more; differential and engine braking adjustable while driving; the engine heats up in traffic or with broken side pods and loses power; 3 % less grip off the racing line; vibration from what the car does (not yet tried with a real controller). Not simulated: wind, tyre pressure, camber, brake wear, gearbox faults, rubber building up |
 | Main menu, garage view, settings | Works |
 | Your own car files | Garage → Car → "Open a car file": a .glb stays on the computer; wheels, steering wheel, driver, cameras and shading are worked out from its shape. Six different files tried |
 | Opponents | 19 computer drivers that race, overtake, defend, stop for tyres and react to rain |

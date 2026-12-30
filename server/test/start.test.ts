@@ -19,7 +19,9 @@ function race(help: keyof typeof ASSISTS, drive: Drive, until = 4, seed = 11, tr
   let green = Infinity;
   while (s.t < Math.min(60, green + until)) {
     // the lights cannot be foreseen: what is pressed depends only on what has been seen
-    Object.assign(me.ctl, { steer: 0 }, drive(s, s.green ? s.t - s.green : -1, me));
+    // and the hands keep the car pointing along the road, or spinning wheels would take it anywhere
+    const c = track.c.centre, i = Math.max(0, me.car.mid.i), aside = Math.sin(me.car.yaw - Math.atan2(c.ty[i], c.tx[i]));
+    Object.assign(me.ctl, { steer: s.green ? Math.max(-1, Math.min(1, -5 * aside - 0.6 * me.car.yr)) : 0 }, drive(s, s.green ? s.t - s.green : -1, me));
     s.step();
     if (s.green && green === Infinity) green = s.green;
     if (!s.green) { revs.push(me.car.rpm); for (const e of s.entries) if (e !== me) assert.ok(Math.hypot(e.car.x - e.slot.x, e.car.y - e.slot.y) < (e.keen ? 0.25 : 1e-9), `${e.racer.code} moved before the lights went out`); }

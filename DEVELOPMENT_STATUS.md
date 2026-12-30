@@ -58,6 +58,11 @@ The physics underneath is real, not animation. Each of the four wheels has its o
 temperature and wear (`frontend/lib/game/car.ts`, 60 ticks a second with 4 steps each). The same code runs in the browser
 and on the race server, and gives the same result at 20 to 240 pictures a second.
 
+Added on 30 December 2026: downforce by ride height, a wake that costs the front more than the rear, two-stage dampers,
+different angles for the two front wheels, adjustable differential and engine braking, engine temperature, a dirtier road
+off the racing line. Checked with the test suite, computer laps and eight-car races; not yet judged by a person driving.
+Still missing: wind, tyre pressure, camber, brake wear, gearbox faults, rubber building up.
+
 | Fault found | State |
 |---|---|
 | Wheel blur followed the speed of the car, so locked and spinning wheels looked the same as rolling ones | Fixed |

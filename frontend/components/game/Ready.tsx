@@ -4,7 +4,7 @@ import type { Options } from "@/lib/game/options";
 import type { Mode } from "@/lib/game/session";
 import { padMap, pads, value, type Action, type Input } from "./input";
 
-const NAMES: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Space: "Space", ShiftLeft: "Shift", ShiftRight: "Shift", Escape: "Esc", Comma: ",", Period: "." };
+const NAMES: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Space: "Space", ShiftLeft: "Shift", ShiftRight: "Shift", Escape: "Esc", Comma: ",", Period: ".", BracketLeft: "[", BracketRight: "]", Semicolon: ";", Quote: "'" };
 export const keyName = (code: string) => NAMES[code] ?? code.replace(/^Key|^Digit/, "");
 const SHOW: [Action, string][] = [["gas", "Accelerate"], ["brake", "Brake"], ["left", "Left"], ["right", "Right"], ["drs", "DRS"], ["ers", "Overtake power"], ["pit", "Pit request"], ["tyre", "Next tyre"], ["astern", "Brakes to the rear"], ["ahead", "Brakes to the front"], ["limiter", "Pit limiter"], ["view", "Camera"], ["rescue", "Back on the road"], ["rewind", "Hold to turn back time"], ["pause", "Pause"]];
 

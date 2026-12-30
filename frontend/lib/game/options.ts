@@ -12,6 +12,8 @@ import { sunPosition } from "@/lib/replay/sun";
 export type WeatherChoice = "dry" | "cloudy" | "light" | "heavy" | "changing" | "drying";
 export type Hour = "morning" | "afternoon" | "sunset" | "night";
 export type Help = "easy" | "medium" | "hard";
+/** the driver's own choice for single kinds of help; what is missing follows the level */
+export type Fine = Partial<Pick<Assists, "tc" | "abs" | "auto" | "lean" | "slow" | "stability">>;
 export type Damage = "off" | "light" | "full";
 /** breakdowns and mistakes of the computer's drivers */
 export type Trouble = "none" | "real" | "many";
@@ -38,6 +40,8 @@ export interface Options {
   weather: WeatherChoice;
   hour: Hour;
   help: Help;
+  /** only on this computer: online the level alone counts */
+  fine: Fine | null;
   line: "off" | "corners" | "full";
   /** light: parts bend and wings break, but no wheel comes off and no race ends */
   damage: Damage;
@@ -54,7 +58,7 @@ export interface Options {
   tyre: Compound | null;
 }
 
-export const START: Options = { circuit: 63, mode: "trial", format: "race", driver: 1, laps: 5, minutes: 15, rivals: FIELD - 1, strength: 60, weather: "dry", hour: "afternoon", help: "easy", line: "full", damage: "full", safety: true, trouble: "real", rewind: "free", ghost: "best", scaled: true, grid: 10, tyre: null };
+export const START: Options = { circuit: 63, mode: "trial", format: "race", driver: 1, laps: 5, minutes: 15, rivals: FIELD - 1, strength: 60, weather: "dry", hour: "afternoon", help: "easy", fine: null, line: "full", damage: "full", safety: true, trouble: "real", rewind: "free", ghost: "best", scaled: true, grid: 10, tyre: null };
 
 /** Percent on the slider to the share of its grip a computer driver uses. */
 export const level = (strength: number) => 0.86 + 0.145 * (strength / 100);
@@ -83,10 +87,17 @@ export function epochOf(f: CircuitFacts, hour: Hour, lat: number, lon: number) {
   return midnight + 15 * 3600;
 }
 
-export function assists(help: Help): Assists { return { ...ASSISTS[help] }; }
+export function assists(help: Help, fine?: Fine | null): Assists { return { ...ASSISTS[help], ...fine }; }
+const STEPS: Record<keyof Fine, readonly (number | boolean)[]> = { tc: [0, 1, 2], abs: [0, 1, 2], auto: [true, false], lean: [0, 0.6, 0.7, 1], slow: [0, 0.4, 0.75], stability: [0, 0.8, 1] };
+/** Only choices the menu offers. */
+export function finer(v: unknown): Fine | null {
+  if (!v || typeof v !== "object") return null;
+  const out = Object.fromEntries(Object.entries(v).filter(([k, x]) => STEPS[k as keyof Fine]?.includes(x as number)));
+  return Object.keys(out).length ? (out as Fine) : null;
+}
 
 /** Somebody who drives: whose seat they take, and how much the car helps them. */
-export interface Person { driver: number; help: Help; tyre?: Compound | null; name?: string }
+export interface Person { driver: number; help: Help; fine?: Fine | null; tyre?: Compound | null; name?: string }
 
 /** One player's session. */
 export function setupOf(o: Options, seed: number, leg: Leg | null = null, order: number[] | null = null): { setup: Setup; me: number } {
@@ -104,7 +115,7 @@ export function sessionFor(o: Options, people: Person[], seed: number, leg: Leg 
   // the grid: by team and driver with a little luck, as qualifying usually turns out
   const worth = (r: (typeof RACERS)[number]) => (TEAMS.find((t) => t.name === r.team)?.pace ?? 1) * r.skill.pace + (rand() - 0.5) * 0.008;
   const taken = new Set(people.map((p) => p.driver)), count = mode === "trial" ? 0 : Math.min(o.rivals, RACERS.length - people.length), others = RACERS.filter((r) => !taken.has(r.number)).map((r) => ({ r, w: worth(r) })).sort((a, b) => b.w - a.w).slice(0, count).map((v) => v.r);
-  const mine: Seat[] = people.map((p) => ({ racer: (racer(p.driver) ?? RACERS[0]).number, human: true, assists: assists(p.help), tyre: p.tyre ?? undefined, name: p.name }));
+  const mine: Seat[] = people.map((p) => ({ racer: (racer(p.driver) ?? RACERS[0]).number, human: true, assists: assists(p.help, p.fine), tyre: p.tyre ?? undefined, name: p.name }));
   let seats: Seat[] = others.map((r) => ({ racer: r.number, human: false }));
   seats.splice(race ? Math.max(0, Math.min(seats.length, o.grid - 1)) : 0, 0, ...mine);
   // after qualifying everybody starts where they finished it; whoever came later starts at the back

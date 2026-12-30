@@ -3,7 +3,7 @@
  * for driving alone or against the computer; the game server runs the same code when
  * people race each other, and there its word is final.
  */
-import { ASSISTS, Car, CG, clicks, H, idle, ORIGIN, SUB, TICK, type Assists, type Controls } from "./car";
+import { ASSISTS, Car, CG, clicks, notch, H, idle, ORIGIN, SUB, TICK, type Assists, type Controls } from "./car";
 import { pair, sweep, touched } from "./collide";
 import { crippled, crush, fault, HANGS, partShape, WHEEL, Zone, type Fault } from "./damage";
 import { quatOf, Rigid, spun } from "./rigid";
@@ -598,7 +598,7 @@ export class Session {
     k.brake = share(c.brake, 0);
     k.up = c.up & 255; k.down = c.down & 255;
     k.drs = !!c.drs; k.limiter = !!c.limiter; k.reverse = !!c.reverse;
-    k.bal = clicks(c.bal);
+    k.bal = clicks(c.bal); k.diff = notch(c.diff); k.coast = notch(c.coast);
     k.ers = c.ers === 0 || c.ers === 2 ? c.ers : 1;
     if (e.assists.lean > 0 || e.assists.slow > 0) e.ai.aid(e.car, k, e.assists);
     return k;

@@ -17,7 +17,7 @@ const track = await loadTrack(Number(key)), c = track.c.centre, LATE = 11;
 
 function lap(pace: number, T: number) {
   const s = new Session(track, { circuit: Number(key), mode: "trial", laps: 1, minutes: 0, seats: [{ racer: 1, human: true, assists: { ...ASSISTS[(process.env.LEVEL ?? "easy") as "easy"], lean: Number(lean), slow: Number(slow), ...JSON.parse(process.env.A ?? "{}") } }], weather: DRY, level: 1, damage: 1, wear: 1, burn: 1, seed: 1 });
-  const e = s.entries[0], car = e.car, hands = new Hands(), seen: number[][] = [], P: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
+  const e = s.entries[0], car = e.car, hands = Object.assign(new Hands(), { quick: Number(process.env.QUICK ?? 1) }), seen: number[][] = [], P: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
   const where: string[] = [];
   const hist: string[] = [];
   let shown = false;

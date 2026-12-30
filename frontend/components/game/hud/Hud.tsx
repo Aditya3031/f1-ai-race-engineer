@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { COMPOUND } from "@/lib/replay/livery";
 import { Engineer, type Say } from "@/lib/game/engineer";
 import { NOSE, REAR, WHEEL } from "@/lib/game/damage";
-import { STORE } from "@/lib/game/car";
+import { type Car, STORE } from "@/lib/game/car";
 import { BACK } from "@/lib/game/control";
 import type { Entry, Session } from "@/lib/game/session";
 import { teamOf } from "@/lib/game/teams";
@@ -37,6 +37,9 @@ function useBeat(stage: GameStage, hz: number) {
 }
 const text = (el: HTMLElement | null, s: string) => { if (el && el.textContent !== s) el.textContent = s; };
 
+const signed = (v: number) => (v > 0 ? `+${v}` : `\u2212${-v}`);
+/** What the driver has set on the wheel; differential and engine braking only when they are not as usual. */
+const settings = (c: Car) => `Brakes ${(c.bias * 100).toFixed(1)}% front${c.diff ? `, diff ${signed(c.diff)}` : ""}${c.coast ? `, engine braking ${signed(c.coast)}` : ""}`;
 const LEDS = Array.from({ length: 15 }, (_, i) => (i < 5 ? "#25e06a" : i < 10 ? "#ff2a1c" : "#5b6bff"));
 
 /** Revs, gear, speed, battery and DRS, laid out like the screen on a steering wheel. */
@@ -55,7 +58,7 @@ function Dash({ stage }: { stage: GameStage }) {
     bat.current!.style.background = e.ctl.ers === 2 ? "#ffd21f" : e.ctl.ers === 0 ? "#25e06a" : "#e9edf2";
     text(pct.current, `${Math.round(b * 100)}%`);
     text(mode.current, e.ctl.ers === 2 ? "Overtake" : e.ctl.ers === 0 ? "Recharging" : "Battery");
-    text(share.current, `Brakes ${(c.bias * 100).toFixed(1)}% front`);
+    text(share.current, settings(c));
     const open = c.flap > 0.5, d = drs.current!;
     d.style.background = open ? "#25e06a" : "transparent";
     d.style.color = open ? "#04140a" : e.drsOk ? "#25e06a" : "rgba(255,255,255,.28)";
@@ -96,7 +99,7 @@ function Near({ stage }: { stage: GameStage }) {
     text(gear.current, c.gear < 0 ? "R" : c.gear === 0 ? "N" : String(c.gear));
     text(speed.current, String(Math.round(Math.abs(c.speed) * 3.6)));
     text(pct.current, String(Math.round(b * 100)));
-    text(share.current, `Brakes ${(c.bias * 100).toFixed(1)}% front`);
+    text(share.current, settings(c));
     ring.current!.style.strokeDashoffset = (100 - 100 * b).toFixed(1);
     ring.current!.style.stroke = e.ctl.ers === 2 ? "#ffd21f" : c.flow > 0 ? "#25e06a" : "#e9edf2";
     drs.current!.style.color = open ? "#04140a" : e.drsOk ? "#25e06a" : "rgba(255,255,255,.3)";
@@ -131,7 +134,7 @@ const glows = (t: number) => (t < 190 ? "#6f8fb5" : t < 650 ? "#8b9098" : t < 10
 function Tyres({ stage }: { stage: GameStage }) {
   useBeat(stage, 4);
   const me = stage.shown, c = me.car, r = RUBBER[c.tyre], next = me.stint + 1 < me.plan.length && !me.finished && stage.play.session.weather.wet < 0.08 ? me.laps - c.age + me.plan[me.stint].laps : 0;
-  const spot = Math.max(...c.spot), rash = Math.max(...c.rash), scar = Math.max(...c.scar), disc = Math.max(...c.disc), ail = spot > 0.12 ? "Flat spot" : scar > 0.12 ? "Blistering" : rash > 0.16 ? "Graining" : disc > 1130 ? "Brakes too hot" : disc < 170 && c.speed > 30 ? "Brakes cold" : "";
+  const spot = Math.max(...c.spot), rash = Math.max(...c.rash), scar = Math.max(...c.scar), disc = Math.max(...c.disc), ail = spot > 0.12 ? "Flat spot" : scar > 0.12 ? "Blistering" : rash > 0.16 ? "Graining" : disc > 1130 ? "Brakes too hot" : c.cooling > 122 ? "Engine too hot" : disc < 170 && c.speed > 30 ? "Brakes cold" : "";
   const tint = (t: number) => { const k = t < r.lo ? (t - r.lo) / 30 : t > r.hi ? (t - r.hi) / 25 : 0; return k < 0 ? `color-mix(in srgb, #3f8cff ${Math.min(100, -k * 100)}%, #35c46a)` : `color-mix(in srgb, #ff3b20 ${Math.min(100, k * 100)}%, #35c46a)`; };
   return (
     <section aria-label="Tyres" className="flex items-center gap-3 bg-black/70 px-3 py-2.5 text-white">

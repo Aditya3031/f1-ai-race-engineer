@@ -168,7 +168,7 @@ export default function Game({ options, quality: asked, onExit, onLeg, exit }: {
   const change = (o: Partial<Options>) => {
     const n = { ...opt, ...o };
     setOpt(n);
-    if (run) { run.stage.guide.mode = n.line; if (o.help) run.solo.act((run.stage.help = assists(n.help))); }
+    if (run) { run.stage.guide.mode = n.line; if (o.help || o.fine !== undefined) run.solo.act((run.stage.help = assists(n.help, n.fine))); }
   };
   const following = legs?.[part + 1];
   /** The last cars come home, the result goes into the books, and the next part of the weekend is built. */

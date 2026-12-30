@@ -1,6 +1,6 @@
 /** What a player set up last time, kept in this browser. */
 import { CIRCUITS } from "./circuits";
-import { START, type Options } from "./options";
+import { finer, START, type Options } from "./options";
 import { sound, type Season } from "./season";
 import type { Signed } from "./talk";
 import { FIELD, RACERS } from "./teams";
@@ -22,6 +22,7 @@ export function clean(o: Partial<Options> | null): Options {
     // damage used to be a yes or no
     const v = k === "damage" && (o?.[k] as unknown) === false ? "off" : o?.[k];
     if (v === undefined) continue;
+    if (k === "fine") { out[k] = finer(v); continue; }
     const r = RANGE[k];
     if (ONE_OF[k] ? ONE_OF[k]!.includes(v) : r ? typeof v === "number" && v >= r[0] && v <= r[1] : typeof v === typeof START[k]) out[k] = r ? Math.round(v as number) : v;
   }

@@ -338,7 +338,12 @@ export class CircuitModel {
  */
 function levelHairpins(p: Path, left: Float32Array, right: Float32Array) {
   const { n, z, k, step } = p, W = Math.round(40 / step);
-  const open = smoothLoop(Float32Array.from(k, (c, i) => Math.min(1, Math.max(0, (1 - Math.abs(c) * ((c > 0 ? left[i] : right[i]) + 1)) / 0.55))), 2);
+  // how much road there is on the inside, a wheel's width beyond the edge, for each metre along the middle; at nothing the sections meet
+  const inner = Float32Array.from(k, (c, i) => {
+    const j = (i + 1) % n, at = (q: number) => (c > 0 ? left[q] + 1.2 : -right[q] - 1.2), a = at(i), b = at(j);
+    return ((p.x[j] - p.ty[j] * b - p.x[i] + p.ty[i] * a) * p.tx[i] + (p.y[j] + p.tx[j] * b - p.y[i] - p.tx[i] * a) * p.ty[i]) / step;
+  });
+  const open = smoothLoop(Float32Array.from(inner, (_, i) => { let m = 1; for (let j = -3; j <= 3; j++) m = Math.min(m, inner[(i + j + n) % n]); return Math.min(1, Math.max(0, (m - 0.2) / 0.5)); }), 2);
   const rise = Float64Array.from(z, (h, i) => z[(i + 1) % n] - h), next = rise.map((d, i) => d * open[i]);
   for (let i = 0; i < n; i++) {
     const lost = rise[i] * (1 - open[i]); // from the survey, not from what has been shared out already: what goes missing is a step at the end

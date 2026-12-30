@@ -30,7 +30,7 @@ Less exact than the rest:
 Open: computer drivers still collide in hairpins and chicanes (Spielberg, Singapore, Baku, Hockenheim, Portimão).
 Rarely, a player who comes back into an online race sees the own car almost a metre off for a moment; the version before does the same.
 
-## Steering and cameras (30 December 2026, on the branch, not published)
+## Steering and cameras (30 December 2026)
 
 | Change | Measured |
 |---|---|

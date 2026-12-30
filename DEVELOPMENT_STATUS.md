@@ -62,7 +62,21 @@ Added on 30 December 2026: downforce by ride height, a wake that costs the front
 different angles for the two front wheels, adjustable differential and engine braking, engine temperature, a dirtier road
 off the racing line. Checked with the test suite, computer laps and eight-car races; not yet judged by a person driving.
 Second round: wind, tyre pressure, camber, brake wear, gearbox damage, rubber building up (`server/test/mechanics.test.ts`).
-Still missing: choosing pressures and camber in the garage, turbo lag, oil temperature, red flags, formation lap.
+
+Third round (30 December 2026), what acts on the car now, each with a test in `server/test/mechanics.test.ts` or measured with the tools in `scripts/game`:
+
+| Part | Simulated |
+|---|---|
+| Wheels | Every wheel with tyre, brake and upright is a mass of its own (23 and 27 kg) on the spring of the tyre, under spring, damper (compression, rebound, softer on fast blows), anti-roll bar and bump stop. A wheel can leave the road while the body stays calm. Soft ground gives way under it |
+| Suspension geometry | Roll centres, anti-dive and anti-squat, camber by roll and steering, caster that lifts and lowers the front corners, toe, links that bend under load, the plank under the floor |
+| Tyres | Side force builds up over a stretch of road; inner shoulder, middle and outer shoulder heat separately; heat from the brake disc; dirt picked up beside the road; rolling resistance by pressure and speed; self-aligning pull; growth with speed; drag of standing water |
+| Engine | Fuel-flow limit by revs, turbo pressure with lag, weight of the crankshaft through the gears, upshift without a gap in drive and the push of the revs it sheds, blip on the way down, oil temperature |
+| Hybrid | Braking with the electric motor takes work off the rear discs until the battery is full; it also slows the car off the throttle; battery temperature limits its power |
+| Brakes | Pressure builds up and falls in hundredths of a second |
+| Air | Front wing, floor with diffuser, and rear wing apart: each with its own height, damage, wake and DRS effect. The floor follows changes of height with a delay. Density by temperature and height above the sea (Mexico City: less downforce, less drag, hotter brakes) |
+
+Still simplified: one temperature per zone of a tyre rather than a full carcass model; no flexing wings; clutch only when setting off; one water, one oil and one battery temperature; damper, spring and aerodynamic figures are chosen so that lap times, cornering force, braking and acceleration agree with published ones, since the teams do not publish theirs. Nobody has yet judged the feel on a controller or a wheel.
+Still missing: choosing pressures and camber in the garage, red flags, formation lap.
 
 | Fault found | State |
 |---|---|

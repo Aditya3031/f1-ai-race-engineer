@@ -5,6 +5,7 @@
  */
 import type { LinePoint } from "@/lib/replay/circuit";
 import { idle, Limits, MU, R, TICK, type Car, type Controls } from "./car";
+import { thinAt } from "./weather";
 import { LONG } from "./racecraft";
 import type { Track } from "./track";
 import { RUBBER, waterGrip, wearGrip, type Compound } from "./tyres";
@@ -104,7 +105,7 @@ export class PitLane {
   speeds(grip: number) {
     const key = Math.round(clamp(grip, 0.3, 1) * 20), had = this.profiles.get(key);
     if (had) return had;
-    const { n, k, limit, start } = this, on = new Limits().set(LIGHT, (key / 20) * 0.88), inside = new Limits().set(LIGHT, (key / 20) * 0.78), v2 = new Float64Array(n);
+    const { n, k, limit, start } = this, light = { ...LIGHT, rho: 1.2 * thinAt(this.track.c.file.altitude_m) } as unknown as Car, on = new Limits().set(light, (key / 20) * 0.88), inside = new Limits().set(light, (key / 20) * 0.78), v2 = new Float64Array(n);
     for (let j = 0; j < n; j++) { v2[j] = (j * STEP < start ? on : inside).corner(Math.abs(k[j]), 0); if (j * STEP >= limit[0] - 2 && j * STEP <= limit[1] + 1) v2[j] = Math.min(v2[j], CRUISE * CRUISE); }
     // back on the road there may be a corner straight away, and the car is still at its edge
     const { track } = this;
@@ -147,7 +148,7 @@ function pull(w: Way): Way {
   // what is left of the room around the new way
   return { x, y, lo: lo.map((l, i) => Math.min(0, l - v[i])), hi: hi.map((h, i) => Math.max(0, h - v[i])), at: w.at };
 }
-const TEN = Array.from({ length: 10 }), LIGHT = { mass: 860, lift: 5.8, drag: 1.4, balance: 0.42 } as unknown as Car;
+const TEN = Array.from({ length: 10 }), LIGHT = { mass: 860, lift: 5.8, drag: 1.4, balance: 0.42 };
 
 /** Drives one car through the lane. */
 export class Pilot {

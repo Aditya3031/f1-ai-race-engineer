@@ -7,6 +7,7 @@ import type { CircuitFile } from "@/lib/replay/types";
 import { Car, idle, TICK, type Assists } from "@/lib/game/car";
 import { Driver, HELP } from "@/lib/game/driver";
 import { Ticker } from "@/lib/game/loop";
+import { thinAt } from "@/lib/game/weather";
 import { Track } from "@/lib/game/track";
 import type { Compound } from "@/lib/game/tyres";
 
@@ -16,7 +17,7 @@ const load = (key: number) => {
   if (!t) made.set(key, (t = (async () => new Track(JSON.parse(new TextDecoder().decode(await gunzip(await (await fetch(`/replay/circuits/${key}.json.gz`)).arrayBuffer()))) as CircuitFile))()));
   return t;
 };
-const calm = (t: Track, water = 0) => ({ air: t.facts.air, track: t.facts.track, grip: t.facts.grip, abrasion: t.facts.abrasion, water: () => water });
+const calm = (t: Track, water = 0) => ({ thin: thinAt(t.c.file.altitude_m), air: t.facts.air, track: t.facts.track, grip: t.facts.grip, abrasion: t.facts.abrasion, water: () => water });
 
 function drive(track: Track, laps: number, o: { tyre?: Compound; fuel?: number; pace?: number; water?: number; wear?: number } = {}) {
   const car = new Car(), d = new Driver(track, { pace: o.pace ?? 0.97, error: 0, attack: 0 }, 5), g = track.gridSlot(0), air = calm(track, o.water);

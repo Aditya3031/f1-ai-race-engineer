@@ -9,6 +9,7 @@ import type { CircuitFile } from "@/lib/replay/types";
 import { Car, SUB, TICK } from "@/lib/game/car";
 import { Driver, HELP } from "@/lib/game/driver";
 import { Track } from "@/lib/game/track";
+import { thinAt } from "@/lib/game/weather";
 import type { Compound } from "@/lib/game/tyres";
 
 const [key, laps = "3", facts, pace = "0.96", tyre = "SOFT", fuel = "12"] = process.argv.slice(2);
@@ -24,7 +25,7 @@ car.fuel = Number(fuel);
 car.wingLevel = track.facts.wing;
 const N = Math.round(track.length / 10), trace = Array(N).fill(0);
 let lap = 0, was = car.mid.s, start = 0, top = 0, t = 0, off = 0, hits = 0, maxLat = 0, maxStop = 0, maxE = 0;
-const climate = { air: track.facts.air, track: track.facts.track, grip: track.facts.grip, abrasion: track.facts.abrasion, water: () => 0 };
+const climate = { thin: thinAt(file.altitude_m), air: track.facts.air, track: track.facts.track, grip: track.facts.grip, abrasion: track.facts.abrasion, water: () => 0 };
 t0 = performance.now();
 let zones: string[] = [];
 while (lap <= Number(laps) && t < 1500) {

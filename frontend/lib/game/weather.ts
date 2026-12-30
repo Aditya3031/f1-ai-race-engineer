@@ -17,6 +17,9 @@ export interface WeatherPlan {
 const CELLS = 48;
 /** share of the grip missing off the line on a dry road, what a fully rubbered-in line adds, the crumbs beside it cost, and rubber under water costs: set by hand */
 const DUST = 0.03, LAID = 0.014, CRUMBS = 0.022, GREASY = 0.03;
+/** Density of the air so many metres above the sea, against that at sea level (standard atmosphere). */
+export const thinAt = (height = 0) => (1 - 2.25577e-5 * Math.max(0, height)) ** 5.2559;
+
 export class Weather implements Climate {
   air: number;
   track: number;
@@ -29,11 +32,14 @@ export class Weather implements Climate {
   /** rubber the cars have left on the line in this session, 0..1 */
   rubber = 0;
   windX = 0; windY = 0;
+  /** density of the air at this height, 1 at sea level */
+  readonly thin: number;
   t = 0;
   private readonly warm: number;
   private readonly lane = new Float32Array(CELLS);
 
-  constructor(readonly plan: WeatherPlan, facts: CircuitFacts, private readonly line: Float32Array) {
+  constructor(readonly plan: WeatherPlan, facts: CircuitFacts, private readonly line: Float32Array, height = 0) {
+    this.thin = thinAt(height);
     this.wet = plan.wet;
     this.rain = this.want();
     const cool = plan.sky === "clear" ? 0 : plan.sky === "cloudy" ? 5 : 11;

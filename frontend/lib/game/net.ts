@@ -7,7 +7,7 @@ import { clicks, CLICKS, idle, notch, SETS, STATE, type Car, type Controls } fro
 import type { Entry, Session } from "./session";
 
 /** raised whenever old and new no longer understand each other */
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 /** ticks between two snapshots */
 export const EVERY = 2;
 

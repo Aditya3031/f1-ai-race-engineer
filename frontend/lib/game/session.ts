@@ -3,7 +3,7 @@
  * for driving alone or against the computer; the game server runs the same code when
  * people race each other, and there its word is final.
  */
-import { ASSISTS, Car, CG, clicks, notch, H, idle, ORIGIN, SUB, TICK, type Assists, type Controls } from "./car";
+import { density, ASSISTS, Car, CG, clicks, notch, H, idle, ORIGIN, SUB, TICK, type Assists, type Controls } from "./car";
 import { pair, sweep, touched } from "./collide";
 import { crippled, crush, fault, HANGS, partShape, WHEEL, Zone, type Fault } from "./damage";
 import { quatOf, Rigid, spun } from "./rigid";
@@ -235,7 +235,7 @@ export class Session {
   constructor(readonly track: Track, readonly setup: Setup) {
     this.rule = setup.mode === "race" && (setup.rule ?? setup.laps >= RULE_LAPS);
     this.seed = setup.seed || 1;
-    this.weather = new Weather(setup.weather, track.facts, track.line.lat);
+    this.weather = new Weather(setup.weather, track.facts, track.line.lat, track.c.file.altitude_m);
     const f = track.facts, race = setup.mode === "race";
     this.entries = setup.seats.map((s, i) => {
       const seat = racer(s.racer) ?? racer(1)!, r = s.name ? { ...seat, name: s.name, code: codeOf(s.name, seat.code) } : seat, e = new Entry(i, r, s.human, s.human ? (s.assists ?? ASSISTS.easy) : HELP, track, this.seed, setup.level), c = e.car;
@@ -252,6 +252,7 @@ export class Session {
     const probe = new Car();
     probe.fuel = 15;
     probe.wingLevel = f.wing;
+    probe.rho = density(this.weather);
     this.ideal = profile(track, probe, 0.97, f.grip * 0.98);
     this.scene = new Scene(this.entries.length + 1, track, this.ideal.limit, 0.97 * 0.98 * f.grip);
     this.lane = track.c.pit ? new PitLane(track, this.ideal.v) : null;

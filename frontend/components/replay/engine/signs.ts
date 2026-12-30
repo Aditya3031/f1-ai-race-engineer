@@ -8,7 +8,7 @@ import type { Frame } from "./works";
 
 export interface Sign { u0: number; v0: number; u1: number; v1: number; aspect: number }
 
-const W = 2048, H = 2048, ROW = 128;
+const W = 2048, ROW = 128;
 
 export class Signs {
   private g: CanvasRenderingContext2D;
@@ -17,7 +17,8 @@ export class Signs {
   private known = new Map<string, Sign>();
   private b = new Builder();
 
-  constructor() {
+  /** `H` is the height of the sheet, 128 for every row of lettering */
+  constructor(private H = 2048) {
     const el = document.createElement("canvas");
     el.width = W;
     el.height = H;
@@ -31,7 +32,7 @@ export class Signs {
     if (old) return old;
     const g = this.g, w = Math.min(W, Math.round(ROW * wide));
     if (this.x + w > W) { this.x = 0; this.y += ROW; }
-    if (this.y + ROW > H) return this.known.values().next().value!;
+    if (this.y + ROW > this.H) return this.known.values().next().value!;
     g.save();
     g.beginPath();
     g.rect(this.x, this.y, w, ROW);
@@ -55,7 +56,7 @@ export class Signs {
     g.font = "italic 800 92px 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
     g.fillText(text, w / 2, ROW / 2 + 5, w - pad * 2);
     g.restore();
-    const s = { u0: (this.x + 1) / W, u1: (this.x + w - 1) / W, v0: 1 - (this.y + ROW - 1) / H, v1: 1 - (this.y + 1) / H, aspect: w / ROW };
+    const s = { u0: (this.x + 1) / W, u1: (this.x + w - 1) / W, v0: 1 - (this.y + ROW - 1) / this.H, v1: 1 - (this.y + 1) / this.H, aspect: w / ROW };
     this.known.set(key, s);
     this.x += w;
     return s;

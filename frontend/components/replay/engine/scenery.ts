@@ -13,6 +13,7 @@ import type { Lamp } from "./surfaces";
 import { Trees, type TreeSheets } from "./trees";
 import type { Manifest, TrackStatus } from "@/lib/replay/types";
 import type { TrackInfo } from "./track";
+import { buildOwn, type Own } from "./own";
 import { buildFurniture } from "./furniture";
 import { dropPeople, Figures, Rows } from "./people";
 import { buildGantry, buildPits, garageFronts, setStartLights } from "./pits";
@@ -220,7 +221,7 @@ function buildLamps(c: CircuitModel, W: WorldUniforms, lamps: Lamp[]) {
   return g;
 }
 
-export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, night: boolean, sheets: TreeSheets, m: Manifest, info: TrackInfo): Scenery {
+export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, night: boolean, sheets: TreeSheets, m: Manifest, info: TrackInfo, own: Own | null = null): Scenery {
   const group = new THREE.Group();
   const blockers: Scenery["blockers"] = [];
   const lamps: Lamp[] = [];
@@ -230,7 +231,8 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const boards = [place[0], event, ...(title === event ? [] : [title]), ...place.slice(1)];
   const yard = new Yard();
   buildTunnels(c, yard);
-  const signs = new Signs(), figures = new Figures(), rows = new Rows();
+  const signs = new Signs(own ? 4096 : 2048);
+  const figures = new Figures(), rows = new Rows();
   const fronts = garageFronts(c);
   const houses = pickHouses(c), buildings = buildBuildings(c, W, blockers, dark, fronts, houses);
   const before = blockers.length;
@@ -241,6 +243,7 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const lights = buildGantry(c, yard, signs, title, place[0]) as THREE.InstancedMesh;
   const fans = { low: 900, medium: 2500, high: 6000, ultra: 9000 }[q.name];
   const side = buildFurniture(c, info, W, yard, signs, figures, boards, stands, fans, { low: 0, medium: 9000, high: 26000, ultra: 48000 }[q.name], night, blockers);
+  if (own) buildOwn(c, own, yard, signs, figures, blockers);
   const works = yard.build(worksMaterial(W, dark), "works");
   const crowd = rows.build(c.file.key, W), lettering = signs.build(W, night), extras = figures.build(c.file.key, W);
   const trees = new Trees(c, W, q, blockers, sheets);

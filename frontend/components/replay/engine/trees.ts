@@ -269,6 +269,15 @@ export class Trees {
       for (const b of blockers) if ((b.x - x) ** 2 + (b.y - y) ** 2 < b.r * b.r * 0.7) return -1;
       return d;
     };
+    const seen = c.file.trees;
+    if (seen) {
+      for (let i = 0; i < seen.length; i += 4) {
+        const x = seen[i] / 10, y = seen[i + 1] / 10, r1 = rand(), r2 = rand(), near = c.centre.nearest(x, y, 48);
+        out.push({ x, y, z: c.ground(x, y), h: seen[i + 2] / 10, w: 0.9 + r1 * 0.35, a: r2 * 6.28, kind: seen[i + 3] ? 1 : 0, d: near < 0 ? 999 : Math.hypot(c.centre.x[near] - x, c.centre.y[near] - y) });
+      }
+      const keep = max / out.length;
+      return keep < 1 ? out.filter((t) => t.d < 60 || rand() < keep) : out;
+    }
     const woods = c.file.areas.filter((a) => a.k === "wood" || a.k === "scrub").map((a) => {
       const r = ring(a.p);
       const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);

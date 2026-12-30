@@ -8,6 +8,7 @@ import { loadCoupe, type Coupe } from "./safetycar";
 import { buildGround, buildWater, classMap, groundMaterial } from "./ground";
 import { Lamps } from "./lamps";
 import { PLAN } from "./lawn";
+import { loadOwn } from "./own";
 import { loadPaint, type CarPaint } from "./paint";
 import { loadPeople } from "./people";
 import type { Quality } from "./quality";
@@ -54,14 +55,14 @@ export function openRenderer(canvas: HTMLCanvasElement) {
 export async function buildWorld(r: THREE.WebGLRenderer, circuit: CircuitModel, cast: Manifest, info: TrackInfo, q: Quality, night: boolean, onStage: (s: string, f: number) => void): Promise<World> {
   const low = q.name === "low";
   setTier(low ? 0 : 1);
-  const [surfaces, sheets, model, paint, , coupe, crew] = await Promise.all([
-    loadSurfaces(circuit.biome, low ? 512 : 1024), loadTreeSheets(q.name === "high" || q.name === "ultra"), loadCar(), loadPaint(cast, low || q.name === "medium"), loadPeople(), loadCoupe(), loadCrew(),
+  const [surfaces, sheets, model, paint, , coupe, crew, own] = await Promise.all([
+    loadSurfaces(circuit.biome, low ? 512 : 1024), loadTreeSheets(q.name === "high" || q.name === "ultra"), loadCar(), loadPaint(cast, low || q.name === "medium"), loadPeople(), loadCoupe(), loadCrew(), loadOwn(circuit.file, q),
   ]);
   const W = worldUniforms(surfaces);
   onStage("Painting the ground", 0.5);
   await breathe();
   classMap(circuit, q.classMap, W);
-  const gm = groundMaterial(circuit, W);
+  const gm = groundMaterial(circuit, W, own);
   const group = new THREE.Group();
   group.add(buildGround(circuit, gm), buildRoad(circuit, info, W, low), buildVerge(circuit, info, gm, W));
   const pit = buildPitLane(circuit, W);
@@ -73,7 +74,7 @@ export async function buildWorld(r: THREE.WebGLRenderer, circuit: CircuitModel, 
   if (water) group.add(water);
   onStage("Raising grandstands and trees", 0.65);
   await breathe();
-  const scenery = buildScenery(circuit, W, q, night, sheets, cast, info);
+  const scenery = buildScenery(circuit, W, q, night, sheets, cast, info, own);
   group.add(scenery.group);
   let lamps: Lamps | null = null;
   if (night) {

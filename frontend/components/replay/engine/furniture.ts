@@ -62,7 +62,11 @@ const CLEAR = `if (length(vW - cameraPosition) < uClear) discard;`;
 
 const RAIL = [[0.1, 0.18], [0.1, 0.34], [0.05, 0.42], [0.1, 0.5], [0.1, 0.66], [0.05, 0.74], [0.1, 0.82], [0.1, 0.98], [0.02, 1.02]] as const;
 
-function buildRails(runs: Spot[][], W: WorldUniforms) {
+/** concrete blocks end to end, as on circuits laid out on streets and car parks */
+const BLOCK = [[0.32, 0], [0.3, 0.06], [0.14, 0.32], [0.12, 0.36], [0.1, 1.04], [0.06, 1.07]] as const;
+
+function buildRails(runs: Spot[][], W: WorldUniforms, blocks: boolean) {
+  const shape = blocks ? BLOCK : RAIL, back = blocks ? 0.12 : 0.04;
   const out = new THREE.Group();
   const rail = new Builder({ aB: 2 }), fence = new Builder(), posts: Spot[] = [];
   for (const run of runs) {
@@ -70,10 +74,10 @@ function buildRails(runs: Spot[][], W: WorldUniforms) {
     run.forEach((s) => {
       // three W-section rails: a real profile, so each catches the light separately
       const lo = rail.count;
-      for (const [o, h] of RAIL) rail.vert([s.x + s.nx * o, s.z + h, -(s.y + s.ny * o)], [s.nx, 0, -s.ny], s.run, h, { aB: [s.run, h] });
-      rail.vert([s.x - s.nx * 0.04, s.z + 1.02, -(s.y - s.ny * 0.04)], [0, 1, 0], s.run, 1.02, { aB: [s.run, 1.1] });
-      rail.vert([s.x - s.nx * 0.04, s.z - 0.2, -(s.y - s.ny * 0.04)], [-s.nx, 0, s.ny], s.run, 0, { aB: [s.run, 1.1] });
-      const m = RAIL.length + 2;
+      for (const [o, h] of shape) rail.vert([s.x + s.nx * o, s.z + h, -(s.y + s.ny * o)], [s.nx, 0, -s.ny], s.run, h, { aB: [s.run, h] });
+      rail.vert([s.x - s.nx * back, s.z + shape[shape.length - 1][1], -(s.y - s.ny * back)], [0, 1, 0], s.run, 1.02, { aB: [s.run, 1.1] });
+      rail.vert([s.x - s.nx * back, s.z - 0.2, -(s.y - s.ny * back)], [-s.nx, 0, s.ny], s.run, 0, { aB: [s.run, 1.1] });
+      const m = shape.length + 2;
       if (prev >= 0) for (let j = 0; j + 1 < m; j++) rail.quad(prev + j, prev + j + 1, lo + j + 1, lo + j);
       prev = lo;
       if (s.fence) {
@@ -92,7 +96,12 @@ function buildRails(runs: Spot[][], W: WorldUniforms) {
     vertexPars: `attribute vec2 aB; varying vec2 vB;`,
     vertex: `vB = aB;`,
     fragmentPars: `varying vec2 vB;`,
-    color: `{ vec4 n = texture2D(uNoise, vec2(vB.x * 0.05, vB.y * 0.4)), sc = texture2D(uNoise, vec2(vB.x * 0.013, vB.y * 1.7));
+    color: blocks ? `{ vec4 n = texture2D(uNoise, vec2(vB.x * 0.06, vB.y * 0.35)), sc = texture2D(uNoise, vec2(vB.x * 0.013, vB.y * 1.7));
+      float w = fwidth(vB.x), joint = 1.0 - smoothstep(0.004, 0.004 + w * 0.3, abs(fract(vB.x / 4.0 + 0.5) - 0.5));
+      vec3 col = vec3(0.5, 0.49, 0.47) * (0.72 + 0.4 * n.g) * mix(vec3(1.0), grain(4, vB * 0.5), 0.6);
+      col = mix(col, vec3(0.05), 0.5 * smoothstep(0.62, 0.8, sc.g) * smoothstep(0.9, 0.5, vB.y));
+      col *= (1.0 - 0.6 * joint) * (0.55 + 0.45 * smoothstep(0.0, 0.3, vB.y));
+      diffuseColor.rgb = col * mix(1.0, 0.75, uWet); }` : `{ vec4 n = texture2D(uNoise, vec2(vB.x * 0.05, vB.y * 0.4)), sc = texture2D(uNoise, vec2(vB.x * 0.013, vB.y * 1.7));
       float w = fwidth(vB.x), post = 1.0 - smoothstep(0.05, 0.05 + w, abs(fract(vB.x / 2.0) - 0.5) * 2.0);
       vec3 col = vec3(0.62, 0.6, 0.565) * (0.74 + 0.36 * n.g);
       col = mix(col, vec3(0.055), 0.55 * smoothstep(0.62, 0.8, sc.g) * step(vB.y, 1.05)); // scrapes
@@ -216,7 +225,10 @@ export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniform
   const runs = walkBarriers(c);
   mark(c, runs, stands);
   markImpact(c, runs);
-  group.add(buildRails(runs, W));
+  // measured walls round a car park: concrete blocks with a fence on top all the way
+  const blocks = !!c.file.own;
+  if (blocks) for (const run of runs) for (const s of run) s.fence = true;
+  group.add(buildRails(runs, W, blocks));
 
   // --- impact walls and boards
   const tyres = cushionOf(c.file.key).kind === "tyres";
@@ -244,11 +256,11 @@ export function buildFurniture(c: CircuitModel, info: TrackInfo, W: WorldUniform
     for (let i = 0; i + 2 < run.length; i += 2) {
       const a = run[i], b = run[i + 2], block = Math.floor(a.run / 72);
       const h = Math.abs(Math.sin(block * 91.7 + run[0].x * 0.13) * 43758.5) % 1;
-      if (h > 0.5 || a.hit || run[i + 1].hit || b.hit || a.edge > 40 || a.nx * b.nx + a.ny * b.ny < 0.97) continue;
+      if (h > (blocks ? 0.72 : 0.5) || a.hit || run[i + 1].hit || b.hit || a.edge > 40 || a.nx * b.nx + a.ny * b.ny < 0.97) continue;
       const L = Math.hypot(b.x - a.x, b.y - a.y);
       if (L < 5 || Math.abs(b.z - a.z) > 0.9) continue;
       const [bg, fg, bar] = styles[(block * 7 + Math.floor(h * 40)) % styles.length], text = boards[(block * 3 + Math.floor(h * 90)) % boards.length];
-      const s = signs.make(text, bg, fg, 8, bar), flip = (b.x - a.x) * -a.ny + (b.y - a.y) * a.nx < 0, l = flip ? b : a, r = flip ? a : b, o = 0.2;
+      const s = signs.make(text, bg, fg, 8, bar), flip = (b.x - a.x) * -a.ny + (b.y - a.y) * a.nx < 0, l = flip ? b : a, r = flip ? a : b, o = blocks ? 0.34 : 0.2;
       const q = (k: Spot, hh: number) => [k.x + a.nx * o, k.z + hh, -(k.y + a.ny * o)];
       signs.patch([q(l, 0.06), q(r, 0.06), q(r, 1.05), q(l, 1.05)], [a.nx, 0, -a.ny], s);
     }

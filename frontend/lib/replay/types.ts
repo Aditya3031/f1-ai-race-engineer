@@ -84,10 +84,14 @@ export interface CircuitFile {
   pit_z_cm: number[] | null;
   terrain: { n: number; size_m: number; centre_m: [number, number]; z_dm: number[] };
   buildings: { k: "building" | "house" | "grandstand" | "pit"; p: number[]; h: number | null; n?: string; /** the road runs underneath: 1 a building, 2 a bridge */ o?: 1 | 2 }[];
-  areas: { k: "wood" | "scrub" | "water" | "gravel" | "paved" | "grass" | "farmland" | "urban" | "city" | "sea"; p: number[] }[];
+  areas: { k: "wood" | "scrub" | "water" | "gravel" | "paved" | "grass" | "farmland" | "urban" | "city" | "sea" | /** seen on an aerial photograph, painted last and in this order */ "lawn" | "tarmac"; p: number[] }[];
   lines: { k: "barrier" | "raceway" | "kart" | "major" | "road" | "minor" | "track"; p: number[]; w?: number; b?: number }[];
   accuracy: { map_match_median_m: number; map_match_p90_m: number; width_source: "satellite" | "nominal"; line_to_centre_median_m?: number; roadside?: { share: number; rows: number; fir?: number } };
   credits: string[];
+  /** trees seen on an aerial photograph: x, y, height (all in dm), 1 for a palm */
+  trees?: number[];
+  /** the circuit has surroundings of its own under /replay/places; x0 y0 x1 y1 of its ground pictures, m */
+  own?: { ground: [number, number, number, number]; paint: [number, number, number, number] };
 }
 
 export interface RaceIndexEntry { year: number; round: number; event_name: string; circuit: number; circuit_name: string; laps: number; winner: string | null; wet: boolean }

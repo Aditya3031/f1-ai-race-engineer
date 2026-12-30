@@ -104,7 +104,7 @@ export const PLACES: Record<number, Place> = {
   144: { names: ["BAKU", "AZERBAIJAN", "BAKU CITY CIRCUIT"], flag: "azerbaijan", kerbs: RW, boards: two("#1c7fae", "#c21a22"), pit: 9 },
   149: { names: ["JEDDAH", "SAUDI ARABIA", "JEDDAH CORNICHE CIRCUIT"], flag: "saudi", kerbs: ["#1c7a45", WHITE], boards: two("#0f6b3c", "#14161a"), pit: 13 },
   150: { names: ["LUSAIL", "QATAR", "DOHA"], flag: "qatar", kerbs: ["#7a1230", WHITE], boards: two("#7a1230", "#14161a"), pit: 13 },
-  151: { names: ["MIAMI", "FLORIDA", "MIAMI GARDENS"], flag: "usa", kerbs: ["#1f9fae", "#e8638c"], boards: two("#1f9fae", "#e8638c"), biome: "tropical", pit: 12 },
+  151: { names: ["MIAMI", "FLORIDA", "MIAMI GARDENS"], flag: "usa", kerbs: [RED, WHITE], boards: two("#1f9fae", "#e8638c"), biome: "tropical", pit: 12 },
   152: { names: ["LAS VEGAS", "NEVADA", "LAS VEGAS STRIP CIRCUIT"], flag: "usa", kerbs: RW, boards: two("#c21a52", "#14161a"), biome: "desert", pit: 14 },
   153: { names: ["MADRID", "MADRING", "ESPAÑA"], flag: "spain", kerbs: RW, boards: spain, pit: 13 },
   1001: { names: ["REIMS", "GUEUX", "CHAMPAGNE"], flag: "france", kerbs: RW, boards: france, biome: "temperate", pit: 7 },

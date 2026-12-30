@@ -7,6 +7,10 @@ Read this first to continue the work. Kept up to date after every milestone.
 - **Waits for the owner:** accounts, paid hosting (the race server), payment.
 - **Design and phases:** [docs/GAME_ROADMAP.md](docs/GAME_ROADMAP.md). **History and measurements:** [docs/DEVLOG.md](docs/DEVLOG.md).
 
+## Circuits, one at a time
+
+Miami has its own surroundings (`frontend/components/replay/engine/own.ts`, data by `scripts/own_place.py` from measurements kept outside the repository). The owner judges it before the next circuit is begun. State and gaps: [CIRCUIT_ACCURACY_REPORT.md](CIRCUIT_ACCURACY_REPORT.md).
+
 ## Works now (checked by running it)
 
 | Part | State |

@@ -4,9 +4,9 @@ First audit, 30 December 2026. Numbers are read from the circuit files; "off the
 
 ## What is wrong, biggest first
 
-1. **Surroundings are generic.** No circuit has its landmarks modelled: no Hard Rock Stadium, no Sakhir tower, no Monaco casino or harbour front as such. Buildings are plain blocks on mapped outlines.
+1. **Surroundings are generic** everywhere except Miami: no Sakhir tower, no Monaco casino or harbour front as such. Buildings are plain blocks on mapped outlines.
 2. **Run-off paint, gravel and barriers are modelled by rule**, not placed from pictures of the real circuit.
-3. **Width is assumed** (one constant width) on 13 of the modern circuits and on 51 historic ones.
+3. **Width is assumed** (one constant width) on 12 of the modern circuits and on 51 historic ones.
 4. **Kerbs** follow a rule from the corner shape; their colours are per circuit but positions are not checked.
 5. Not audited yet: banking, corner radii one by one, pit entry and exit, grandstand positions, light.
 
@@ -39,13 +39,19 @@ The layout itself is the strong part: it comes from positions of real cars or fr
 | Baku | 5987 | 1.9 | **assumed** | 12.0 / 12.0 / 12.0 |
 | Jeddah | 6145 | 2.7 | **assumed** | 12.0 / 12.0 / 12.0 |
 | Lusail | 5405 | 2.1 | **assumed** | 12.0 / 12.0 / 12.0 |
-| Miami | 5375 | 2.4 | **assumed** | 13.5 / 13.5 / 13.5 |
+| Miami | 5375 | 2.4 | measured on an aerial photograph | 10.4 / 13.8 / 17.5 |
 | Las Vegas | 6190 | 2.1 | **assumed** | 13.0 / 13.0 / 13.0 |
 | Madring | 5382 | 2.0 | **assumed** | 12.0 / 12.0 / 12.0 |
 
 The other 51 historic circuits all have an assumed width.
 
-## Miami, checked closely (Blender trial, not in the game yet)
+## Miami, checked closely
+
+In the game since 30 December 2026: road edges, walls, run-off paint, grass and tarmac, ground colour and 6,700 tree positions come from the aerial photograph; stadium, motorway, marina, beach club and footbridges from the Blender scene.
+
+Approximate, not measured: which way and how deep the grandstands stand (which corners have one is known), yachts, both clubs, the wall between painted areas (3.2 m off the road edge), tree heights, kerb lengths (by the game's rule), boards. The pit building stands on its mapped outline but has the game's own garages. The game's lap is 0.7 % shorter than the official one. The height survey showed trees and roofs as hills; they were levelled. Waits for the owner's verdict before the next circuit.
+
+The table below is the comparison from the trial; "game file" is the state before it.
 
 | | Real | Game file | Blender trial |
 |---|---|---|---|

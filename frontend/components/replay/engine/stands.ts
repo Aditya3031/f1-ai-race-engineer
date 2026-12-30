@@ -12,9 +12,10 @@ import { FIN, frame, type P3, type Yard } from "./works";
 const ROOF: Record<number, (name: string) => "flat" | "tent" | null> = {
   7: (n) => (/F1|Endurance|Silver/.test(n) ? "flat" : null),
   14: (n) => (n === "M" ? "flat" : null),
+  151: (n) => (/Start/.test(n) ? "flat" : null),
   63: (n) => (/Main|Batelco|Turn|Victory/.test(n) ? "tent" : null),
 };
-const SEATS: Record<number, string[]> = { 7: ["#23406f", "#c8322a", "#d9b53a"], 14: ["#1e6b3a", "#d8b62c", "#2c56a0"], 63: ["#a5242c", "#d9d4c8", "#8e8a80"] };
+const SEATS: Record<number, string[]> = { 7: ["#23406f", "#c8322a", "#d9b53a"], 14: ["#1e6b3a", "#d8b62c", "#2c56a0"], 151: ["#0f7f8c", "#d9d9d6", "#0f7f8c"], 63: ["#a5242c", "#d9d4c8", "#8e8a80"] };
 
 export function buildStands(c: CircuitModel, yard: Yard, rows: Rows, signs: Signs, boards: string[], blockers: Scenery["blockers"], crowd: boolean, night: boolean) {
   const tops: [number, number, number][] = []; // how high it stands, every few metres, for camera sightlines

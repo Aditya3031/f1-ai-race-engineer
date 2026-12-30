@@ -1,6 +1,7 @@
 /** Terrain, verges, run-off and water, painted from OpenStreetMap areas. */
 import * as THREE from "three";
 import { rng, smoothstep, type CircuitModel } from "@/lib/replay/circuit";
+import { OWN_COLOUR, OWN_PARS, ownUniforms, type Own } from "./own";
 import { Builder, liteTier, worldify, type WorldUniforms } from "./shared";
 
 /** Land cover rasterised to a texture: R gravel, G paved, B woodland floor, A distance-to-track mask. */
@@ -29,6 +30,7 @@ export function classMap(c: CircuitModel, size: number, W: WorldUniforms): THREE
   };
   const order: [string, string][] = [["city", "#00ff00"], ["wood", "#0000ff"], ["scrub", "#000090"], ["urban", "#004800"], ["grass", "#000000"], ["paved", "#00ff00"], ["gravel", "#ff0000"]];
   for (const [k, col] of order) for (const a of c.file.areas) if (a.k === k) poly(a.p, col);
+  for (const a of c.file.areas) if (a.k === "lawn" || a.k === "tarmac") poly(a.p, a.k === "lawn" ? "#000000" : "#00ff00");
   g.lineCap = g.lineJoin = "round";
   const widths: Record<string, number> = { raceway: 10, kart: 7, major: 9, road: 6, minor: 4, track: 2.6 };
   for (const l of c.file.lines) {
@@ -85,7 +87,7 @@ const BASE: Record<string, { a: string; b: string; dry: string; wood: string; bu
   desert: { a: "#a5957c", b: "#b6a68d", dry: "#96836a", wood: "#7d7a50", bump: 0.5 },
 };
 
-export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
+export function groundMaterial(c: CircuitModel, W: WorldUniforms, own: Own | null = null) {
   const pal = BASE[c.biome];
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   return worldify(mat, W, {
@@ -97,10 +99,11 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
       uBump: { value: pal.bump },
       uCity: { value: c.file.areas.some((a) => a.k === "city") ? 1 : 0 },
       uDesert: { value: c.biome === "desert" ? 1 : 0 },
+      ...(own ? ownUniforms(own) : {}),
     },
     vertexPars: `attribute vec2 aMow; varying vec2 vMow;`,
     vertex: `vMow = aMow;`,
-    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert, uCity; varying vec2 vMow; float gPave, gGrav, gDist, gWet, gRake;`,
+    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert, uCity; varying vec2 vMow; float gPave, gGrav, gDist, gWet, gRake; ${own ? OWN_PARS : ""}`,
     color: `
       vec2 q = vW.xz;
       gDist = length(vW - cameraPosition);
@@ -131,6 +134,7 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
             float clump = c1 * 0.75 * (1.0 - smoothstep(40.0, 160.0, gDist)) + c2 * 0.8 + c3 * 0.45;
             // fields beyond the circuit: each cut at its own time and in its own direction, hedges between them
             float wild = (1.0 - smoothstep(0.12, 0.42, cls.a)) * (1.0 - smoothstep(0.2, 0.5, cls.b));
+            ${own ? "wild = 0.0; // no farm fields round a circuit in a city" : ""}
             if (wild > 0.01) {
               vec2 f = q / 145.0 + (n1.rg - 0.5) * 0.5, id = floor(f), fr = fract(f), best = vec2(0.0); float d1 = 9.0, d2 = 9.0;
               for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -170,6 +174,7 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms) {
       }
       // between the blades it is darker than on top of them
       if (uPlan < 0.5 && uLawn.y > 0.0 && uDesert < 0.5) col *= 1.0 - 0.3 * open * (1.0 - smoothstep(0.6, 1.0, cls.b)) * (1.0 - smoothstep(uLawn.y * 0.12, uLawn.y * 0.8, gDist * uLawn.x));
+      ${own ? OWN_COLOUR : ""}
       gWet = uWet * (1.0 - 0.3 * gGrav);
       col *= mix(1.0, 0.58, gWet);
       diffuseColor.rgb = col;`,

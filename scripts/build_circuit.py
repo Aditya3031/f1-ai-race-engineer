@@ -29,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 import requests
+from scipy.interpolate import CubicSpline
 from scipy.ndimage import gaussian_filter1d, map_coordinates
 from scipy.spatial import cKDTree
 
@@ -142,8 +143,10 @@ def measured_line(feeds: RaceFeeds, windows: list[tuple[float, float]], line_tim
         gap = np.abs(np.array(near) - k)
         mixed[k] = (np.minimum(gap, n - gap) * STEP > 80).any() and abs(np.dot(*(np.roll(line, -1, 0) - line)[[k, near[int(np.argmax(np.minimum(gap, n - gap)))]]])) < 0.9 * STEP**2
     if mixed.any() and not mixed.all():
+        # the average along the road has carried the other level some way out on both sides
+        mixed = np.max([np.roll(mixed, k) for k in range(-14, 15)], axis=0)
         good = np.flatnonzero(~mixed)
-        z = np.interp(np.arange(n), good, z[good], period=n)
+        z = CubicSpline(np.r_[good[-6:] - n, good, good[:6] + n], np.r_[z[good[-6:]], z[good], z[good[:6]]])(np.arange(n))
         print(f"  road crosses itself: heights bridged over {mixed.sum() * STEP:.0f} m")
     z = smooth(z, 12.0, True)
     if mixed.any():
@@ -395,6 +398,38 @@ def rings(el: dict) -> list[list[dict]]:
     return out
 
 
+def beside(centre: np.ndarray, reach: float = 17.0) -> tuple[np.ndarray, np.ndarray]:
+    """Where another part of the lap runs alongside at the same height: how far to the left its middle is (nan: nowhere), and which station."""
+    n, nrm = len(centre), normals(centre, True)
+    lat, who = np.full(n, np.nan), np.full(n, -1)
+    for i, near in enumerate(cKDTree(centre[:, :2]).query_ball_point(centre[:, :2], reach)):
+        near = [j for j in near if min((i - j) % n, (j - i) % n) * STEP > 90 and abs(nrm[i] @ nrm[j]) > 0.9
+                and (centre.shape[1] < 3 or abs(centre[i, 2] - centre[j, 2]) < 2.5)]
+        if near:
+            r = centre[near, :2] - centre[i, :2]
+            j = int(np.argmin((r**2).sum(1)))
+            lat[i], who[i] = r[j] @ nrm[i], near[j]
+    return lat, who
+
+
+def move_apart(centre: np.ndarray, wl: np.ndarray, wr: np.ndarray, need: float = 13.2) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+    """Two parts of the lap on the two roadways of one avenue: room for a barrier between them. Their widths are nominal, the roadways are real."""
+    centre, wl, wr = centre.copy(), wl.copy(), wr.copy()
+    lat, _ = beside(centre)
+    on = np.isfinite(lat)
+    if on.sum() * STEP < 60:                          # a crossing, not an avenue
+        return centre, wl, wr, 0
+    for _ in range(10):
+        push = np.where(np.isfinite(lat), -np.sign(lat) * np.clip(need - np.abs(lat), 0, None) / 2, 0.0)
+        centre[:, :2] += smooth(push, 8, True)[:, None] * normals(centre, True)
+        lat, _ = beside(centre)
+    on = np.isfinite(lat)
+    half = np.abs(np.where(on, lat, 99.0)) / 2 - 0.6
+    wl = np.where(on & (lat > 0), np.minimum(wl, half), wl)
+    wr = np.where(on & (lat < 0), np.minimum(wr, half), wr)
+    return centre, smooth(wl, 4, True), smooth(wr, 4, True), int(on.sum())
+
+
 def street_walls(centre: np.ndarray, wl: np.ndarray, wr: np.ndarray, pit: np.ndarray | None, gap: float) -> list[np.ndarray]:
     """Walls along both sides of the road, with room to run wide outside slow corners and an opening where the pit lane passes."""
     n, nrm = len(centre), normals(centre, True)
@@ -402,6 +437,7 @@ def street_walls(centre: np.ndarray, wl: np.ndarray, wr: np.ndarray, pit: np.nda
     k = smooth(np.gradient(np.unwrap(np.arctan2(d[:, 1], d[:, 0]))) / STEP, 8, True)
     k[:12], k[-12:] = k[12], k[-12]
     tree, out = cKDTree(centre), []
+    lat, who = beside(centre)
     pits = cKDTree(pit[:, :2]) if pit is not None else None
     for side, w in ((1, wl), (-1, wr)):
         # outside of a bend: the car leaves the road there, a little after the apex
@@ -409,9 +445,12 @@ def street_walls(centre: np.ndarray, wl: np.ndarray, wr: np.ndarray, pit: np.nda
         off = w + gap + smooth(gaussian_max(np.clip((out_k - 0.008) * 260, 0, min(7.0, gap * 2.6)), 6), 14, True)
         inner = np.clip(side * k, 0, None)
         off = np.minimum(off, np.where(inner > 0.004, np.maximum(w + 0.6, 0.85 / np.maximum(inner, 1e-6)), 1e9))
+        shared = side * lat > 0                               # one barrier between two roadways, built once
+        off = np.where(shared, np.minimum(off, np.abs(lat) / 2), off)
         p = centre + side * off[:, None] * nrm
         dist, j = tree.query(p)
         ok = dist > np.where(side > 0, wl, wr)[j] + 0.45      # another piece of road runs here
+        ok &= ~(shared & (who < np.arange(n)))
         if pits is not None:
             ok &= pits.query(p)[0] > 5.6
         start = int(np.flatnonzero(~ok)[0]) if (~ok).any() else 0
@@ -521,7 +560,10 @@ def track_edges(line: np.ndarray, tum: str | None, cache: Path, wide: float = 13
             grow = lambda w, need: smooth(np.maximum(w, gaussian_max(need)), 10, True)  # noqa: E731
             wl2, wr2 = grow(wl, need_l), grow(wr, need_r)
             widened = float(((wl2 - wl > 0.5) | (wr2 - wr > 0.5)).mean())
-            z = line[cKDTree(line[:, :2]).query(centre)[1], 2]
+            # the nearest point of the same part of the lap: under a bridge the nearest of all may be the other road
+            dist, near = cKDTree(line[:, :2]).query(centre, k=24)
+            gap = np.abs(near - (np.arange(len(centre)) * len(line) / len(centre))[:, None])
+            z = line[near[np.arange(len(centre)), np.argmin(dist + 1e3 * (np.minimum(gap, len(line) - gap) > 120), 1)], 2]
             info = {"width_source": "satellite", "line_to_centre_median_m": round(med, 2), "widened_share": round(widened, 3)}
             return np.column_stack([centre, smooth(z, 8, True)]), wl2, wr2, info
     # No survey of the width: a road of the usual width, its middle where the map has it.
@@ -654,6 +696,19 @@ def dress(name: str, key: str, geo: Geo, elements: list[dict], line: np.ndarray,
     local = lambda en: (en - T) @ R  # noqa: E731  ENU -> F1 frame (metres)
 
     centre, wl, wr, info = edges or track_edges(line, tum, cache, WIDTH.get(name, 13.0), [local(w) for w in race])
+    centre, wl, wr, moved = move_apart(centre, wl, wr) if not edges else (centre, wl, wr, 0)
+    if moved:
+        print(f"  two parts of the lap side by side for {moved * STEP / 2:.0f} m: moved apart, a barrier between them")
+        # the driven line keeps to its own roadway
+        d, j = cKDTree(centre[:, :2]).query(line[:, :2])
+        same = np.round(np.arange(len(line)) * len(centre) / len(line)).astype(int) % len(centre)
+        far = np.isfinite(beside(centre)[0])[same]
+        nrm = normals(centre, True)
+        for i in np.flatnonzero(far):
+            near = [(same[i] + q) % len(centre) for q in range(-12, 13)]
+            k = near[int(np.argmin(((centre[near, :2] - line[i, :2]) ** 2).sum(1)))]
+            a = (line[i, :2] - centre[k, :2]) @ nrm[k]
+            line[i, :2] += (np.clip(a, 1.3 - wr[k], wl[k] - 1.3) - a) * nrm[k]
     tree = cKDTree(line[:, :2])
 
     if pit is not None and not lane_known:

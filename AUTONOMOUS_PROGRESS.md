@@ -3,8 +3,8 @@
 Read this first to continue the work. Kept up to date after every milestone.
 
 - **Branch:** `race-replay-3d`. State of every part: [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
-- **Live site:** the branch `main`. Pushing to it publishes. Circuits may go out as they are finished; anything else needs the owner's yes.
-- **Waits for the owner, do not start alone** (decided 28 Dec 2026): publishing, hosting the race server, anything with accounts or payment. Building and testing on this computer goes on.
+- **Live site:** the branch `main`. Pushing to it publishes. The owner wants finished, tested game changes published without being asked (30 December 2026).
+- **Waits for the owner:** accounts, paid hosting (the race server), payment.
 - **Design and phases:** [docs/GAME_ROADMAP.md](docs/GAME_ROADMAP.md). **History and measurements:** [docs/DEVLOG.md](docs/DEVLOG.md).
 
 ## Works now (checked by running it)

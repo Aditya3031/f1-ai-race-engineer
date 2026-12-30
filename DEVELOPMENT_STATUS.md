@@ -27,7 +27,7 @@ Less exact than the rest:
 - From old drawings, because the road is gone: the far half of Aintree, Riverside, Caesars Palace, Dallas, part of Detroit. AVUS has no banking. Monsanto is 8 % short.
 - Modelled: many pit lanes and roadside trees of the past circuits.
 
-Open: computer drivers still collide in hairpins and chicanes (Spielberg, Singapore, Baku, Hockenheim, Portimão).
+Open: computer drivers still collide in some hairpins (Spielberg; Hockenheim and Portimão not looked at again).
 Rarely, a player who comes back into an online race sees the own car almost a metre off for a moment; the version before does the same.
 
 ## Steering and cameras (30 December 2026)
@@ -39,6 +39,18 @@ Rarely, a player who comes back into an online race sees the own car almost a me
 | Chase cameras | About as calm as before |
 
 Not checked: how it feels to a person, with keys, controller or wheel.
+
+## Why computer drivers crashed (30 December 2026)
+
+| Fault | State |
+|---|---|
+| Baku: the two directions of the shore avenue lay on top of each other for 350 m, cars met head on | Fixed: side by side with a barrier between |
+| A step of 5 to 13 cm in the road just after the finish line at Spielberg, Austin, Sakhir, Monaco and three past circuits, which threw cars into a spin | Fixed |
+| The line passed 65 cm from walls | Fixed: 40 cm more room; at most 0.3 s a lap slower |
+| Suzuka: a dip of 1.5 m on the bridge | Fixed |
+
+Parts lost in short races of eight cars: Baku 17 before, 0 now; Monaco 7 before, 0 now. A lap on each of the 77 circuits: nobody off the road, no wall touched.
+Open: at Spielberg the field still bumps into each other in the uphill hairpin on the first lap.
 
 ## Audit
 

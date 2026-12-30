@@ -341,7 +341,7 @@ function levelHairpins(p: Path, left: Float32Array, right: Float32Array) {
   const open = smoothLoop(Float32Array.from(k, (c, i) => Math.min(1, Math.max(0, (1 - Math.abs(c) * ((c > 0 ? left[i] : right[i]) + 1)) / 0.55))), 2);
   const rise = Float64Array.from(z, (h, i) => z[(i + 1) % n] - h), next = rise.map((d, i) => d * open[i]);
   for (let i = 0; i < n; i++) {
-    const lost = rise[i] - next[i];
+    const lost = rise[i] * (1 - open[i]); // from the survey, not from what has been shared out already: what goes missing is a step at the end
     if (Math.abs(lost) < 1e-6) continue;
     let sum = 0;
     for (let j = -W; j <= W; j++) sum += open[(i + j + n) % n] * (W + 1 - Math.abs(j));

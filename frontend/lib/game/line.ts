@@ -31,7 +31,7 @@ const PEAK = 2.2;
 
 /** How near a wall lets the middle of the car come, metres left and right of the middle of the road: half a car and a hand's breadth. */
 function wallRoom(c: CircuitModel): [Float32Array, Float32Array] {
-  const n = c.centre.n, out: [Float32Array, Float32Array] = [new Float32Array(n).fill(99), new Float32Array(n).fill(99)], NEAR = 1.55;
+  const n = c.centre.n, out: [Float32Array, Float32Array] = [new Float32Array(n).fill(99), new Float32Array(n).fill(99)], NEAR = 1.95;
   for (const run of walkBarriers(c)) for (const s of run) {
     if (s.edge > 3) continue;
     const side = out[s.lat > 0 ? 0 : 1], at = Math.abs(s.lat) - NEAR;

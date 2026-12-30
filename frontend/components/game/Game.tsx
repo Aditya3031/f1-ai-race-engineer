@@ -5,6 +5,7 @@ import { Audio } from "@/components/replay/engine/audio";
 import { guessQuality, QUALITY, type QualityName } from "@/components/replay/engine/quality";
 import { breathe } from "@/components/replay/engine/world";
 import { circuitFacts } from "@/lib/game/circuits";
+import { creditsOf } from "@/lib/replay/places";
 import { loadTrack } from "@/lib/game/load";
 import { assists, epochOf, setupOf, TURNS, type Options } from "@/lib/game/options";
 import { loadGhost, pacer, Recorder, saveGhost, type GhostLap } from "@/lib/game/ghost";
@@ -216,6 +217,7 @@ export function Loading({ options: o, leg, text, f }: { options: Options; leg: L
       <p className="mt-1 text-lg text-neutral-300">{c.place}, {c.country}{leg ? `. ${LEG_NAME[leg]}` : ""}</p>
       <p className="mt-6 text-neutral-400" role="status">{text}</p>
       <div className="mt-3 h-1 w-full max-w-md bg-white/15"><div className="h-full origin-left bg-signal transition-transform duration-300" style={{ transform: `scaleX(${f})` }} /></div>
+      <p className="mt-6 text-xs text-neutral-500">{creditsOf(o.circuit)}</p>
     </div>
   );
 }

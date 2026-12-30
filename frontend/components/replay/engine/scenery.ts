@@ -6,14 +6,14 @@
 import * as THREE from "three";
 import { rng, type CircuitModel } from "@/lib/replay/circuit";
 import { inside, ring, type Pt } from "@/lib/replay/barriers";
-import { placeOf } from "@/lib/replay/places";
+import { placeOf, TOWNS } from "@/lib/replay/places";
 import { Builder, worldify, type WorldUniforms } from "./shared";
 import type { Quality } from "./quality";
 import type { Lamp } from "./surfaces";
 import { Trees, type TreeSheets } from "./trees";
 import type { Manifest, TrackStatus } from "@/lib/replay/types";
 import type { TrackInfo } from "./track";
-import { buildOwn, type Own } from "./own";
+import { buildOwn, OWN_ABOVE, type Own } from "./own";
 import { buildFurniture } from "./furniture";
 import { dropPeople, Figures, Rows } from "./people";
 import { buildGantry, buildPits, garageFronts, setStartLights } from "./pits";
@@ -45,9 +45,25 @@ const area = (r: Pt[]) => r.reduce((s, a, i) => { const b = r[(i + 1) % r.length
 /** Height of the pit building: garages, then one glazed floor (two at Sakhir). */
 const pitHeight = (key: number) => placeOf(key).pit ?? 8.1;
 
-function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["blockers"], night: { value: number }, skip: { has(k: string): boolean }, houses: ReturnType<typeof pickHouses>) {
-  const b = new Builder({ aFace: 4 });
+/** In a town, a building whose height the map leaves out is taken to be as high as those around it that have one. */
+export function townHeight(c: CircuitModel) {
+  const town = TOWNS[c.file.key];
+  if (!town) return null;
+  const known: [number, number, number][] = [], at = (p: number[]): [number, number] => { let x = 0, y = 0; for (let i = 0; i < p.length; i += 2) { x += p[i]; y += p[i + 1]; } return [(x * 0.2) / p.length, (y * 0.2) / p.length]; };
+  for (const b of c.file.buildings) if (b.h && b.h > 3 && b.h < 45 && b.k !== "grandstand") known.push([...at(b.p), b.h]);
+  return (p: number[], S: number, seed: number) => {
+    const [x, y] = at(p), near: [number, number][] = [];
+    for (const [a, b, h] of known) { const d = (a - x) ** 2 + (b - y) ** 2; if (d < 62500) near.push([d, h]); }
+    near.sort((a, b) => a[0] - b[0]);
+    const five = near.slice(0, 5).map((n) => n[1]).sort((a, b) => a - b), usual = five.length > 2 ? five[five.length >> 1] * 0.9 : town.low;
+    return Math.min(usual * (0.8 + 0.4 * seed), S < 70 ? 4 : S < 160 ? 10 : 45);
+  };
+}
+
+function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["blockers"], night: { value: number }, skip: { has(k: string): boolean }, houses: ReturnType<typeof pickHouses>, own: Own | null) {
+  const b = new Builder({ aFace: 4, aRoof: 3 });
   const rand = rng(c.file.key * 31 + 5);
+  const usual = townHeight(c), town = TOWNS[c.file.key], tints = (town?.wall ?? []).map((t) => new THREE.Color(t).toArray());
   for (const [bi, item] of c.file.buildings.entries()) {
     if (item.k === "grandstand") continue;
     const r = ring(item.p);
@@ -57,7 +73,7 @@ function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["bl
     if (A < 0) r.reverse();
     const S = Math.abs(A);
     const seed = rand();
-    const h = item.h ?? (item.k === "pit" ? pitHeight(c.file.key) : item.k === "house" ? 5 + seed * 2 : S > 3000 ? 9 + seed * 3 : S > 400 ? 5.5 + seed * 3.5 : 3 + seed * 3);
+    const h = item.h ?? (item.k === "pit" ? pitHeight(c.file.key) : usual ? usual(item.p, S, seed) : item.k === "house" ? 5 + seed * 2 : S > 3000 ? 9 + seed * 3 : S > 400 ? 5.5 + seed * 3.5 : 3 + seed * 3);
     let lo = Infinity, hi = -Infinity, cx = 0, cy = 0;
     for (const [x, y] of r) {
       const g = c.ground(x, y);
@@ -83,7 +99,7 @@ function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["bl
       const nx = (d[1] - a[1]) / L, ny = -(d[0] - a[0]) / L;
       const face = kind === 2 ? 0 : kind;
       const n = [nx, 0, -ny];
-      const ex = { aFace: [face, seed, h, hi - lo] };
+      const ex = { aFace: [face, seed, h, hi - lo], ...(town ? { aRoof: tints[Math.floor(seed * 971) % tints.length] } : {}) };
       const v0 = b.vert([a[0], foot, -a[1]], n, run, foot - hi, ex);
       b.vert([d[0], foot, -d[1]], n, run + L, foot - hi, ex);
       b.vert([d[0], top, -d[1]], n, run + L, h, ex);
@@ -91,16 +107,16 @@ function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["bl
       b.quad(v0, v0 + 1, v0 + 2, v0 + 3);
       run += L;
     }
-    const base = b.count;
+    const base = b.count, seen = item.c === undefined ? null : new THREE.Color(item.c).toArray();
     const pts = r.map(([x, y]) => new THREE.Vector2(x, y));
-    for (const [x, y] of r) b.vert([x, top, -y], [0, 1, 0], x, y, { aFace: [3, seed, h, 0] });
+    for (const [x, y] of r) b.vert([x, top, -y], [0, 1, 0], x, y, { aFace: [3, seed, h, 0], ...(seen ? { aRoof: seen } : {}) });
     for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) b.tri(base + f[0], base + f[1], base + f[2]);
   }
   const mat = worldify(new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.FrontSide }), W, {
-    uniforms: { uNight: night },
-    vertexPars: `attribute vec4 aFace; varying vec4 vFace; varying vec2 vUvM;`,
-    vertex: `vFace = aFace; vUvM = uv;`,
-    fragmentPars: `varying vec4 vFace; varying vec2 vUvM; uniform float uNight; float bGlass; vec3 bGlow;
+    uniforms: { uNight: night, ...(own ? { uOwnG: { value: own.ground }, uOwnGR: { value: own.rects[0] } } : {}) },
+    vertexPars: `attribute vec4 aFace; attribute vec3 aRoof; varying vec4 vFace; varying vec3 vRoof; varying vec2 vUvM;`,
+    vertex: `vFace = aFace; vRoof = aRoof; vUvM = uv;`,
+    fragmentPars: `${own ? `uniform sampler2D uOwnG; uniform vec4 uOwnGR; ${OWN_ABOVE}` : ""} varying vec4 vFace; varying vec3 vRoof; varying vec2 vUvM; uniform float uNight; float bGlass; vec3 bGlow;
       float box1(float x, float a, float b, float w){ w = min(w, 0.45); float in1 = smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); return mix(in1, b - a, smoothstep(0.25, 0.45, w)); }
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
     color: `
@@ -110,12 +126,15 @@ function buildBuildings(c: CircuitModel, W: WorldUniforms, blockers: Scenery["bl
         vec3 wall = mix(vec3(0.52, 0.50, 0.47), vec3(0.68, 0.67, 0.65), fract(seed * 7.0));
         wall = mix(wall, vec3(0.30, 0.32, 0.35), step(0.72, seed));
         if (kind > 0.5 && kind < 1.5) wall = mix(vec3(0.62, 0.57, 0.50), vec3(0.50, 0.36, 0.28), step(0.6, fract(seed * 13.0)));
+        ${town ? "if (kind < 1.5) wall = vRoof * 0.92;" : ""}
         vec3 col = wall * (0.82 + 0.3 * n.r);
         if (kind > 2.5) {
           col = mix(vec3(0.27), vec3(0.42, 0.41, 0.40), fract(seed * 5.0)) * (0.75 + 0.4 * n.g);
           if (fract(seed * 11.0) > 0.72 && vFace.z < 6.5) col = vec3(0.36, 0.17, 0.12) * (0.7 + 0.5 * n.g);
+          if (vRoof.r + vRoof.g + vRoof.b > 0.0) col = vRoof * (0.78 + 0.4 * n.g);
+          ${own ? "{ vec4 a = above(vW.xz); col = mix(col, a.rgb * (0.86 + 0.28 * n.g), a.a); } // the roof itself, as photographed" : ""}
         } else if (u.y > 0.0) {
-          float st = kind > 0.5 ? 1.0 : seed < 0.34 ? 0.0 : seed < 0.72 ? 1.0 : 2.0;   // ribbon glazing, single windows, sheet-metal hall
+          float st = kind > 0.5 ? 1.0 : seed < ${town ? "0.2" : "0.34"} ? 0.0 : seed < ${town ? "1.5" : "0.72"} ? 1.0 : 2.0;   // ribbon glazing, single windows, sheet-metal hall
           float storey = st < 0.5 ? 3.6 : 3.1, bay = st < 0.5 ? 1.5 : mix(2.4, 3.4, fract(seed * 17.0));
           vec2 g = vec2(u.x / bay, u.y / storey), id = floor(g), f = fract(g), w = fwidth(g);
           float under = step(u.y + 0.7, vFace.z), far = clamp(w.x * 1.6, 0.0, 1.0);
@@ -234,7 +253,7 @@ export function buildScenery(c: CircuitModel, W: WorldUniforms, q: Quality, nigh
   const signs = new Signs(own ? 4096 : 2048);
   const figures = new Figures(), rows = new Rows();
   const fronts = garageFronts(c);
-  const houses = pickHouses(c), buildings = buildBuildings(c, W, blockers, dark, fronts, houses);
+  const houses = pickHouses(c), buildings = buildBuildings(c, W, blockers, dark, fronts, houses, own?.rim ? own : null);
   const before = blockers.length;
   const tops = buildStands(c, yard, rows, signs, boards, blockers, q.crowd, night);
   const stands = blockers.slice(before);

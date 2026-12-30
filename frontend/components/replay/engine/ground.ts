@@ -1,7 +1,8 @@
 /** Terrain, verges, run-off and water, painted from OpenStreetMap areas. */
 import * as THREE from "three";
 import { rng, smoothstep, type CircuitModel } from "@/lib/replay/circuit";
-import { OWN_COLOUR, OWN_PARS, ownUniforms, type Own } from "./own";
+import { TOWNS } from "@/lib/replay/places";
+import { ownColour, ownPars, ownUniforms, type Own } from "./own";
 import { Builder, liteTier, worldify, type WorldUniforms } from "./shared";
 
 /** Land cover rasterised to a texture: R gravel, G paved, B woodland floor, A distance-to-track mask. */
@@ -87,7 +88,8 @@ const BASE: Record<string, { a: string; b: string; dry: string; wood: string; bu
   desert: { a: "#a5957c", b: "#b6a68d", dry: "#96836a", wood: "#7d7a50", bump: 0.5 },
 };
 
-export function groundMaterial(c: CircuitModel, W: WorldUniforms, own: Own | null = null) {
+export function groundMaterial(c: CircuitModel, W: WorldUniforms, theirs: Own | null = null) {
+  const own = theirs?.ground ? theirs : null; // structures alone leave the land as it is
   const pal = BASE[c.biome];
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   return worldify(mat, W, {
@@ -103,7 +105,7 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms, own: Own | nul
     },
     vertexPars: `attribute vec2 aMow; varying vec2 vMow;`,
     vertex: `vMow = aMow;`,
-    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert, uCity; varying vec2 vMow; float gPave, gGrav, gDist, gWet, gRake; ${own ? OWN_PARS : ""}`,
+    fragmentPars: `uniform vec3 uA, uB, uDry, uWood; uniform float uBump, uDesert, uCity; varying vec2 vMow; float gPave, gGrav, gDist, gWet, gRake; ${own ? ownPars(own) : ""}`,
     color: `
       vec2 q = vW.xz;
       gDist = length(vW - cameraPosition);
@@ -134,7 +136,7 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms, own: Own | nul
             float clump = c1 * 0.75 * (1.0 - smoothstep(40.0, 160.0, gDist)) + c2 * 0.8 + c3 * 0.45;
             // fields beyond the circuit: each cut at its own time and in its own direction, hedges between them
             float wild = (1.0 - smoothstep(0.12, 0.42, cls.a)) * (1.0 - smoothstep(0.2, 0.5, cls.b));
-            ${own ? "wild = 0.0; // no farm fields round a circuit in a city" : ""}
+            ${(own && !own.rim) || TOWNS[c.file.key] ? "wild = 0.0; // no farm fields round a circuit in a city" : ""}
             if (wild > 0.01) {
               vec2 f = q / 145.0 + (n1.rg - 0.5) * 0.5, id = floor(f), fr = fract(f), best = vec2(0.0); float d1 = 9.0, d2 = 9.0;
               for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -174,7 +176,7 @@ export function groundMaterial(c: CircuitModel, W: WorldUniforms, own: Own | nul
       }
       // between the blades it is darker than on top of them
       if (uPlan < 0.5 && uLawn.y > 0.0 && uDesert < 0.5) col *= 1.0 - 0.3 * open * (1.0 - smoothstep(0.6, 1.0, cls.b)) * (1.0 - smoothstep(uLawn.y * 0.12, uLawn.y * 0.8, gDist * uLawn.x));
-      ${own ? OWN_COLOUR : ""}
+      ${own ? ownColour(own) : ""}
       gWet = uWet * (1.0 - 0.3 * gGrav);
       col *= mix(1.0, 0.58, gWet);
       diffuseColor.rgb = col;`,
@@ -237,7 +239,7 @@ export function buildGround(c: CircuitModel, mat: THREE.Material): THREE.Group {
 }
 
 /** Height of the sea in the circuit's own frame, whose zero is the lowest point of the road. */
-const seaLevel = (c: CircuitModel) => c.file.sea_m ?? -c.file.altitude_m;
+export const seaLevel = (c: CircuitModel) => c.file.sea_m ?? -c.file.altitude_m;
 
 /** Surveyed terrain outside the fine grid; past the survey's edge it only fades into haze. */
 function farLand(c: CircuitModel, mat: THREE.Material): THREE.Mesh {
@@ -299,7 +301,7 @@ function sheet(c: CircuitModel, W: WorldUniforms, kind: "water" | "sea"): THREE.
     const pts: THREE.Vector2[] = [];
     for (let i = 0; i < a.p.length - 2; i += 2) pts.push(new THREE.Vector2(a.p[i] / 10, a.p[i + 1] / 10));
     if (pts.length < 3) continue;
-    const lv = a.k === "sea" ? sea : pts.map((p) => c.ground(p.x, p.y)).sort((x, y) => x - y)[Math.floor(pts.length * 0.25)] + 0.25;
+    const lv = a.k === "sea" ? sea : a.z !== undefined ? a.z : pts.map((p) => c.ground(p.x, p.y)).sort((x, y) => x - y)[Math.floor(pts.length * 0.25)] + 0.25;
     const base = b.count;
     if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
     for (const p of pts) b.vert([p.x, lv, -p.y], [0, 1, 0]);

@@ -36,6 +36,7 @@ from scipy.spatial import cKDTree
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "backend"))
 from app.services import openf1  # noqa: E402
+from geo import Geo  # noqa: E402
 from app.services.replay import fusion, pitlane  # noqa: E402
 from app.services.replay.feeds import RaceFeeds  # noqa: E402
 
@@ -275,17 +276,6 @@ def upright(src: np.ndarray, dst: np.ndarray, reach: float = 1500.0) -> list[tup
 
 
 # --- open data -------------------------------------------------------------------
-
-class Geo:
-    def __init__(self, lat: float, lon: float):
-        self.lat, self.lon = lat, lon
-        self.kx, self.ky = 111412.84 * math.cos(math.radians(lat)) - 93.5 * math.cos(3 * math.radians(lat)), 111132.92 - 559.82 * math.cos(2 * math.radians(lat))
-
-    def enu(self, lat, lon) -> np.ndarray:
-        return np.column_stack([(np.asarray(lon) - self.lon) * self.kx, (np.asarray(lat) - self.lat) * self.ky])
-
-    def ll(self, e, n):
-        return self.lat + np.asarray(n) / self.ky, self.lon + np.asarray(e) / self.kx
 
 
 def fetch(url: str, cache: Path, name: str, **kw) -> bytes:

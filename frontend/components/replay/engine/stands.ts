@@ -110,16 +110,34 @@ export function buildStands(c: CircuitModel, yard: Yard, rows: Rows, signs: Sign
     const slope = (v: number) => zTop + 3.4 + ((v - back) / (front - back)) * 2.2;
     const [ua, ub] = wide((f0 + f1) / 2), bays = Math.max(1, Math.round((ub - ua) / 8));
     if (roof === "flat") {
-      const nu = Math.max(2, Math.round((ub - ua) / 12));
-      w.use("#dfe2e4", FIN.sheet, 0.45, 0.25).sheet(grid(nu, 6, (_, v) => slope(v) + 0.28));
-      w.use("#9aa0a6", FIN.sheet, 0.6, 0.1).sheet(grid(nu, 6, (_, v) => slope(v)), true);
+      // a curved stand's roof follows its curve: from the back edge to the front edge of the footprint at each place along it
+      const [ra, rb] = proj.reduce(([a, b], p) => [Math.min(a, p[0]), Math.max(b, p[0])], [1e9, -1e9]);
+      const tall = (at: number): Pt => {
+        const u = Math.min(rb - 0.3, Math.max(ra + 0.3, at)), cuts: number[] = [];
+        for (let i = 0; i < proj.length; i++) {
+          const p = proj[i], q = proj[(i + 1) % proj.length];
+          if (p[0] > u !== q[0] > u) cuts.push(p[1] + ((q[1] - p[1]) * (u - p[0])) / (q[0] - p[0]));
+        }
+        return cuts.length ? [Math.min(...cuts) - 0.4, Math.max(...cuts) + 1.6] : [back, front];
+      };
+      const ends = Array.from({ length: 9 }, (_, i) => tall(ra + ((rb - ra) * (i + 0.5)) / 9)), curved = ends.some(([b, f]) => f < front - 1.5 || b > back + 1.5);
+      const [la, lb] = curved ? [ra, rb] : [ua, ub], nu = Math.max(2, Math.round((lb - la) / (curved ? 4 : 12)));
+      const plate = (up: number): P3[][] => Array.from({ length: 7 }, (_, i) => Array.from({ length: nu + 1 }, (_, j) => {
+        const u = la - 0.6 + ((lb - la + 1.2) * j) / nu, [b, f] = tall(u), v = f + ((b - f) * i) / 6;
+        return F(u, slope(v) + up, v);
+      }));
+      const lid = (up: number) => (curved ? plate(up) : grid(nu, 6, (_, v) => slope(v) + up));
+      w.use("#dfe2e4", FIN.sheet, 0.45, 0.25).sheet(lid(0.28));
+      w.use("#9aa0a6", FIN.sheet, 0.6, 0.1).sheet(lid(0), true);
       // white fascia along the leading edge, with the circuit's name
       const [a, b] = wide(front);
-      w.use("#eef0f1", FIN.paint, 0.4).box(F, (a + b) / 2, slope(front) + 0.1, front, b - a + 1.4, 1.15, 0.22);
-      const s = signs.make(boards[0], "#eef0f1", "#1b2430", 8), m = Math.max(1, Math.floor((b - a) / 34));
+      w.use("#eef0f1", FIN.paint, 0.4);
+      if (curved) for (let j = 0; j < nu; j++) { const u = la + ((lb - la) * j) / nu, o = la + ((lb - la) * (j + 1)) / nu, f = tall(u)[1], g = tall(o)[1]; w.bar(F(u, slope(f) + 0.1, f), F(o, slope(g) + 0.1, g), 0.22, 1.15); }
+      else w.box(F, (a + b) / 2, slope(front) + 0.1, front, b - a + 1.4, 1.15, 0.22);
+      const s = signs.make(boards[0], "#eef0f1", "#1b2430", 8), m = curved ? 0 : Math.max(1, Math.floor((b - a) / 34));
       for (let i = 0; i < m; i++) signs.hang(F, s, a + ((i + 0.5) * (b - a)) / m - 3.4, slope(front) - 0.32, front + 0.13, 6.8);
       for (let i = 0; i <= bays; i++) {
-        const u = ua + ((ub - ua) * i) / bays;
+        const u = curved ? la + 0.5 + ((lb - la - 1) * i) / bays : ua + ((ub - ua) * i) / bays, [back, front] = curved ? tall(u) : [f0 - 0.4, f1 + 1.6];
         w.use("#e6e8ea", FIN.paint, 0.45, 0.3);
         w.bar(F(u, g0 - 1, back + 0.4), F(u, slope(back) + 0.1, back + 0.4), 0.36);
         w.bar(F(u, slope(back) - 0.25, back + 0.4), F(u, slope(front) - 0.2, front - 0.4), 0.22, 0.5);

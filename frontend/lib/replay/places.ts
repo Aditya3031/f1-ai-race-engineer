@@ -5,6 +5,21 @@
  */
 import type { Biome } from "./circuit";
 
+/** Circuits in the middle of a town: apartment blocks and offices line the road, not sheds and farm fields. Wall colours judged by eye. */
+export const TOWNS: Record<number, { wall: string[]; low: number }> = {
+  22: { wall: ["#e6d6b8", "#e3c39a", "#d9a07a", "#efe6d4", "#dcc7a6", "#d8b0a0"], low: 13 },
+  144: { wall: ["#d8c49c", "#cdb588", "#e2d5b8", "#c9b79a", "#dad2c2"], low: 11 },
+  61: { wall: ["#e4e5e3", "#c9cfd1", "#d9d4c8", "#b8c2c8", "#efeee9"], low: 12 },
+  152: { wall: ["#d9c8a8", "#cbb592", "#e3dac8", "#b99d80", "#d6d3cc"], low: 9 },
+  153: { wall: ["#dcd8cf", "#c7a58a", "#b8bcbd", "#e6e0d2"], low: 11 },
+  1026: { wall: ["#d9c3a0", "#c99f7c", "#e0d6c2", "#b98d72", "#cfc4b0"], low: 15 },
+  1033: { wall: ["#e4dccb", "#cfc3b2", "#d9b99a", "#bfc4c6"], low: 8 },
+  1036: { wall: ["#b9a48c", "#a8765a", "#c9c3b8", "#8f959a", "#d5cfc2"], low: 14 },
+  1046: { wall: ["#d8c3a2", "#c79c78", "#e2dac8", "#b9b2a4"], low: 12 },
+  1010: { wall: ["#e2dccd", "#cdb79a", "#d8d2c4", "#c99a7a"], low: 8 },
+  10: { wall: ["#d9d2c4", "#b98d74", "#c9c6bf", "#e2ddd2"], low: 7 },
+};
+
 export interface Place {
   /** painted on boards, the name of the circuit first */
   names: string[];
@@ -162,3 +177,19 @@ export const PLACES: Record<number, Place> = {
 const PLAIN: Place = { names: [], flag: "chequered", kerbs: RW, boards: plainBoards, tyres: true };
 export const placeOf = (key: number): Place => PLACES[key] ?? PLAIN;
 export const paints = { germany, france, usa, italy, spain, britain };
+
+const PHOTOS: [number[], string][] = [
+  [[6], "AGEA 2020 orthophoto, Regione Emilia-Romagna"],
+  [[9, 151, 152, 1003, 1014, 1017], "Aerial photograph: USGS National Agriculture Imagery Program (public domain)"],
+  [[15, 153, 1024, 1040], "PNOA aerial photographs © Instituto Geográfico Nacional de España (CC BY 4.0)"],
+  [[19], "Orthophoto: basemap.at (CC BY 4.0)"],
+  [[22, 1020, 1027, 1031, 1042], "BD ORTHO © IGN France (Licence Ouverte 2.0)"],
+  [[46, 1034, 1043], "Seamless photographs, Geospatial Information Authority of Japan"],
+  [[55], "Luchtfoto Beeldmateriaal Nederland, PDOK (CC BY 4.0)"],
+  [[1025], "© LGL Baden-Württemberg, dl-de/by-2-0"],
+  [[1029], "Orthophoto © Digitaal Vlaanderen (free reuse licence)"],
+  [[1050], "Orthophoto, Regione Toscana - Geoscopio (CC BY)"],
+  [[1052], "© GeoBasis-DE / LVermGeoRP, dl-de/by-2-0"],
+];
+/** Whose map and photograph a circuit is made from; the licences ask for this to be shown. */
+export const creditsOf = (key: number) => ["Map © OpenStreetMap contributors", ...PHOTOS.filter(([keys]) => keys.includes(key)).map(([, who]) => who)].join(". ");

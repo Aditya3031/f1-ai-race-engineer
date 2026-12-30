@@ -7,9 +7,19 @@ Read this first to continue the work. Kept up to date after every milestone.
 - **Waits for the owner:** accounts, paid hosting (the race server), payment.
 - **Design and phases:** [docs/GAME_ROADMAP.md](docs/GAME_ROADMAP.md). **History and measurements:** [docs/DEVLOG.md](docs/DEVLOG.md).
 
-## Circuits, one at a time
+## Circuits
 
-Miami has its own surroundings (`frontend/components/replay/engine/own.ts`, data by `scripts/own_place.py` from measurements kept outside the repository). The owner approved it on 30 December 2026. Next are Bahrain and Monaco, once the car mechanics are done. State and gaps: [CIRCUIT_ACCURACY_REPORT.md](CIRCUIT_ACCURACY_REPORT.md).
+All 77 went through a second pass on 30 December 2026: the road measured on official aerial photographs where a free one exists (22), otherwise set on the mapped road; ground, paint and trees from the photograph; water, woods and buildings from the map; landmarks built in Blender for 19. What is measured and what is not, circuit by circuit: [CIRCUIT_ACCURACY_REPORT.md](CIRCUIT_ACCURACY_REPORT.md); sources: [CIRCUIT_REFERENCE_DATA.md](CIRCUIT_REFERENCE_DATA.md).
+
+Order of the scripts for one circuit:
+
+1. `scripts/build_circuit.py` or, for the past, `scripts/build_historic.py`: the raw circuit.
+2. `scripts/photos.py KEY`, then `scripts/photo_place.py KEY`; without a photograph `scripts/parts.py KEY`. `photo_place.py KEY --dry --edges out.npz` only measures the road's edges.
+3. `scripts/refit_facts.py COMMIT`: carries grid, sector lines and DRS zones over from the roads of that commit, and writes the table of the game.
+4. `node server/build.mjs run scripts/game/outlines.ts`: the little maps of the menu.
+5. `pitway.ts`, `ledges.ts` and `race.ts` in `scripts/game` for the changed circuits.
+
+The Blender scenes and the photographs are kept outside the repository. Miami was approved by the owner and stays as it is; the others wait for a look by a person.
 
 ## Works now (checked by running it)
 

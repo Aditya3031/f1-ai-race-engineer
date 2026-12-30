@@ -131,6 +131,8 @@ def straights(f: dict) -> list[list[int]]:
 
 def pole(f: dict) -> int:
     """Pole stands on the racing line: which side of the middle that is, +1 left."""
+    if "poleSide" in f:                                                 # settled: the line can pass right over the middle
+        return f["poleSide"]
     c = json.loads(gzip.decompress((REPO / "frontend/public/replay/circuits" / f"{f['key']}.json.gz").read_bytes()))
     p, q = (list(zip(c[k][::2], c[k][1::2])) for k in ("centre_cm", "line_cm"))
     i = int(f["gridS"] / f["length"] * len(p)) % len(p)

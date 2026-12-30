@@ -7,13 +7,14 @@
  */
 import { rng, type CircuitModel } from "@/lib/replay/circuit";
 import type { Figures } from "./people";
-import { inside, ring, type Pt } from "./scenery";
+import { inside, ring, townHeight, type Pt } from "./scenery";
+import { TOWNS } from "@/lib/replay/places";
 import type { Signs } from "./signs";
 import { FIN, frame, type Frame, type P3, type Works, type Yard } from "./works";
 
 type Kind = "gallery" | "hall" | "block";
 interface Edge { a: Pt; b: Pt; e: Pt; n: Pt; L: number; run: number; facing: boolean }
-interface House { id: number; r: Pt[]; edges: Edge[]; area: number; kind: Kind; seed: number; z0: number; top: number; at: Pt }
+interface House { /** its roof on the aerial photograph */ c?: number; id: number; r: Pt[]; edges: Edge[]; area: number; kind: Kind; seed: number; z0: number; top: number; at: Pt }
 
 /** Walls, trims and accents that suit each place. Judged by eye. */
 const TONE: Record<number, { wall: string[]; accent: string[]; hall: string[] }> = {
@@ -26,7 +27,7 @@ const NEAR = 135;
 
 /** Choose the buildings worth modelling and decide what each one is. */
 export function pickHouses(c: CircuitModel): Map<number, House> {
-  const out: House[] = [], p = c.centre;
+  const out: House[] = [], p = c.centre, usual = townHeight(c), town = !!usual;
   c.file.buildings.forEach((item, id) => {
     if (item.k === "grandstand" || item.k === "pit" || item.o) return;
     const r = ring(item.p);
@@ -52,12 +53,12 @@ export function pickHouses(c: CircuitModel): Map<number, House> {
       return o;
     });
     if (d > NEAR) return;
-    const seed = rng(c.file.key * 977 + id)(), kind: Kind = A > 850 && looks > 40 && d < 85 ? "gallery" : A > 480 && seed < 0.62 ? "hall" : "block";
+    const seed = rng(c.file.key * 977 + id)(), kind: Kind = town ? "block" : A > 850 && looks > 40 && d < 85 ? "gallery" : A > 480 && seed < 0.62 ? "hall" : "block";
     const ground = (kind === "gallery" ? edges.filter((k) => k.facing) : edges).flatMap((k) => [c.ground(...k.a), c.ground((k.a[0] + k.b[0]) / 2, (k.a[1] + k.b[1]) / 2)]).sort((x, y) => x - y);
     const z0 = ground[Math.floor(ground.length * (kind === "gallery" ? 0.4 : 0.7))] + 0.12;
-    const floors = kind === "gallery" ? (A > 2500 ? 3 : 2) : kind === "hall" ? 1 : Math.max(1, Math.round((item.h ?? 3.4 + 5 * seed) / 3.3));
+    const floors = kind === "gallery" ? (A > 2500 ? 3 : 2) : kind === "hall" ? 1 : Math.max(1, Math.round((item.h ?? (usual ? usual(item.p, A, seed) : 3.4 + 5 * seed)) / 3.3));
     const h = kind === "gallery" ? 4.3 + (floors - 1) * 3.6 : kind === "hall" ? Math.max(6.4, item.h ?? 6.4 + seed * 4) : floors * 3.3 + 0.7;
-    out.push({ id, r, edges, area: A, kind, seed, z0, top: z0 + h, at: [cx, cy] });
+    out.push({ c: c.file.buildings[id].c, id, r, edges, area: A, kind, seed, z0, top: z0 + h, at: [cx, cy] });
   });
   return new Map(out.sort((a, b) => b.area - a.area).slice(0, 70).map((h) => [h.id, h]));
 }
@@ -114,7 +115,7 @@ function roof(w: Works, h: House, c: CircuitModel, rand: () => number, drop: num
   const inn = offset(h.edges, () => -0.28), out = offset(h.edges, () => 0.07);
   w.use("#b9bbba", FIN.paint, 0.55, 0.2);
   ledge(w, inn, out, h.top, h.top + 0.1, () => true);
-  w.use("#8d8e8c", FIN.concrete, 0.9);
+  w.use(h.c === undefined ? "#8d8e8c" : `#${h.c.toString(16).padStart(6, "0")}`, FIN.concrete, 0.9);
   for (let i = 0; i < h.edges.length; i++) { const j = (i + 1) % h.edges.length; w.face(P(inn[j], h.top - drop), P(inn[i], h.top - drop), P(inn[i], h.top), P(inn[j], h.top)); }
   // plant: air handling units, vents, a stair head and, in Brazil, water tanks
   const n = Math.min(14, Math.round(h.area / 130)), xs = h.r.map((q) => q[0]), ys = h.r.map((q) => q[1]);
@@ -136,7 +137,7 @@ function roof(w: Works, h: House, c: CircuitModel, rand: () => number, drop: num
 }
 
 export function buildHouses(c: CircuitModel, houses: Map<number, House>, yard: Yard, signs: Signs, figs: Figures, boards: string[], night: boolean, crowd: number) {
-  const tone = TONE[c.file.key] ?? TONE[0];
+  const tone = { ...(TONE[c.file.key] ?? TONE[0]), ...(TOWNS[c.file.key] ? { wall: TOWNS[c.file.key].wall } : {}) };
   for (const h of houses.values()) {
     const rand = rng(c.file.key * 31 + h.id), w = yard.at(...h.at), pick = <T,>(a: T[], k: number) => a[Math.floor(h.seed * 971 * k) % a.length];
     const F = (k: Edge) => frame(k.a[0], k.a[1], h.z0, k.e, k.n), H = h.top - h.z0, accent = pick(tone.accent, 3);

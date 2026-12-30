@@ -11,6 +11,12 @@ Everything else is listed as unfinished.
 and raced for ten laps by eight cars with pit stops; the Nordschleife and Pescara, five and six minutes a lap, were driven one lap and not raced.
 `scripts/game/pitway.ts` looks for walls in the way through the pits, `scripts/game/ledges.ts` for steps in the ground.
 
+Second pass the same day. Done: roads on their mapped or photographed place, edges and widths measured on aerial photographs for
+22 circuits, ground colours, run-off paint and trees from them, water, woods and buildings from the map, houses with windows in
+the towns, landmarks for 19 circuits. Grid, sector lines and DRS zones were moved onto the new roads.
+What remains assumed is listed circuit by circuit in [CIRCUIT_ACCURACY_REPORT.md](CIRCUIT_ACCURACY_REPORT.md): 45 circuits have an
+assumed width, circuits of the past are traced from maps, no road has banking.
+
 Old faults these checks found, in circuits already published as well:
 
 | Fault | State |

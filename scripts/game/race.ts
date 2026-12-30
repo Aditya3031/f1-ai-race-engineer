@@ -46,6 +46,9 @@ const stops = (process.env.STOP ?? "").split(",").filter(Boolean).map((q) => q.s
 const wrecks = (process.env.WRECK ?? "").split(",").filter(Boolean).map((q) => q.split(":").map(Number));
 const drops = (process.env.DROP ?? "").split(",").filter(Boolean).map((q) => q.split(":").map(Number));
 const bends = (process.env.BEND ?? "").split(",").filter(Boolean).map((q) => q.split(":").map(Number));
+// TRACE=LEC:432:437 prints where that car is and what its driver does, ten times a second
+const course = (c: { vx: number; vy: number }) => Math.atan2(c.vy, c.vx);
+const watched = process.env.TRACE?.split(":");
 while (s.phase !== "done" && s.t < laps * 130 + 140) {
   for (const l of litter) if (l[0] > 0 && s.t > l[0]) {
     l[0] = 0;
@@ -61,6 +64,7 @@ while (s.phase !== "done" && s.t < laps * 130 + 140) {
   s.step();
   if (process.env.LIMITS) for (const n of s.notes) if (n.kind === "limits" && n.t === s.t) { const e = s.entries[n.car], A = e.ai; console.log(`limits ${e.racer.code} lap ${e.laps + 1} at ${e.car.mid.s.toFixed(0)} m, ${e.car.mid.beyond.toFixed(1)} m out, v ${(e.car.speed * 3.6).toFixed(0)} plan ${(A.speed(0) * 3.6).toFixed(0)} d ${A.on.d.toFixed(1)} path ${A.off.toFixed(1)} goal ${A.goal.toFixed(1)} lo ${A.lo.toFixed(1)} hi ${A.hi.toFixed(1)} leave ${A.leaveL.toFixed(1)} ${A.leaveR.toFixed(1)} down ${e.car.down.toFixed(2)} steer ${A.out.steer.toFixed(2)}`); }
   worst = Math.max(worst, performance.now() - a);
+  if (watched && s.t > Number(watched[1]) && s.t < Number(watched[2]) && s.n % 6 === 0) { const e = s.entries.find((q) => q.racer.code === watched[0])!, c = e.car, m = c.mid; console.log(`    ${s.t.toFixed(2)} ${m.s.toFixed(0)} m, middle ${m.lat.toFixed(1)}, ${m.beyond.toFixed(1)} out | v ${c.vx.toFixed(1)} ${c.vy.toFixed(1)} yaw ${c.yr.toFixed(2)} | up ${c.z.toFixed(2)} nose ${(((c.yaw - course(c)) * 57.3) % 360).toFixed(0)} | ${e.pilot ? `lane ${e.pilot.m.toFixed(0)} ${e.pilot.phase}, ${(e.pilot.lat).toFixed(1)} off it, gas ${e.pilot.out.throttle.toFixed(2)} brake ${e.pilot.out.brake.toFixed(2)} wheel ${e.pilot.out.steer.toFixed(2)}, grip ${[0, 1, 2, 3].map((q) => c.grip[q].toFixed(2)).join(" ")}` : "road"}`); }
   if (litter.length && s.n % 15 === 0) watch();
   if (debug && s.n % 9 === 0) { tape.push(shoot()); if (tape.length > 12) tape.shift(); }
   for (const n of s.notes.splice(0)) {

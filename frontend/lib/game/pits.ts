@@ -42,8 +42,8 @@ export class PitLane {
   readonly loss: number;
   private readonly profiles = new Map<number, Float32Array>();
 
-  constructor(readonly track: Track, ideal: Float32Array) {
-    const p = track.c.pit!, { facts, line } = track, c = track.c.centre, q: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 }, g = track.garageSide, last = facts.box + facts.boxGap * 9;
+  constructor(readonly track: Track, private readonly ideal: Float32Array) {
+    const p = track.c.pit!, { facts, line } = track, c = track.c.centre, q: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 }, g = track.garageSide, last = Math.min(facts.box + facts.boxGap * 9, facts.pitLimit[1] - 20);
     c.project(p.x[p.n >> 1], p.y[p.n >> 1], q);
     // side of the road the lane is on: cars keep to that edge of it before they turn in and after they come out
     const side = Math.sign(q.lat) || 1, edge = (i: number) => side * Math.max(0, (side > 0 ? track.c.left[i] : track.c.right[i]) - 1.3);
@@ -106,6 +106,9 @@ export class PitLane {
     if (had) return had;
     const { n, k, limit, start } = this, on = new Limits().set(LIGHT, (key / 20) * 0.88), inside = new Limits().set(LIGHT, (key / 20) * 0.78), v2 = new Float64Array(n);
     for (let j = 0; j < n; j++) { v2[j] = (j * STEP < start ? on : inside).corner(Math.abs(k[j]), 0); if (j * STEP >= limit[0] - 2 && j * STEP <= limit[1] + 1) v2[j] = Math.min(v2[j], CRUISE * CRUISE); }
+    // back on the road there may be a corner straight away, and the car is still at its edge
+    const { track } = this;
+    v2[n - 1] = Math.min(v2[n - 1], (0.86 * Math.sqrt(key / 20) * this.ideal[track.at(track.wrap(track.pitOut + AFTER))]) ** 2);
     for (let j = n - 2; j >= 0; j--) v2[j] = Math.min(v2[j], v2[j + 1] + 2 * STEP * 0.55 * inside.hold(v2[j + 1], 0));
     const v = Float32Array.from(v2, Math.sqrt);
     this.profiles.set(key, v);
@@ -168,7 +171,7 @@ export class Pilot {
 
   constructor(readonly lane: PitLane, readonly team: number, car: Car) {
     this.box = lane.boxes[team];
-    this.v = lane.speeds(car.gripNow());
+    this.v = lane.speeds(car.gripSafe());
   }
 
   /** Where the car is on the path; false when it is nowhere near. */
@@ -208,6 +211,11 @@ export class Pilot {
     const side = v * v * (p.k[h] + (p.k[h + 1] - p.k[h]) * (g - h) + (a2 - 2 * a1 + a0) / 2.25) + 7.5 * e * Math.min(1, 3 / Math.max(1, Math.abs(e))) + 4.6 * de;
     const front = MU * car.gripNow() * Math.max(200, (car.load[0] + car.load[1]) / 2) * 0.96, need = Math.abs(side * car.mass * 0.2275) / front;
     out.steer = Math.sign(side) * Math.min(0.985, need);
+    // worn rear tyres cannot push at full power and hold the bend: only what the bend leaves over
+    if (out.throttle > 0.2 && v > 11) {
+      const tyres = MU * 0.8 * Math.min(1, car.gripSafe()) * Math.max(400, (car.load[2] + car.load[3]) / 2) * 2, bend = Math.max(Math.abs(v * car.yr), v * v * Math.abs(p.k[h])) * car.mass * 0.545;
+      out.throttle = Math.min(out.throttle, Math.max(0.12, Math.sqrt(Math.max(0, tyres * tyres - bend * bend)) / (car.mass * clamp(car.thrust(v), 1, 20))));
+    }
     if (need > 1 && v > 9) { const w = Math.sign(side) * e - 0.15; if (w > 0) { out.throttle = 0; out.brake = Math.max(out.brake, Math.min(0.3, w * 0.2)); } }
     if (v < 9) {
       // at walking pace aim at a point on the way ahead instead

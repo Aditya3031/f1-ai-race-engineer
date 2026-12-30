@@ -185,12 +185,12 @@ def speeds(p: np.ndarray, wide: float) -> np.ndarray:
     return v * 3.6
 
 
-def modelled_lane(c: np.ndarray, side: int, at: list[float], off: float) -> np.ndarray:
+def modelled_lane(c: np.ndarray, side: int, at: list[float], off: float, away: float = 95) -> np.ndarray:
     """A pit lane beside the start straight where none is mapped: leaves the road, runs beside it, joins again."""
     n = len(c)
     i = np.arange(round(at[0] / STEP), round(at[1] / STEP))
     m = len(i)
-    ramp = np.clip(np.minimum(np.arange(m), np.arange(m)[::-1]) * STEP / 95, 0, 1)
+    ramp = np.clip(np.minimum(np.arange(m), np.arange(m)[::-1]) * STEP / away, 0, 1)
     ramp = ramp * ramp * (3 - 2 * ramp)
     nrm = B.normals(c[:, :2], True)
     # along the straight, not along every wobble of the road
@@ -209,6 +209,12 @@ def shape(spec: dict, geo: B.Geo, elements: list[dict]):
     net = Net(race, roads, spec.get("dear", 6))
     raw = route(Net(main, roads, spec.get("dear", 6)), spec["way"])
     c = round_off(raw, spec.get("tight", spec["wide"] / 2 + 4), spec.get("soft", 7))
+    # where the map only lets the route change from one carriageway to the other at a junction, a race would swing over gently
+    for x, y, wide in spec.get("ease", []):
+        far = np.hypot(c[:, 0] - x, c[:, 1] - y)
+        w = np.clip(2 - far / (1.6 * wide), 0, 1)[:, None]
+        w = w * w * (3 - 2 * w)
+        c = B.resample(c * (1 - w) + gaussian_filter1d(c, wide / STEP, axis=0, mode="wrap") * w, STEP, True)
     s0 = int(cKDTree(c).query(spec["line"])[1])
     return net, race, np.roll(c, -s0, 0), raw
 
@@ -240,7 +246,7 @@ def build(key: int) -> tuple[dict, dict]:
         lane = B.resample(lane, STEP, False)
         info["pit_lane"] = "map"
     else:
-        lane = modelled_lane(c, p["side"], p["at"], p.get("off", spec["wide"] / 2 + 11))
+        lane = modelled_lane(c, p["side"], p["at"], p.get("off", spec["wide"] / 2 + 11), p.get("ramp", 95))
         info["pit_lane"] = "modelled"
     tree = cKDTree(c)
     pz = line[tree.query(lane)[1], 2]
@@ -320,7 +326,7 @@ def picture(key: int, out: Path, zoom: list[float] | None = None) -> None:
             d.text(q([c[i]])[0], f"{i * 2}", fill="#a000c0")
         d.ellipse([(x - 6, y - 6) if i == 0 else (x + 6, y + 6) for i in range(2) for x, y in q([c[0]])], outline="#a000c0", width=3)
         p = spec.get("pit") or {}
-        lane = route(net, p["way"], False) if "way" in p else modelled_lane(c, p["side"], p["at"], p.get("off", spec["wide"] / 2 + 11)) if p else None
+        lane = route(net, p["way"], False) if "way" in p else modelled_lane(c, p["side"], p["at"], p.get("off", spec["wide"] / 2 + 11), p.get("ramp", 95)) if p else None
         if lane is not None:
             d.line(q(lane), fill="#ff9000", width=2)
         img.info["len"] = len(c) * STEP

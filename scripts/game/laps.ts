@@ -27,7 +27,7 @@ let lap = 0, was = car.mid.s, start = 0, top = 0, t = 0, off = 0, hits = 0, maxL
 const climate = { air: track.facts.air, track: track.facts.track, grip: track.facts.grip, abrasion: track.facts.abrasion, water: () => 0 };
 t0 = performance.now();
 let zones: string[] = [];
-while (lap <= Number(laps) && t < 900) {
+while (lap <= Number(laps) && t < 1500) {
   car.tick(d.drive(car), HELP, track, climate, true);
   t += TICK;
   const s = car.mid.s;

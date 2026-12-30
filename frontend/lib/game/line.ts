@@ -52,7 +52,9 @@ export function racingLine(c: CircuitModel): { line: Line; kerbL: Float32Array; 
     return smoothLoop(wide, 3);
   };
   const kerbL = kerb(1), kerbR = kerb(-1);
-  const path = even(c, solve(c, (i) => Math.min(wl[i], c.left[i] - HALF + 0.6 * Math.max(0, kerbL[i] * 2 - 1)), (i) => Math.min(wr[i], c.right[i] - HALF + 0.6 * Math.max(0, kerbR[i] * 2 - 1)), lat));
+  // on a village road eight metres wide the houses stand at the kerb: nobody uses the last half metre there
+  const reach = (i: number, wide: number, kerb: number) => wide - HALF + (c.left[i] + c.right[i] < 8.6 ? -0.45 : 0.6 * Math.max(0, kerb * 2 - 1));
+  const path = even(c, solve(c, (i) => Math.min(wl[i], reach(i, c.left[i], kerbL[i])), (i) => Math.min(wr[i], reach(i, c.right[i], kerbR[i])), lat));
   ({ lat, k: bend } = path);
   const dip = new Float32Array(n), grade = new Float32Array(n), R = 6;
   for (let i = 0; i < n; i++) {

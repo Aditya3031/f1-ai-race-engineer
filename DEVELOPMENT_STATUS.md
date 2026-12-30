@@ -1,9 +1,34 @@
 # Development status: Formula 1 simulation overhaul
 
-Last updated: 29 December 2026. Branch `race-replay-3d`. The live site has everything up to `9355fbd` (29 December); online play there still needs a hosted race server.
+Last updated: 30 December 2026. Branch `race-replay-3d`. Online play on the live site still needs a hosted race server.
 
 "Done" means tested, by an automatic test or by measuring it, and where it can be seen also looked at in the running game.
 Everything else is listed as unfinished.
+
+## Circuits (30 December 2026)
+
+77 circuits: today's calendar and every place that has held a world championship race since 1950. Each was driven for two laps
+and raced for ten laps by eight cars with pit stops; the Nordschleife and Pescara, five and six minutes a lap, were driven one lap and not raced.
+`scripts/game/pitway.ts` looks for walls in the way through the pits, `scripts/game/ledges.ts` for steps in the ground.
+
+Old faults these checks found, in circuits already published as well:
+
+| Fault | State |
+|---|---|
+| Monaco: a wall across the pit lane, and a drop of 60 cm in it; a car stuck there held up everybody for good | Fixed |
+| Ledges up to a metre high beside pit lanes, which threw cars into the air | Fixed at the lanes; steep banks beside some roads remain |
+| Barriers on the map that cross the road left their ends pointing at the cars (Sochi) | Fixed: a gate, open on race days |
+| Cars left the pits at full speed into the next corner | Fixed |
+| Boxes so close together that one car hit the next | Fixed on the circuits of the past |
+
+Less exact than the rest:
+
+- Traced along today's roads or today's layout: Reims, Boavista, the south of Bremgarten, Sebring, Kyalami, Jarama, Le Mans, Hockenheim, Pescara; the Nordschleife without its old south turn.
+- From old drawings, because the road is gone: the far half of Aintree, Riverside, Caesars Palace, Dallas, part of Detroit. AVUS has no banking. Monsanto is 8 % short.
+- Modelled: many pit lanes and roadside trees of the past circuits.
+
+Open: computer drivers still collide in hairpins and chicanes (Spielberg, Singapore, Baku, Hockenheim, Portimão).
+Rarely, a player who comes back into an online race sees the own car almost a metre off for a moment; the version before does the same.
 
 ## Audit
 

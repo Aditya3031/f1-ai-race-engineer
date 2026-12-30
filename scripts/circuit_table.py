@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 import re
 from pathlib import Path
 
@@ -149,10 +150,19 @@ def row(f: dict, t: tuple, grip: float) -> str:
     first = f["box"] if f["box"] is not None else mid - 4.5 * gap
     a, b = f["pitLimit"] or (round(max(10, first - 60)), round(min(f["pitLength"] - 10, first + 9 * gap + 60)))
     a, b = max(a, 5), min(b, round(f["pitLength"] - 40))
-    # ten boxes have to fit between the speed limit lines
-    gap = min(gap, round((b - a - 90) / 9.6, 1))
-    box = f["box"] if f["box"] is not None else round((a + b) / 2 - gap * 4.5)
-    box = round(max(a + 45, min(b - 35 - gap * 9, box)))
+    # ten boxes have to fit between the speed limit lines; in a short lane of the past at least the four teams of the game,
+    # each with room to turn in behind the car that stands in the box before
+    slots = 9
+    if f["key"] >= 1000:
+        gap = 22
+        if (b - a - 90) / 9.6 < 20:
+            slots = 3
+    gap = min(gap, round((b - a - 90) / (slots + 0.6), 1))
+    box = f["box"] if f["box"] is not None else round((a + b) / 2 - gap * slots / 2)
+    box = round(max(a + 45, min(b - 35 - gap * slots, box)))
+    # today's cars carry fuel for 305 km, the races of the past were up to 500 km long
+    if f["key"] >= 1000:
+        f["laps"] = min(f["laps"], math.ceil(305000 / f["length"]))
     return (f"  {{ key: {f['key']}, name: {q(SHOWN.get(f['key'], f['name']))}, place: {q(place)}, event: {q(event)}, country: {q(country)}, laps: {f['laps']}, gridS: {f['gridS']}, poleSide: {pole(f)}, "
             f"sectors: [{f['sectors'][0]}, {f['sectors'][1]}], drs: [{drs}], pitLimit: [{a}, {b}], box: {box}, boxGap: {gap}, wing: {wing}, start: {f['start']:g}, lights: {'true' if lights else 'false'}, "
             f"air: {f['air']}, track: {f['track']}, rain: {rain}, abrasion: {abrasion}, grip: {grip} }},")

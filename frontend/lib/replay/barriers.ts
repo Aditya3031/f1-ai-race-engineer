@@ -27,8 +27,16 @@ export function walkBarriers(c: CircuitModel): Spot[][] {
     if (l.k !== "barrier") continue;
     const pts = ring(l.p);
     if (l.p.length >= 8 && Math.hypot(l.p[0] - l.p[l.p.length - 2], l.p[1] - l.p[l.p.length - 1]) < 2) pts.push(pts[0]);
-    let run = 0, cur: Spot[] = [];
-    const cutOff = () => { if (cur.length > 1) out.push(cur); cur = []; };
+    let run = 0, cur: Spot[] = [], gate = false;
+    // where a barrier crosses the road it is a gate, open on race days: what leads up to it does not stay behind, pointing at the cars
+    const stub = (s: Spot) => s.edge < 12 && Math.abs(s.nx * c.centre.tx[s.near] + s.ny * c.centre.ty[s.near]) > 0.6;
+    const cutOff = (crosses = false) => {
+      if (crosses) while (cur.length && stub(cur[cur.length - 1])) cur.pop();
+      if (gate) while (cur.length && stub(cur[0])) cur.shift();
+      if (cur.length > 1) out.push(cur);
+      if (cur.length || crosses) gate = crosses;
+      cur = [];
+    };
     for (let i = 0; i + 1 < pts.length; i++) {
       const [ax, ay] = pts[i], [bx, by] = pts[i + 1], L = Math.hypot(bx - ax, by - ay);
       if (L < 0.01) continue;
@@ -40,12 +48,13 @@ export function walkBarriers(c: CircuitModel): Spot[][] {
         if (near < 0) { cutOff(); continue; }
         c.centre.project(x, y, P, near, 3);
         const lat = P.lat, edge = Math.abs(lat) - (lat > 0 ? c.left[near] : c.right[near]);
-        let ok = edge >= 0.4; // otherwise a gate across the road, or a survey slip
+        const road = edge < 0.4; // a gate across the road, or a survey slip
+        let ok = !road;
         if (c.pit) {
           const q = c.pit.nearest(x, y, 24);
           if (q >= 0) { c.pit.project(x, y, P, q, 3); if (Math.abs(P.lat) < 4.6 && P.dist < 8) ok = false; }
         }
-        if (!ok) { cutOff(); continue; }
+        if (!ok) { cutOff(road); continue; }
         let nx = -(by - ay) / L, ny = (bx - ax) / L;
         if (nx * (c.centre.x[near] - x) + ny * (c.centre.y[near] - y) < 0) { nx = -nx; ny = -ny; }
         cur.push({ x, y, z: c.ground(x, y), nx, ny, run, near, lat, edge, hit: false, fence: false });

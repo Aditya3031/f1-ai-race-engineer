@@ -322,10 +322,12 @@ export class Session {
 
   /** Back on the road where it left it, standing still, and untouchable for a moment. */
   rescue(e: Entry) {
-    if (e.pilot || e.out || (e.dead && this.counts)) return;
+    const lane = e.pilot && e.pilot.phase !== "box" ? e.pilot : null;
+    if ((e.pilot && !lane) || e.out || (e.dead && this.counts)) return;
     // only where a result is at stake do dents stay
     if (!this.counts || !this.setup.damage) { e.car.repair(); e.dead = 0; e.why = null; e.limping = false; }
     const { track } = this, i = e.car.mid.i, p = track.place(e.car.mid.s, Math.max(-track.c.right[i] + 1.6, Math.min(track.c.left[i] - 1.6, track.line.lat[i]))), { fuel, tyre, ers } = e.car, wear = [...e.car.wear], heat = [...e.car.core];
+    if (lane) { const w = lane.lane, j = Math.max(0, Math.min(w.n - 1, Math.round(lane.m / 2) + 1)); p.x = w.x[j]; p.y = w.y[j]; p.yaw = Math.atan2(w.ty[j], w.tx[j]); }
     e.car.put(track, p.x, p.y, p.yaw, 0);
     e.car.fuel = fuel;
     e.car.ers = ers;
@@ -655,8 +657,9 @@ export class Session {
     this.drs(e, s);
     // cars that cannot help themselves
     if (e.dead) return;
-    if (Math.abs(c.mid.beyond) > 90 && c.mid.p < 0 && c.mid.beyond > 0) this.rescue(e);
-    e.stuck = c.speed < 1.2 && !e.steered && !e.pilot ? e.stuck + TICK : 0;
+    if (!e.pilot && Math.abs(c.mid.beyond) > 90 && c.mid.p < 0 && c.mid.beyond > 0) this.rescue(e);
+    // in the pits only who wants to go and cannot: against a wall, with everybody else behind
+    e.stuck = (e.pilot ? c.speed < 0.6 && e.pilot.phase !== "box" && e.pilot.out.throttle > 0.4 : c.speed < 1.2 && !e.steered) ? e.stuck + TICK : 0;
     if (e.stuck > 6 || (!e.steered && Math.abs(Math.cos(c.yaw) * track.c.centre.tx[c.mid.i] + Math.sin(c.yaw) * track.c.centre.ty[c.mid.i]) < 0.1 && c.speed < 3 && e.stuck > 2)) this.rescue(e);
   }
 

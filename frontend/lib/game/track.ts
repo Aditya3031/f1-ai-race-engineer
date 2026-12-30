@@ -79,8 +79,9 @@ export class Track {
     let a = 0, b = 0;
     if (c.pit) {
       for (let i = 0; i < c.pit.n; i++) {
-        const k = c.centre.nearest(c.pit.x[i], c.pit.y[i], 96);
-        if (k >= 0) for (let j = -6; j <= 6; j++) this.nearPit[(k + j + this.n) % this.n] = 1;
+        // every stretch of road within reach: which one a car in the lane belongs to can change on the way
+        const { x, y } = c.centre, u = c.pit.x[i], v = c.pit.y[i];
+        for (let k = 0; k < this.n; k++) if (Math.abs(x[k] - u) < 62 && Math.abs(y[k] - v) < 62) this.nearPit[k] = 1;
       }
       c.centre.project(c.pit.x[0], c.pit.y[0], q);
       a = q.s;
@@ -204,11 +205,13 @@ export class Track {
       const q = c.pit, m = q.nearest(x, y, 24);
       if (m >= 0) {
         const ax = x - q.x[m], ay = y - q.y[m], al = -ax * q.ty[m] + ay * q.tx[m], along = ax * q.tx[m] + ay * q.ty[m];
-        if (Math.abs(along) < q.step * 1.5 && al * this.garageSide < 14 && al * this.garageSide > -PIT_HALF - 0.6) {
+        if (Math.abs(along) < q.step * 1.5 && al * this.garageSide < 16 && al * this.garageSide > -PIT_HALF - 4) {
           o.p = m;
           o.pitLat = al;
           // between two stations of the lane its height runs on evenly
-          const e = along > 0 ? Math.min(q.n - 1, m + 1) : Math.max(0, m - 1), sl = e === m ? 0 : (q.z[e] - q.z[m]) / ((e - m) * q.step), v = Math.min(1, Math.max(0, (d + 0.4) / 2.5)), pz = q.z[m] + sl * along + 0.012;
+          const e = along > 0 ? Math.min(q.n - 1, m + 1) : Math.max(0, m - 1), sl = e === m ? 0 : (q.z[e] - q.z[m]) / ((e - m) * q.step), out = al * this.garageSide,
+            // at the edge of what is paved the ground takes over, without a ledge
+            v = Math.min(1, Math.max(0, (d + 0.4) / 2.5)) * (1 - smooth(out > 0 ? (out - 9) / 7 : (-out - PIT_HALF - 0.4) / 3.6)), pz = q.z[m] + sl * along + 0.012;
           z = Math.abs(al) < PIT_HALF + 0.6 ? Math.max(z, z + (pz - z) * v) : z + (pz - z) * v;
           o.kind = PAVED;
           if (v > 0.9) { o.gx = sl * q.tx[m]; o.gy = sl * q.ty[m]; }
@@ -325,13 +328,16 @@ export class Track {
     const pit = c.pit;
     if (pit) {
       // the wall between lane and road, as the scene builds it
-      let px = 0, py = 0, on = false;
+      let px = 0, py = 0, on = false, side = 0;
       for (let i = Math.round(pit.n * 0.16); i < pit.n * 0.84; i++) {
         c.centre.project(pit.x[i], pit.y[i], P);
         const gap = Math.abs(P.lat) - (P.lat > 0 ? c.left[P.i] : c.right[P.i]) - PIT_HALF;
         if (gap < 1.4 || P.dist > 60) { on = false; continue; }
         const to = Math.sign((c.centre.x[P.i] - pit.x[i]) * -pit.ty[i] + (c.centre.y[P.i] - pit.y[i]) * pit.tx[i]), lat = to * (PIT_HALF + Math.min(gap * 0.5, 1.2));
         const x = pit.x[i] - pit.ty[i] * lat, y = pit.y[i] + pit.tx[i] * lat;
+        // with a road on either side the nearer one changes: the wall ends there, it does not cross the lane
+        if (to !== side) on = false;
+        side = to;
         if (on) seg.push(px, py, x, y);
         px = x; py = y; on = true;
       }

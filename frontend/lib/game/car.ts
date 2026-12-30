@@ -38,6 +38,8 @@ const KS = [190e3, 190e3, 172e3, 172e3], DS = [6400, 6400, 6200, 6200], BAR = [4
 const C0 = [0, 1, 2, 3].map((i) => ((DRY + 40) * G * (i < 2 ? AR : AF)) / BASE / 2 / KS[i]);
 /** slip that grips best: along (ratio) and across (tangent of the angle) */
 export const KP = 0.105, AP = [0.118, 0.118, 0.098, 0.098];
+/** how far the rubber is dragged across the road at that slip, as far as heat and wear go */
+const DRAG = [0.118, 0.118, 0.098, 0.098];
 const MU = 1.75, LOADS = 0.07, VMIN = 3.2;
 const RHO = 1.2;
 export const GEARS = [0, 14.6, 11.2, 9.1, 7.7, 6.7, 5.95, 5.35, 4.85], REVERSE = 15;
@@ -223,6 +225,9 @@ export class Car {
     const el = this.ers < 5e4 || !ers ? 0 : ers === 2 ? MGU : MGU * Math.min(1, this.ers / 1.2e6) * Math.max(0, Math.min(1, (84 - u) / 14)) * 0.92;
     return Math.min(9 + 0.0022 * u * u, (0.93 * ICE * this.power + 0.955 * el) / Math.max(12, u) / this.mass) - (0.5 * RHO * drag * u * u) / this.mass - 0.15 - 4.5e-5 * u * u;
   }
+
+  /** What the engine could do at full throttle at a speed, m/s2, whether or not the tyres can take it. */
+  thrust(u: number) { return (0.93 * ICE * this.power + (this.ers > 5e4 && this.mode ? 0.955 * MGU : 0)) / Math.max(12, u) / this.mass; }
 
   /** Put the car down at rest (or rolling at `v`). */
   put(track: Track, x: number, y: number, yaw: number, v = 0) {
@@ -562,7 +567,7 @@ export class Car {
       const k2 = (o * R - vl) / den / KP, Fx0 = f * k2, Fy0 = -f * ky;
       this.slip[i] = Math.hypot(k2, ky);
       this.slipX[i] = k2;
-      const rubs = Math.hypot(Fx0 * k2 * KP, Fy0 * ky * AP[i]) * den;
+      const rubs = Math.hypot(Fx0 * k2 * KP, Fy0 * ky * DRAG[i]) * den;
       this.heat[i] += rubs;
       if (hold > 0 && Math.abs(vl) > 6 && Math.abs(o) * R < 0.12 * Math.abs(vl) && kind < GRASS) this.skid[i] += rubs;
       // loose ground also has to be ploughed through

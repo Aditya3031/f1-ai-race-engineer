@@ -364,13 +364,16 @@ export function buildPitWall(c: CircuitModel, W: WorldUniforms): THREE.Mesh | nu
   if (!p) return null;
   const b = new Builder();
   const q: LinePoint = { i: 0, s: 0, lat: 0, dist: 0 };
-  let prev = -1;
+  let prev = -1, side = 0;
   for (let i = Math.round(p.n * 0.16); i < p.n * 0.84; i++) {
     c.centre.project(p.x[i], p.y[i], q);
     const w = q.lat > 0 ? c.left[q.i] : c.right[q.i];
     const gap = Math.abs(q.lat) - w - 5.2;
     if (gap < 1.4 || q.dist > 60) { prev = -1; continue; }
     const toTrack = Math.sign((c.centre.x[q.i] - p.x[i]) * -p.ty[i] + (c.centre.y[q.i] - p.y[i]) * p.tx[i]);
+    // with a road on either side the nearer one changes: the wall ends there, it does not cross the lane
+    if (toTrack !== side) prev = -1;
+    side = toTrack;
     const lat = toTrack * (5.2 + Math.min(gap * 0.5, 1.2));
     const base = b.count;
     for (const [o, h] of [[-0.16, -0.3], [-0.16, 1.15], [0.16, 1.15], [0.16, -0.3]]) {

@@ -37,7 +37,7 @@ const WIDE = [1, 1, 1.05, 1.05];
 const KS = [190e3, 190e3, 172e3, 172e3], DS = [6400, 6400, 6200, 6200], BAR = [48e3, 56e3];
 const C0 = [0, 1, 2, 3].map((i) => ((DRY + 40) * G * (i < 2 ? AR : AF)) / BASE / 2 / KS[i]);
 /** slip that grips best: along (ratio) and across (tangent of the angle) */
-export const KP = 0.105, AP = [0.118, 0.118, 0.098, 0.098];
+export const KP = 0.105, AP = [0.1, 0.1, 0.07, 0.07];
 /** how far the rubber is dragged across the road at that slip, as far as heat and wear go */
 const DRAG = [0.118, 0.118, 0.098, 0.098];
 const MU = 1.75, LOADS = 0.07, VMIN = 3.2;

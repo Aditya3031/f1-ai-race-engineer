@@ -30,6 +30,16 @@ Less exact than the rest:
 Open: computer drivers still collide in hairpins and chicanes (Spielberg, Singapore, Baku, Hockenheim, Portimão).
 Rarely, a player who comes back into an online race sees the own car almost a metre off for a moment; the version before does the same.
 
+## Steering and cameras (30 December 2026, on the branch, not published)
+
+| Change | Measured |
+|---|---|
+| Tyres answer the steering sooner, steering help reworked (medium help, simulated keyboard driver) | Distance from the line 1.37 to 0.87 m, time off the road 3.57 to 1.76 s a lap, laps with a wall hit 6 to 3 of 32, lap 103.8 to 100.7 s |
+| Calmer on-board cameras (T-cam, cockpit, nose) | Shaking in pitch and roll less than half as strong at Sakhir and Pescara |
+| Chase cameras | About as calm as before |
+
+Not checked: how it feels to a person, with keys, controller or wheel.
+
 ## Audit
 
 The physics underneath is real, not animation. Each of the four wheels has its own rotation, spring, damper, load, slip,

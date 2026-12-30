@@ -1,7 +1,7 @@
 /**
  * Hands on a keyboard. A key is either down or up, a steering wheel is not, so this
  * turns pressed keys into what a calm driver would do: a tap is a small correction, a
- * key held turns the wheel on, quickly at first and slower towards the lock, and a key
+ * key held turns the wheel on, at once as far as the bend ahead needs and slower beyond, and a key
  * let go in the middle of a corner opens the wheel gently instead of dropping the corner.
  * `steer` is the share of the front tyres' cornering force asked for, -1 right .. 1 left.
  */
@@ -21,6 +21,8 @@ export function bend(track: Track, car: Car) {
 
 /** how much slower the wheel opens while the corner still needs it: measured with scripts/game/keys.ts */
 const GENTLE = 0.6;
+/** how much quicker the wheel goes on up to what the corner ahead needs: somebody who sees the bend knows how far to turn */
+const KNOWS = 3;
 
 export class Hands {
   steer = 0;
@@ -30,7 +32,7 @@ export class Hands {
   /** `loose`: on sand or grass, without traction control; `need`: see bend() */
   step(dt: number, v: number, k: Held, loose = false, need = 0) {
     const want = (k.left ? 1 : 0) - (k.right ? 1 : 0), fast = Math.min(1, Math.max(0, (v - 12) / 68)), s = this.steer;
-    const on = Math.min(1, Math.abs(s) / 0.55), build = (4.4 - 2 * fast) * (1 - 0.4 * on), still = Math.min(1, Math.max(0, Math.sign(s) * need) * 3) * Math.min(1, Math.max(0, (v - 5) / 6)), back = (7 - 2.6 * fast) * (1 - GENTLE * still);
+    const on = Math.min(1, Math.abs(s) / 0.55), build = (4.2 - 1.9 * fast) * (1 - 0.4 * on) * (want * need > 0 && Math.abs(s) < 0.92 * Math.abs(need) ? 1 + KNOWS : 1), still = Math.min(1, Math.max(0, Math.sign(s) * need) * 3) * Math.min(1, Math.max(0, (v - 5) / 6)), back = (7 - 2.6 * fast) * (1 - GENTLE * still);
     if (want && want * s >= 0) this.steer = to(s, want, build * dt);
     else if (want) this.steer = to(s, 0, (back + build) * dt); // the other way: through the middle first
     else this.steer = to(s, 0, back * dt);

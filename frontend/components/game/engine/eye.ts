@@ -60,6 +60,10 @@ export class Eye {
   private lean = 0;
   private lift = 0;
   private rough = 0;
+  /** the push along the car without the gaps of gear changes, m/s2 */
+  private surge = 0;
+  /** how the head of a driver lies: it follows the road, not every bump the springs swallow */
+  private head = new THREE.Quaternion();
   /** what the chasing camera looks at, from the car, eased while a crash changes it */
   private gaze = new THREE.Vector3();
   /** share of the way from the car to the chasing camera that no wall blocks, and who knows about walls */
@@ -107,6 +111,7 @@ export class Eye {
     const flat = F.set(Math.cos(car.heading), 0, -Math.sin(car.heading)), up = U.set(0, 1, 0);
     this.onboard = -1;
     this.dof = 0;
+    this.surge += (clamp(car.accel, -50, 14) - this.surge) * soft(0.28);
     let fov = 50, near = 0.3;
 
     if (kind === "chase" || kind === "far") {
@@ -118,7 +123,7 @@ export class Eye {
       const further = kind === "far" ? 2.6 : 0, halt = (this.halt = cut ? (car.served ? 1 : 0) : this.halt + ((car.served ? 1 : 0) - this.halt) * soft(0.4));
       this.aside(done, over || done || v < 9, dt, cut);
       const a = this.yaw + Math.PI + this.swing + this.lane * halt * 0.85;
-      this.arm += (6.1 + 0.7 * halt + (over ? 2.6 : done ? 1.2 : 0) + further + 1.1 * fast + clamp(car.accel, -45, 12) * 0.02 - this.arm) * soft(0.3);
+      this.arm += (6.1 + 0.7 * halt + (over ? 2.6 : done ? 1.2 : 0) + further + 1.1 * fast + clamp(this.surge, -45, 12) * 0.02 - this.arm) * soft(0.3);
       this.lean += (clamp(car.latAccel, -45, 45) * 0.0009 - this.lean) * soft(0.25);
       // the road's own bumps stay out of the picture; its hills do not
       // from below, a car that flies is seen to fly
@@ -136,7 +141,7 @@ export class Eye {
       this.off = over || done ? 0.6 : Math.max(0, this.off - dt);
       A.copy(this.gaze).multiplyScalar(1 - 0.9 * halt).add(MID);
       up.addScaledVector(S.set(-flat.z, 0, flat.x), -this.lean);
-      fov = 47 + 15 * fast + clamp(car.accel, -50, 14) * 0.05;
+      fov = 47 + 15 * fast + this.surge * 0.03;
     } else if (kind === "tv") {
       const w = pits ? BOOTH : this.towers[this.tower];
       if (w) {
@@ -163,16 +168,16 @@ export class Eye {
       fov = 38;
       this.dof = 0.6;
     } else {
-      const rear = kind === "rear", cockpit = kind === "cockpit", buzz = fast * (0.0014 + 0.001 * smoothstep(9000, 12000, car.rpm));
+      const rear = kind === "rear", cockpit = kind === "cockpit", buzz = fast * 0.0006;
       const o = rear ? REAR : cockpit ? SEAT : kind === "nose" ? NOSE : TCAM;
       const own = this.fit, at = !own ? o : cockpit ? [o[0] + own.seat.x, o[1] + own.seat.y] : rear ? own.cams.rear : kind === "nose" ? own.cams.nose : [own.cams.tcam[0] - 0.06, own.cams.tcam[1] + 0.1];
       cam.position.set(at[0], at[1] + wob(t * 23, 6) * buzz, wob(t * 19, 7) * buzz).applyMatrix4(pose.m);
       // eyes lead into the corner
       const yaw = cockpit ? clamp(car.steer * 1.1, -0.3, 0.3) : 0;
-      V.set((rear ? -12 : 16) * Math.cos(yaw), o[2], -Math.sin(yaw) * 16).applyQuaternion(pose.q);
+      V.set((rear ? -12 : 16) * Math.cos(yaw), o[2], -Math.sin(yaw) * 16).applyQuaternion(this.steady(pose, car, cut, dt));
       A.copy(cam.position).add(V);
-      up.copy(pose.up).lerp(UP, 0.4).normalize();
-      fov = (cockpit ? 62 : 56) + 10 * fast + clamp(car.accel, -50, 14) * 0.035;
+      up.copy(UP).applyQuaternion(this.head).lerp(UP, 0.45).normalize();
+      fov = (cockpit ? 62 : 56) + 10 * fast + this.surge * 0.02;
       near = 0.12;
       this.onboard = index;
     }
@@ -188,6 +193,16 @@ export class Eye {
     this.focusAt = d;
     this.focusRadius = this.onboard >= 0 ? 34 : clamp(d * Math.tan((cam.fov * Math.PI) / 360) * Math.max(1, cam.aspect) * 1.6 + 8, 18, 150);
     if (this.onboard >= 0) this.focus.addScaledVector(pose.fwd, kind === "rear" ? -24 : 24);
+  }
+
+  /** Direction as the car's at once, nose and roll with a little delay: the horizon stays calm over kerbs and bumps. */
+  private steady(pose: CarPose, car: CarState, cut: boolean, dt: number) {
+    if (cut || car.quat) return this.head.copy(pose.q);
+    HEAD.setFromQuaternion(this.head, "YZX");
+    LIES.setFromQuaternion(pose.q, "YZX");
+    const f = 1 - Math.exp(-dt / 0.13);
+    HEAD.set(HEAD.x + turn(LIES.x - HEAD.x) * f, LIES.y, HEAD.z + turn(LIES.z - HEAD.z) * f);
+    return this.head.setFromEuler(HEAD);
   }
 
   /** Share of the way to a camera at this angle that no wall blocks. */
@@ -215,11 +230,11 @@ export class Eye {
     want = (want + 0.75 * (car.thump ?? 0)) * smoothstep(6, 40, v);
     if (car.knock) this.rough = Math.min(2.5, this.rough + car.knock * 0.16);
     this.rough += (want - this.rough) * (1 - Math.exp(-dt * (want > this.rough ? 18 : 6)));
-    const fast = smoothstep(25, 90, v), on = this.onboard >= 0, k = (on ? 0.0005 : 0.0006) * fast * fast + (on ? 0.0036 : 0.0044) * this.rough;
+    const fast = smoothstep(25, 90, v), on = this.onboard >= 0, k = (on ? 0.0002 : 0.00025) * fast * fast + (on ? 0.0018 : 0.0022) * this.rough;
     if (k < 1e-5) return;
     TURN.set(wob(t * 21, 31) * k, wob(t * 17, 32) * k * 0.5, wob(t * 14, 33) * k * 0.8);
     this.camera.quaternion.multiply(SHAKE.setFromEuler(TURN));
-    this.camera.position.y += wob(t * 19, 34) * (on ? 0.0015 : 0.01) * this.rough;
+    this.camera.position.y += wob(t * 19, 34) * (on ? 0.001 : 0.005) * this.rough;
   }
 
   /** Stay with a television camera while it sees the car, then cut to the one that will see it longest. True: it is another one now. */
@@ -245,4 +260,4 @@ const B = new THREE.Vector3(), BOOTH = { x: 0, y: 0, z: 0, kind: "low" } as Towe
 /** on the car: forward, up, and how far down it looks over 16 m */
 const TCAM = [-0.36, 1.24, -3.3], SEAT = [0.03, 0.765, -2.6], NOSE = [2.02, 0.62, -1.7], REAR = [-0.62, 1.13, -0.95];
 const F = new THREE.Vector3(), S = new THREE.Vector3(), A = new THREE.Vector3(), U = new THREE.Vector3(), V = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-const TURN = new THREE.Euler(), SHAKE = new THREE.Quaternion();
+const TURN = new THREE.Euler(), SHAKE = new THREE.Quaternion(), HEAD = new THREE.Euler(0, 0, 0, "YZX"), LIES = new THREE.Euler(0, 0, 0, "YZX");

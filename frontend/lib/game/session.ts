@@ -626,7 +626,7 @@ export class Session {
       let tow = 0, dirty = 0;
       if (!e.out && c.speed > 30) for (const o of this.entries) {
         if (o === e || o.out || o.car.speed < 25) continue;
-        const dx = o.car.px - c.px, dy = o.car.py - c.py, cs = Math.cos(o.car.yaw), sn = Math.sin(o.car.yaw), back = dx * cs + dy * sn, side = Math.abs(-dx * sn + dy * cs);
+        const dx = o.car.px - c.px, dy = o.car.py - c.py, cs = Math.cos(o.car.yaw), sn = Math.sin(o.car.yaw), back = dx * cs + dy * sn, side = Math.abs(-dx * sn + dy * cs + ((c.wy * cs - c.wx * sn) * back) / o.car.speed); // the wind blows the wake aside
         if (back < 3 || back > 75 || side > 4) continue;
         const wide = 1.4 + back * 0.03, in_ = side < wide ? 1 : Math.max(0, 1 - (side - wide) / 1.2);
         tow = Math.max(tow, in_ * (1 - back / 75));

@@ -111,7 +111,7 @@ export class Craft {
     let left = 0, right = 0, lo = -Infinity, hi = Infinity, cap = Infinity, dec = 0, first = false;
     // slowed down by a flag: in single file, with room to spare; just before racing again as close as it goes
     const file = d.file, easy = d.quiet !== null && d.hush < 0.9;
-    const grip = d.can.hold(v * v, 0), use = Math.min(1, (v * v * Math.abs(on.k)) / grip), crowd = clamp((1100 - f.prog[me]) / 200, 0, 1), b = Math.max(4, (BRAVE - 0.24 * crowd) * trail(grip, use)) + d.can.cd * v * v, g0 = 1 + 0.02 * v * (1.4 - 0.8 * skill.attack) + crowd;
+    const grip = d.can.hold(v * v, 0), use = Math.min(1, (v * v * Math.abs(on.k)) / grip), crowd = clamp((1100 - f.prog[me]) / 200, 0, 1), b = Math.max(4, (BRAVE - 0.24 * crowd) * trail(grip, use)) + d.can.slows(v * v), g0 = 1 + 0.02 * v * (1.4 - 0.8 * skill.attack) + crowd;
     for (let o = 0; o < f.n; o++) {
       if (o === me || !f.solid[o]) continue;
       const along = f.ahead(me, o);

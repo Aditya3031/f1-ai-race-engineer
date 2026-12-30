@@ -108,12 +108,14 @@ export interface Climate {
   abrasion: number;
   /** water at a station, 0 dry .. 1 standing, by distance from the racing line */
   water(i: number, lat: number): number;
-  /** grip the dust off the racing line leaves, 1 on the line */
-  dust?(i: number, lat: number): number;
+  /** grip by what lies on the road there, `d` the water on it: rubber on the line, dust and crumbs beside it; 1 = a clean line */
+  dust?(i: number, lat: number, d: number): number;
+  /** wind at the height of the car, m/s, the way it blows */
+  windX?: number; windY?: number;
 }
 
-const NUM = ["x", "y", "z", "vx", "vy", "vz", "yaw", "yr", "pitch", "pr", "roll", "rr", "steer", "rpm", "gear", "shift", "want", "fuel", "ers", "flap", "wingL", "wingR", "nose", "tail", "body", "rear", "power", "lost", "ups", "downs", "revT", "mode", "cooling"] as const;
-const ARR = ["w", "zg", "surf", "core", "wear", "disc", "bend", "flat", "spot", "turn", "rash", "scar"] as const;
+const NUM = ["x", "y", "z", "vx", "vy", "vz", "yaw", "yr", "pitch", "pr", "roll", "rr", "steer", "rpm", "gear", "shift", "want", "fuel", "ers", "flap", "wingL", "wingR", "nose", "tail", "body", "rear", "power", "lost", "ups", "downs", "revT", "mode", "cooling", "cogs"] as const;
+const ARR = ["w", "zg", "surf", "core", "wear", "disc", "bend", "flat", "spot", "turn", "rash", "scar", "pad"] as const;
 /** the last eight say whether it is off its wheels, how it lies in the air and how it turns */
 export const STATE = NUM.length + ARR.length * 4 + 8;
 
@@ -151,6 +153,8 @@ export class Car {
   mode = 1;
   /** cooling water of the engine, degrees C */
   cooling = 95;
+  /** the gearbox, 1 = whole: the worse it is, the longer a change of gear takes */
+  cogs = 1;
   readonly w = new Float64Array(4);
   readonly zg = new Float64Array(4);
   /** tyre surface and inside, brake discs, degrees C; wear 0..1 */
@@ -158,6 +162,8 @@ export class Car {
   readonly core = new Float64Array(4).fill(80);
   readonly wear = new Float64Array(4);
   readonly disc = new Float64Array(4).fill(350);
+  /** brake discs and pads worn away, 0 new .. 1 used up */
+  readonly pad = new Float64Array(4);
   /** wheels knocked out of line, -1 (points right) .. 1, and tyres losing air, 0..1 */
   readonly bend = new Float64Array(4);
   readonly flat = new Float64Array(4);
@@ -179,6 +185,8 @@ export class Car {
   bias = BIAS;
   /** settings of the differential and of engine braking, in clicks */
   diff = 0; coast = 0;
+  /** wind over the road where the car is, m/s, the way it blows */
+  wx = 0; wy = 0;
   readonly on: Touch[] = [touch(), touch(), touch(), touch()];
   readonly mid: Touch = touch();
   readonly load = new Float64Array(4);
@@ -275,7 +283,8 @@ export class Car {
 
   /** As new. */
   repair() {
-    this.wingL = this.wingR = this.nose = this.tail = this.body = this.rear = this.power = 1;
+    this.wingL = this.wingR = this.nose = this.tail = this.body = this.rear = this.power = this.cogs = 1;
+    this.pad.fill(0);
     this.lost = 0;
     this.dead = false;
     this.bend.fill(0);
@@ -428,7 +437,7 @@ export class Car {
     // gears
     const wheel = Math.max(Math.abs(this.w[2] + this.w[3]) / 2, (u / R) * 0.97) * 9.549; // locked wheels must not fool the gearbox
     if (this.shift > 0) { this.shift -= dt; if (this.shift <= 0) { this.shift = 0; this.gear = this.want; } }
-    const ask = (g: number, t: number) => { if (g !== this.gear && this.shift <= 0) { this.want = g; this.shift = t; } };
+    const ask = (g: number, t: number) => { if (g !== this.gear && this.shift <= 0) { this.want = g; this.shift = t * (1 + SLOWER * (1 - this.cogs)); } };
     if (c.reverse && v < 3 && this.gear >= 0) { this.gear = this.want = -1; this.shift = 0; }
     else if (!c.reverse && this.gear < 0 && u > -1.5) { this.gear = this.want = 1; }
     const ups = (c.up - this.ups) & 255, downs = (c.down - this.downs) & 255;
@@ -440,7 +449,11 @@ export class Car {
         else if (this.gear > 1 && wheel * GEARS[this.gear - 1] < (c.brake > 0.05 ? 11000 : c.throttle > 0.6 ? 10700 : 9600)) ask(this.gear - 1, 0.05);
       } else {
         if (ups > 0 && ups < 100 && this.gear < 8) ask(this.gear + 1, 0.034);
-        else if (downs > 0 && downs < 100 && this.gear > 1 && wheel * GEARS[this.gear - 1] < RPM_MAX + 500) ask(this.gear - 1, 0.05);
+        else if (downs > 0 && downs < 100 && this.gear > 1 && wheel * GEARS[this.gear - 1] < RPM_MAX + 500) {
+          // changing down too early sends more revs through the gearbox than it is made for
+          if (wheel * GEARS[this.gear - 1] > RPM_MAX + 100) this.cogs = Math.max(0, this.cogs - ABUSE * this.damage);
+          ask(this.gear - 1, 0.05);
+        }
         if (this.gear > 1 && wheel * GEARS[this.gear] < 3300) ask(this.gear - 1, 0.05); // it would stall
       }
     }
@@ -449,15 +462,16 @@ export class Car {
     this.bias = BIAS + CLICK * clicks(c.bal);
     this.diff = notch(c.diff);
     this.coast = notch(c.coast);
+    this.wx = air.windX ?? 0; this.wy = air.windY ?? 0;
 
     for (let i = 0; i < 4; i++) {
       if (this.flat[i] > 0 && this.flat[i] < 1) this.flat[i] = Math.min(1, this.flat[i] + dt * 0.5);
       const t = this.on[i], d = (this.water[i] = t.i < 0 || t.kind === KERB || t.kind === 0 || t.kind === PAVED ? air.water(Math.max(0, t.i), t.lat) : air.water(Math.max(0, t.i), 99));
-      this.wetG[i] = waterGrip(r, d, v) * (d < 0.02 && air.dust && t.i >= 0 && t.kind === 0 ? air.dust(t.i, t.lat) : 1);
+      this.wetG[i] = waterGrip(r, d, v) * (air.dust && t.i >= 0 && t.kind === 0 ? air.dust(t.i, t.lat, d) : 1);
       // sliding heats the surface, bending the whole tyre; air, road and water carry it away
       const slide = this.heat[i] / SUB;
       this.heat[i] = 0;
-      const S = this.surf[i], K = this.core[i], roll = 0.011 * this.load[i] * v;
+      const S = this.surf[i], K = this.core[i], press = this.firm(i), roll = (0.011 * this.load[i] * v) / (1 + 0.6 * press);
       const cool = (24 + 0.95 * v) * (S - air.air) + (30 + 1.1 * v) * (1 + 3.4 * d) * (S - air.track + 12 * d);
       this.surf[i] += ((0.66 * slide * r.heat - cool - 260 * (S - K)) * dt) / 3000;
       this.core[i] += ((260 * (S - K) + roll - 24 * (K - air.air)) * dt) / 13500;
@@ -469,9 +483,11 @@ export class Car {
       if (K > r.hi) this.scar[i] = Math.min(1, this.scar[i] + ((K - r.hi) / 20) * this.pace * dt * COOK);
       // a locked wheel grinds one place flat, and that place hits the road once a turn from then on
       if (this.skid[i] > 0) { this.spot[i] = Math.min(1, this.spot[i] + (this.skid[i] / SUB) * GRIND * (1 - 0.8 * Math.min(1, d * 6)) * dt); this.turn[i] = 0; this.skid[i] = 0; }
-      this.grip[i] = air.grip * r.grip * tempGrip(r, 0.6 * S + 0.4 * K) * wearGrip(this.wear[i]) * (1 - 0.045 * this.rash[i]) * (1 - 0.06 * this.scar[i]) * (1 - 0.035 * this.spot[i]);
+      this.grip[i] = air.grip * r.grip * tempGrip(r, 0.6 * S + 0.4 * K) * (1 - PATCH * press * press) * wearGrip(this.wear[i]) * (1 - 0.045 * this.rash[i]) * (1 - 0.06 * this.scar[i]) * (1 - 0.035 * this.spot[i]);
       // brakes
-      this.disc[i] += (this.work[i] / SUB - (DISC[i] * (7 + 0.78 * v)) * (this.disc[i] - air.air)) * (dt / (DISC[i] * 1050));
+      this.disc[i] += (this.work[i] / SUB - (DISC[i] * (7 + 0.78 * v)) * (this.disc[i] - air.air)) * (dt / (DISC[i] * 1050 * (1 - 0.3 * this.pad[i])));
+      // rubbing wears them, and carbon that glows burns away in the air
+      this.pad[i] = Math.min(1, this.pad[i] + ((this.work[i] / SUB) * dt * GONE * this.pace * (1 + Math.max(0, this.disc[i] - 900) * 0.004)) / DISC[i]);
       this.work[i] = 0;
     }
     this.fuel = Math.max(0, this.fuel - 0.0278 * (0.04 + 0.96 * this.gas) * dt * this.burn * (this.gear ? 1 : 0.3));
@@ -500,15 +516,30 @@ export class Car {
     return Math.max(0.55, 1 + (low > 0 ? Math.min(NEAR * low, 0.08) : FAR * low) - STALL * Math.max(0, s - 0.05));
   }
 
+  /** How much harder a tyre is than it grips best at, as a share: its air warms and swells with it. */
+  private firm(i: number) { const r = RUBBER[this.tyre]; return (this.core[i] - (r.lo + r.hi) / 2) / 368; }
+  /** air pressure in a tyre, psi */
+  psi(i: number) { return ((i < 2 ? 25 : 22.5) * (1 + 1.6 * this.firm(i))) * (1 - this.flat[i]); }
+
+  /** Grip by how the wheel stands on the road: leaning into the bend it holds more, leaning out less, and upright is best for braking. */
+  private leans(i: number, turned: number) {
+    const g = this.zg, roll = this.roll - (g[0] + g[2] - g[1] - g[3]) / 2 / 1.62;
+    // the top of the wheel, + to the left: as it is set up, by the body's roll, by the steering, and knocked out of line
+    const lean = (i % 2 ? CAMBER[i] : -CAMBER[i]) - 0.5 * roll + 0.16 * turned - 0.05 * this.bend[i], F = this.load[i];
+    const use = F > 50 ? Math.max(-1, Math.min(1, this.fy[i] / (1.6 * F))) : 0;
+    return 1 + LEAN * lean * use - 1.6 * lean * lean;
+  }
+
   /** One 240th of a second. */
   private step(c: Controls, a: Assists, track: Track) {
     const h = H, cs = Math.cos(this.yaw), sn = Math.sin(this.yaw), m = this.mass;
     const u = this.vx * cs + this.vy * sn, v = -this.vx * sn + this.vy * cs, yr = this.yr, V = Math.hypot(u, v);
 
     // --- air
-    const q = 0.5 * RHO * V * V, DF0 = q * this.lift * (u > 0 ? 1 : 0.2), bal = this.balance, drag = q * this.drag;
+    const au = u - this.wx * cs - this.wy * sn, av = v + this.wx * sn - this.wy * cs, A = Math.hypot(au, av);
+    const q = 0.5 * RHO * A * A, DF0 = q * this.lift * (au > 0 ? 1 : 0.2), bal = this.balance, drag = q * this.drag;
     // the floor works by its gap to the road: more when an axle is pressed down, less when it rises, and it stalls on the ground
-    const side = V > 4 ? 1 - YAWED * (v / V) ** 2 : 1, dF = DF0 * bal * side * this.gap(0, DF0 * bal), dR = DF0 * (1 - bal) * side * this.gap(2, DF0 * (1 - bal)), DF = dF + dR;
+    const side = A > 4 ? 1 - YAWED * (av / A) ** 2 : 1, dF = DF0 * bal * side * this.gap(0, DF0 * bal), dR = DF0 * (1 - bal) * side * this.gap(2, DF0 * (1 - bal)), DF = dF + dR;
 
     // --- springs
     const { zg, load, squash, on } = this;
@@ -561,7 +592,8 @@ export class Car {
 
     // --- tyres
     const { w, grip, wetG } = this;
-    const bite = BRAKE * c.brake;
+    // the balance moves to the rear as the pedal comes up: the car has less weight on its nose then
+    const bite = BRAKE * c.brake, front_ = this.bias - MOVES * (1 - c.brake);
     // a limited-slip differential passes torque to the slower wheel
     const lock = Math.max(-1, Math.min(1, (w[2] - w[3]) * 0.12)) * (Math.max(0, 60 + 45 * this.diff) + 0.32 * Math.abs(axle) * (1 + NOTCH * this.diff));
     let X = 0, Y = 0, N = 0, P = 0, Q = 0, fz = 0, sx = 0, sy = 0, gas = 0, stop = 0;
@@ -580,10 +612,10 @@ export class Car {
       if (this.bend[i]) { const q = turned + this.bend[i] * TOE; sd = Math.sin(q); cd = Math.cos(q); }
       const flat = this.flat[i], vl = bx * cd + by * sd, vs = -bx * sd + by * cd, den = Math.max(Math.abs(vl), VMIN);
       const kind = t.kind, off = kind === GRASS ? 0.44 - 0.2 * Math.min(1, this.water[i] * 2) : kind === GRAVEL ? 0.5 : kind === KERB ? 0.95 - 0.3 * Math.min(1, this.water[i] * 1.6) : kind === PAVED ? 0.97 : 1;
-      const mu = MU * WIDE[i] * Math.max(0.6, 1 - LOADS * (F / 4000 - 1)) * grip[i] * wetG[i] * off * (1 - 0.55 * flat), top = mu * F;
+      const mu = MU * WIDE[i] * Math.max(0.6, 1 - LOADS * (F / 4000 - 1)) * grip[i] * wetG[i] * off * (1 - 0.55 * flat) * this.leans(i, turned), top = mu * F;
       const kx = (w[i] * R - vl) / den / KP, ky = vs / den / AP[i], s = Math.hypot(kx, ky), f = s > 1e-4 ? (top * curve(s)) / s : top * 2.72;
       const spare = Math.sqrt(Math.max(0, top * top - this.fy[i] ** 2)) * R;
-      let drive = 0, hold = ((bite * (front ? this.bias : 1 - this.bias)) / 2) * biting(this.disc[i]);
+      let drive = 0, hold = ((bite * (front ? front_ : 1 - front_)) / 2) * biting(this.disc[i]) * (1 - 0.6 * Math.max(0, this.pad[i] - 0.85) / 0.15);
       if (!front) {
         drive = axle / 2 + (i === 2 ? -lock : lock);
         if (a.tc && drive > 0) { const lim = spare * (a.tc > 1 ? 0.9 : 0.97) + 25; if (drive > lim) drive = lim; }
@@ -619,7 +651,8 @@ export class Car {
     }
     this.gas = this.neutral ? 0.45 * thr : axle > 1 ? thr * Math.max(0, Math.min(1, gas / axle)) : 0;
     this.stop = bite > 1 ? c.brake * Math.min(1, stop / bite) : 0;
-    if (V > 0.05) { X -= (drag * u) / V; Y -= (drag * v * 1.6) / V; }
+    // air from the side pushes the car aside, and behind its middle: that turns the nose into the wind
+    if (A > 0.05) { const f = (drag * av * 1.6) / A; X -= (drag * au) / A; Y -= f; N += FIN * f; }
     if (this.scrape) { X -= this.scrape * 1500 * Math.sign(u); }
     if (a.stability > 0 && V > 9) {
       // catch the car when it turns faster than it changes direction: that is the tail coming round
@@ -694,6 +727,16 @@ export class Car {
 }
 
 const P = [0, 0, 0];
+/** how far the wheels lean in at the top, rad: the most the tyre maker allows is about 3.3 degrees in front and 1.8 behind */
+const CAMBER = [0.056, 0.056, 0.03, 0.03], LEAN = 0.34;
+/** grip lost to a tyre that is too soft or too hard, by the square of how much */
+const PATCH = 2.2;
+/** share of the braking that moves to the rear when the pedal is let go; brake wear per joule: set so that a full race on a hard circuit uses up most of them */
+const MOVES = 0.012, GONE = 3.1e-9;
+/** how much longer a broken gearbox takes for a gear, and what one change at too many revs costs it */
+const SLOWER = 7, ABUSE = 0.02;
+/** how far behind the middle the air pushes a car from the side, m */
+const FIN = 0.2;
 /** a damper resists slow movements, from braking and cornering, more than the fast blows of a kerb */
 const damp = (v: number) => { const a = Math.abs(v); return a < 0.12 ? v : Math.sign(v) * (0.12 + (a - 0.12) * 0.8); };
 /** the front wheel on the inside of a bend is turned more than the outer one: rad more per rad2 of steering, two fifths of what pure rolling would ask for */
@@ -723,7 +766,15 @@ export class Limits {
   private m = 840; private cl = 0; private front = 0; private mu = 1;
   /** drag as deceleration per v2 */
   cd = 0;
+  private wx = 0; private wy = 0; private tail = 0;
+  /** Which way the road goes where the next questions are about: the wind counts by it. */
+  at(tx: number, ty: number) { this.tail = this.wx * tx + this.wy * ty; }
+  /** what the wind makes of the downforce and drag at a speed */
+  air(v2: number) { if (!this.tail) return 1; const f = 1 - this.tail / Math.max(8, Math.sqrt(v2)); return f * f; }
+  /** deceleration by drag, m/s2 */
+  slows(v2: number) { return this.cd * v2 * this.air(v2); }
   set(car: Car, grip: number) {
+    this.wx = car.wx; this.wy = car.wy; this.tail = 0;
     const m = (this.m = car.mass);
     this.cl = (0.5 * RHO * car.lift) / m;
     // the front axle gives up first at speed: it carries less of the downforce than of the weight
@@ -732,15 +783,15 @@ export class Limits {
     this.mu = MU * grip;
     return this;
   }
-  private rub(v2: number, dip: number) { return this.mu * Math.max(0.6, 1 - LOADS * ((this.m * (G + (this.cl + dip) * v2) * 1.36) / 16000 - 1)); }
+  private rub(v2: number, dip: number, air: number) { return this.mu * Math.max(0.6, 1 - LOADS * ((this.m * (G + (this.cl * air + dip) * v2) * 1.36) / 16000 - 1)); }
   /** hardest cornering at a speed, m/s2 */
-  hold(v2: number, dip: number) { return Math.max(2, this.rub(v2, dip) * (G + (this.front + dip) * v2)); }
+  hold(v2: number, dip: number) { const air = this.air(v2); return Math.max(2, this.rub(v2, dip, air) * (G + (this.front * air + dip) * v2)); }
   /** fastest a bend of curvature k can be taken, as v2 */
   corner(k: number, dip: number) {
     if (k < 5e-4) return 14400;
     let v2 = Math.min(14400, (this.mu * G) / k);
     for (let r = 0; r < 3; r++) {
-      const mu = this.rub(v2, dip), room = k - mu * (this.front + dip);
+      const air = this.air(v2), mu = this.rub(v2, dip, air), room = k - mu * (this.front * air + dip);
       v2 = room > 1e-5 ? Math.min(14400, (mu * G) / room) : 14400;
     }
     return v2;

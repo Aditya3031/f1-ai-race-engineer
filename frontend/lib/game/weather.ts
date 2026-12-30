@@ -10,11 +10,13 @@ export interface WeatherPlan {
   showers: Shower[];
   /** water on the road at the start */
   wet: number;
+  /** wind at the height of the cars: where it blows to, rad, and how hard on average, m/s; none if left out */
+  wind?: { to: number; v: number };
 }
 
 const CELLS = 48;
-/** share of the grip missing off the line on a dry road: set by hand */
-const DUST = 0.03;
+/** share of the grip missing off the line on a dry road, what a fully rubbered-in line adds, the crumbs beside it cost, and rubber under water costs: set by hand */
+const DUST = 0.03, LAID = 0.014, CRUMBS = 0.022, GREASY = 0.03;
 export class Weather implements Climate {
   air: number;
   track: number;
@@ -24,6 +26,9 @@ export class Weather implements Climate {
   /** water off the racing line, and how much of it the cars have cleared from the line */
   wet: number;
   dryLine = 0;
+  /** rubber the cars have left on the line in this session, 0..1 */
+  rubber = 0;
+  windX = 0; windY = 0;
   t = 0;
   private readonly warm: number;
   private readonly lane = new Float32Array(CELLS);
@@ -37,7 +42,16 @@ export class Weather implements Climate {
     this.track = this.warm - 9 * Math.min(1, this.wet * 2);
     this.grip = facts.grip;
     this.abrasion = facts.abrasion;
+    this.blow();
     this.fill();
+  }
+
+  /** gusts come and go within a quarter of a minute or so, and the direction swings a little with them */
+  private blow() {
+    const w = this.plan.wind;
+    if (!w) return;
+    const t = this.t, v = w.v * (1 + 0.22 * Math.sin(t * 0.41 + w.to * 7) + 0.13 * Math.sin(t * 0.97 + w.v * 5)), a = w.to + 0.16 * Math.sin(t * 0.13 + w.v * 3);
+    this.windX = Math.cos(a) * v; this.windY = Math.sin(a) * v;
   }
 
   private want() { let r = 0; for (const s of this.plan.showers) if (s.t <= this.t) r = s.rain; return r; }
@@ -53,6 +67,9 @@ export class Weather implements Climate {
     // tyres throw water off the line; rain fills it again
     this.dryLine += dt * (traffic * 0.00016 * (1 - this.dryLine) - this.rain * 0.012 * this.dryLine);
     this.dryLine = Math.max(0, Math.min(this.rain > 0.02 ? 0.35 : 0.95, this.dryLine));
+    // on a dry road every car leaves some rubber; rain washes it off
+    this.rubber = Math.max(0, this.rubber + dt * ((this.wet < 0.05 ? traffic * 0.0004 * (1 - this.rubber) : 0) - this.rain * 0.006 * this.rubber));
+    this.blow();
     this.track += (this.warm - 9 * Math.min(1, this.wet * 2 + this.rain) - this.track) * Math.min(1, dt / 90);
     this.fill();
   }
@@ -65,8 +82,11 @@ export class Weather implements Climate {
     }
   }
   water(i: number, lat: number) { return this.wet <= 0 ? 0 : this.lane[Math.min(CELLS - 1, Math.floor(Math.abs(lat - this.line[i]) * 4))]; }
-  /** where the cars drive the road is clean and rubbered in; a car's width beside it lie dust and crumbs of rubber */
-  dust(i: number, lat: number) { return 1 - DUST * Math.min(1, Math.max(0, Math.abs(lat - this.line[i]) - 2.2) / 1.8); }
+  /** where the cars drive the road is clean and rubbered in, more with every lap; a car's width beside it lie dust and crumbs of rubber. In the wet that rubber is slippery */
+  dust(i: number, lat: number, d: number) {
+    const off = Math.min(1, Math.max(0, Math.abs(lat - this.line[i]) - 2.2) / 1.8);
+    return d > 0.02 ? 1 - GREASY * this.rubber * (1 - off) : 1 + LAID * this.rubber * (1 - off) - (DUST + CRUMBS * this.rubber) * off;
+  }
   /** on the racing line, for drivers choosing tyres */
   get lineWater() { return this.lane[0]; }
 }

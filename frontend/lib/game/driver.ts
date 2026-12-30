@@ -135,10 +135,11 @@ export class Driver {
     let v2 = 14400;
     for (let j = AHEAD - 1; j >= 0; j--) {
       const i = (i0 + j * SKIP) % n, d = side[j], bend = Math.max(0.35, 1 - d * line.k[i]), dip = line.dip[i];
+      can.at(line.tx[i], line.ty[i]);
       const turn = away && j > 0 && j < AHEAD - 1 ? ((side[j + 1] - d) / gaps[j] - (d - side[j - 1]) / gaps[j - 1]) * (2 / (gaps[j] + gaps[j - 1])) : 0, k = Math.abs(line.k[i] / bend + turn / (bend * bend));
       // braking into a corner uses what turning leaves over, and never quite all of it
       const top = can.hold(v2, dip), use = Math.min(1, (v2 * k) / top), long = trail(top, use);
-      const brake = Math.min(long * 0.94, 58) + can.cd * v2 + G * line.grade[i];
+      const brake = Math.min(long * 0.94, 58) + can.slows(v2) + G * line.grade[i];
       v2 = Math.min(v2 + 2 * Math.max(2, brake) * gaps[j] * bend, can.corner(k, dip));
       plan[j] = this.quiet ? Math.min(Math.sqrt(v2), this.quiet[i] * this.hush) : Math.sqrt(v2);
     }
@@ -288,7 +289,7 @@ export class Driver {
   /** Throttle and brake that keep to the plan, `free` times as fast. */
   private pace(car: Car, out: Controls, free: number) {
     const v = car.speed, x = Math.max(0, this.along * 0.06), reach = 2 * this.stride, cap = Math.min(this.cap, this.ceiling), now = Math.min(cap, free * this.speed(x)), next = Math.min(cap, free * this.speed(x + reach));
-    const drag = this.can.cd * v * v, dec = Math.max((now * now - next * next) / (2 * reach), this.capDec, this.ceiling < v + 1 ? 21 : 0), over = car.u - now;
+    const drag = this.can.slows(v * v), dec = Math.max((now * now - next * next) / (2 * reach), this.capDec, this.ceiling < v + 1 ? 21 : 0), over = car.u - now;
     out.brake = 0;
     out.throttle = 0;
     if (over > 0.25 || (dec > drag + 3 && over > -0.8)) out.brake = Math.max(0, Math.min(1, ((dec - drag + over * 7) * car.mass * R) / BRAKE));

@@ -16,7 +16,8 @@ export function bend(track: Track, car: Car) {
   const v2 = car.speed * car.speed, { k } = track.line, { step, n } = track, a = Math.floor((car.speed * 0.12) / step), b = Math.ceil((car.speed * 0.5) / step), i = Math.max(0, car.mid.i);
   let sum = 0;
   for (let j = a; j <= b; j++) sum += k[(i + j) % n];
-  return Math.max(-1, Math.min(1, (v2 * sum) / (b - a + 1) / L.set(car, car.gripNow()).hold(v2, 0)));
+  L.set(car, car.gripNow()).at(Math.cos(car.yaw), Math.sin(car.yaw));
+  return Math.max(-1, Math.min(1, (v2 * sum) / (b - a + 1) / L.hold(v2, 0)));
 }
 
 /** how much slower the wheel opens while the corner still needs it: measured with scripts/game/keys.ts */

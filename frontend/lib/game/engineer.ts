@@ -123,6 +123,12 @@ export class Engineer {
     else if (rash > 0.25) this.say("grain", "The tyres are graining. Drive gently until they are warm inside and it will clean up.", 1, 180);
     if (Math.max(...c.disc) > 1180) this.say("discs", "Brakes are very hot, they'll fade. Lift earlier before the big stops.", 2, 90);
     if (c.cooling > 124) this.say("boils", c.body < 0.8 ? "The engine is overheating, the side pods are damaged. Lift early on the straights to save it." : "Engine temperature is high. Pull out of the car ahead's slipstream and get some air.", 2, 75);
+    const pads = Math.max(...c.pad);
+    if (pads > 0.85) this.say("pads", "The brakes are nearly worn out. Brake earlier and lift before you brake.", 3, 90);
+    else if (pads > 0.65) this.say("rubbed", "Brake wear is getting high. Lift a little earlier for the big stops.", 1, 400);
+    if (c.cogs < 0.8) this.say("cogs", c.rear < 0.95 ? "The gearbox took a hit. The gears will go in slowly." : "You're changing down too early, that hurts the gearbox. The gears will go in slowly.", 2, 150);
+    const gust = Math.hypot(w.windX, w.windY);
+    if (gust > 3.4 && c.speed > 40) this.say("wind", "It's windy today. Watch the arrow under the map: with the wind behind you there is less grip and it takes longer to stop.", 1, 900);
     if (c.fuel < 1.2 && c.fuel > 0) this.say("fuel", "Fuel is critical.", 2, 120);
   }
 }

@@ -77,6 +77,8 @@ export function crush(c: Car, z: Zone, by: number, v: number, x: number, nx: num
     c.tail = Math.max(0, c.tail - part * 1.3);
     if (c.tail < 0.45) lose(c, REAR);
     c.power = Math.max(0, c.power - Math.max(0, part - 0.12) * 0.8);
+    // the gearbox sits right behind the rear axle
+    c.cogs = Math.max(0, c.cogs - Math.max(0, part - 0.08) * 0.9);
   }
   if (part > 0.1) c.body = Math.max(0, c.body - 0.12 * part);
 }

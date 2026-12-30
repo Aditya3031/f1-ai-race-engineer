@@ -67,7 +67,9 @@ export function planWeather(w: WeatherChoice, seconds: number, rand: () => numbe
   const sky: SkyKind = w === "dry" ? "clear" : w === "cloudy" ? "cloudy" : "overcast", at = (f: number) => Math.round(seconds * f);
   const showers: Shower[] = w === "light" ? [{ t: 0, rain: 0.35 }] : w === "heavy" ? [{ t: 0, rain: 0.9 }]
     : w === "changing" ? [{ t: 0, rain: 0 }, { t: at(0.15 + rand() * 0.25), rain: 0.35 + rand() * 0.5 }, { t: at(0.62 + rand() * 0.2), rain: 0 }] : [];
-  return { sky, showers, wet: w === "light" ? 0.3 : w === "heavy" ? 0.75 : w === "drying" ? 0.5 : 0 };
+  // most days have a breeze; with rain it blows harder. Down where the cars are it is about half of what a weather report says
+  const wind = { to: rand() * 2 * Math.PI, v: 0.5 + (w === "dry" ? 3.5 : 5) * rand() };
+  return { sky, showers, wet: w === "light" ? 0.3 : w === "heavy" ? 0.75 : w === "drying" ? 0.5 : 0, wind };
 }
 
 /** Day of the race in the season the game plays in. */
@@ -121,5 +123,6 @@ export function sessionFor(o: Options, people: Person[], seed: number, leg: Leg 
   // after qualifying everybody starts where they finished it; whoever came later starts at the back
   if (order) seats = [...order.flatMap((n) => seats.filter((s) => s.racer === n)), ...seats.filter((s) => !order.includes(s.racer))];
   const o1 = OUTLINES[f.key], lap = Math.round((o1.km * 1000) / (o1.kmh.length / o1.kmh.reduce((s, v) => s + 3.6 / v, 0)) * 1.02) || 95, seconds = race ? laps * lap : leg ? 4 * lap : o.minutes * 60, share = race && o.scaled ? Math.min(6, Math.max(1, f.laps / o.laps)) : 1;
-  return { circuit: f.key, mode, laps, minutes: leg ? 0 : o.minutes, rule: leg === "sprint" ? false : undefined, seats, weather: planWeather(o.weather, seconds, rand), level: level(o.strength), damage: o.damage === "full" ? 1 : o.damage === "light" ? 0.5 : 0, safety: o.safety, trouble: RISK[o.trouble], wear: share, burn: share, seed };
+  return { circuit: f.key, mode, laps, minutes: leg ? 0 : o.minutes, rule: leg === "sprint" ? false : undefined, seats, weather: mode === "trial" ? { ...planWeather(o.weather, seconds, rand), wind: undefined } : planWeather(o.weather, seconds, rand), // laps against the clock have to be comparable
+    level: level(o.strength), damage: o.damage === "full" ? 1 : o.damage === "light" ? 0.5 : 0, safety: o.safety, trouble: RISK[o.trouble], wear: share, burn: share, seed };
 }

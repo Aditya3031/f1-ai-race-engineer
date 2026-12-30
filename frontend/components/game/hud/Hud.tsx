@@ -134,7 +134,7 @@ const glows = (t: number) => (t < 190 ? "#6f8fb5" : t < 650 ? "#8b9098" : t < 10
 function Tyres({ stage }: { stage: GameStage }) {
   useBeat(stage, 4);
   const me = stage.shown, c = me.car, r = RUBBER[c.tyre], next = me.stint + 1 < me.plan.length && !me.finished && stage.play.session.weather.wet < 0.08 ? me.laps - c.age + me.plan[me.stint].laps : 0;
-  const spot = Math.max(...c.spot), rash = Math.max(...c.rash), scar = Math.max(...c.scar), disc = Math.max(...c.disc), ail = spot > 0.12 ? "Flat spot" : scar > 0.12 ? "Blistering" : rash > 0.16 ? "Graining" : disc > 1130 ? "Brakes too hot" : c.cooling > 122 ? "Engine too hot" : disc < 170 && c.speed > 30 ? "Brakes cold" : "";
+  const spot = Math.max(...c.spot), rash = Math.max(...c.rash), scar = Math.max(...c.scar), disc = Math.max(...c.disc), ail = spot > 0.12 ? "Flat spot" : scar > 0.12 ? "Blistering" : rash > 0.16 ? "Graining" : disc > 1130 ? "Brakes too hot" : Math.max(...c.pad) > 0.85 ? "Brakes worn out" : c.cogs < 0.8 ? "Gearbox damaged" : c.cooling > 122 ? "Engine too hot" : disc < 170 && c.speed > 30 ? "Brakes cold" : "";
   const tint = (t: number) => { const k = t < r.lo ? (t - r.lo) / 30 : t > r.hi ? (t - r.hi) / 25 : 0; return k < 0 ? `color-mix(in srgb, #3f8cff ${Math.min(100, -k * 100)}%, #35c46a)` : `color-mix(in srgb, #ff3b20 ${Math.min(100, k * 100)}%, #35c46a)`; };
   return (
     <section aria-label="Tyres" className="flex items-center gap-3 bg-black/70 px-3 py-2.5 text-white">
@@ -160,6 +160,7 @@ function Tyres({ stage }: { stage: GameStage }) {
         <div className="mt-1 text-[12px] text-neutral-300">{c.age} {c.age === 1 ? "lap" : "laps"} old</div>
         <div className="mt-0.5 font-display text-[22px] font-bold tabular-nums">{Math.round((1 - Math.min(1, Math.max(...c.wear))) * 100)}%</div>
         <div className="text-[12px] text-neutral-300">tread left</div>
+        <div className="mt-0.5 text-[12px] tabular-nums text-neutral-300" title="Tyre pressure, front and rear">{((c.psi(0) + c.psi(1)) / 2).toFixed(1)} / {((c.psi(2) + c.psi(3)) / 2).toFixed(1)} psi</div>
         {ail && <div className="mt-1 text-[12px] font-semibold text-[#ffd84a]">{ail}</div>}
         {next > 0 && <div className="mt-1 text-[12px] text-neutral-300">Stop: lap <b className="font-semibold text-white">{next}</b></div>}
       </div>
@@ -376,7 +377,14 @@ function Air({ stage }: { stage: GameStage }) {
   useBeat(stage, 1);
   const w = stage.play.session.weather;
   const now = w.rain > 0.55 ? "Heavy rain" : w.rain > 0.04 ? "Light rain" : w.wet > 0.45 ? "Wet track" : w.wet > 0.04 ? "Drying track" : "Dry";
-  return <div className="bg-black/65 px-2.5 py-0.5 text-[13px] text-neutral-200">{now}, air {Math.round(w.air)}°, track {Math.round(w.track)}°</div>;
+  // the arrow shows where the wind blows as seen from the car: up is from behind, down is head on
+  const kmh = Math.round(Math.hypot(w.windX, w.windY) * 3.6), to = Math.atan2(w.windY, w.windX) - stage.shown.car.yaw;
+  return (
+    <div className="flex items-center gap-1.5 bg-black/65 px-2.5 py-0.5 text-[13px] text-neutral-200">
+      <span>{now}, air {Math.round(w.air)}°, track {Math.round(w.track)}°{kmh > 0 && `, wind ${kmh} km/h`}</span>
+      {kmh > 0 && <svg viewBox="0 0 12 12" className="h-3 w-3" style={{ transform: `rotate(${((-to * 180) / Math.PI).toFixed(0)}deg)` }} aria-hidden><path d="M6 11 V2 M2.5 5.5 L6 1.5 L9.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>}
+    </div>
+  );
 }
 
 /** Online: how the partner in the other car is doing. */

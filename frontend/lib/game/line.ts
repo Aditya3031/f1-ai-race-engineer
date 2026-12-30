@@ -26,16 +26,27 @@ export interface Line {
 
 /** Half a car, plus the hand's breadth a good driver leaves. */
 const HALF = 1.05;
+/** Half the pit lane, m, with the strip in front of the boxes. */
+export const PIT_HALF = 5.2;
 /** 0 = least bending overall; higher evens out the tightest places */
 const PEAK = 2.2;
 
 /** How near a wall lets the middle of the car come, metres left and right of the middle of the road: half a car and a hand's breadth. */
 function wallRoom(c: CircuitModel): [Float32Array, Float32Array] {
-  const n = c.centre.n, out: [Float32Array, Float32Array] = [new Float32Array(n).fill(99), new Float32Array(n).fill(99)], NEAR = 1.95;
+  const n = c.centre.n, out: [Float32Array, Float32Array] = [new Float32Array(n).fill(99), new Float32Array(n).fill(99)], NEAR = 2.25;
   for (const run of walkBarriers(c)) for (const s of run) {
     if (s.edge > 3) continue;
     const side = out[s.lat > 0 ? 0 : 1], at = Math.abs(s.lat) - NEAR;
     for (let j = -4; j <= 4; j++) { const i = (s.near + j + n) % n; side[i] = Math.min(side[i], at); }
+  }
+  // the wall between road and pit lane, where the track puts it
+  const pit = c.pit, P = { i: 0, s: 0, lat: 0, dist: 0 };
+  if (pit) for (let m = Math.round(pit.n * 0.16); m < pit.n * 0.84; m++) {
+    c.centre.project(pit.x[m], pit.y[m], P);
+    const w = (P.lat > 0 ? c.left : c.right)[P.i], gap = Math.abs(P.lat) - w - PIT_HALF;
+    if (gap < 1.4 || gap > 6 || P.dist > 60) continue;
+    const side = out[P.lat > 0 ? 0 : 1], at = w + gap - Math.min(gap * 0.5, 1.2) - NEAR;
+    for (let j = -4; j <= 4; j++) { const i = (P.i + j + n) % n; side[i] = Math.min(side[i], at); }
   }
   return out;
 }

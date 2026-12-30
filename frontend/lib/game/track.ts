@@ -9,7 +9,7 @@ import { CircuitModel, smoothLoop, type LinePoint } from "@/lib/replay/circuit";
 import { cushionOf, markImpact, padsOf, ring, walkBarriers, type Cushion, type Pad } from "@/lib/replay/barriers";
 import type { CircuitFile } from "@/lib/replay/types";
 import { circuitFacts, type CircuitFacts } from "./circuits";
-import { racingLine, type Line } from "./line";
+import { PIT_HALF, racingLine, type Line } from "./line";
 
 export const ROAD = 0, KERB = 1, PAVED = 2, GRASS = 3, GRAVEL = 4;
 
@@ -32,7 +32,6 @@ export const touch = (): Touch => ({ i: -1, s: 0, lat: 0, z: 0, gx: 0, gy: 0, ki
 
 /** Same section as the kerbs in track.ts of the 3D engine. */
 export const KERB_W = 1.35;
-const PIT_HALF = 5.2;
 /** The ground grid the game drives on, whatever detail the picture uses. */
 export const DETAIL = 8;
 

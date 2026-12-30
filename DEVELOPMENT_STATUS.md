@@ -46,7 +46,7 @@ Not checked: how it feels to a person, with keys, controller or wheel.
 |---|---|
 | Baku: the two directions of the shore avenue lay on top of each other for 350 m, cars met head on | Fixed: side by side with a barrier between |
 | A step of 5 to 13 cm in the road just after the finish line at Spielberg, Austin, Sakhir, Monaco and three past circuits, which threw cars into a spin | Fixed |
-| The line passed 65 cm from walls | Fixed: 40 cm more room; at most 0.3 s a lap slower |
+| The line passed 65 cm from walls, and did not know about pit walls | Fixed: 70 cm more room; Monaco 0.6 s a lap slower for computer drivers, others less |
 | Suzuka: a dip of 1.5 m on the bridge | Fixed |
 | Cliffs of 6 to 18 cm (up to 36 cm for a wheel) on the inside of hairpins at Spielberg, Austin, Spa-Francorchamps and Pedralbes, which threw cars into the air (`scripts/game/ramps.ts`) | Fixed: contacts at Spielberg 51 before, 3 now, in five races |
 
